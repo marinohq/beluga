@@ -50,9 +50,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   copy worked.
 - **Local API `file.started` event** (both nodes): names an outgoing transfer (`transfer, contact, name, size`)
   before its progress events, so apps can label progress bars.
+- **Contributor docs and repo tooling:** `CONTRIBUTING.md`, `SECURITY.md` (private vulnerability reports), issue
+  and pull-request templates, path labels and a label set, Dependabot, a dev container and a test container
+  (`make container-check`), a root `Makefile` (`make lint test e2e check`), and a release workflow (tags `vX.Y.Z`:
+  Go binaries for Linux and macOS, the Python wheel, multi-arch container images on GHCR, all with provenance).
 - **`internal/client`** (Go): the local-API connections, JSON types and text cleaner shared by the TUI and the desktop
   app.
-- **CI** runs `make lint` and a desktop job (bindings, svelte-check, Vitest, lint, Playwright end-to-end).
+- **CI** runs `make lint`, a repo job (actionlint, shellcheck) and a desktop job (bindings, svelte-check, Vitest,
+  lint, Playwright end-to-end).
 
 - **TUI keys and layout** (milestone 4): keymap presets `default`, `vim`, `emacs` (Settings or `keymap` in `tui.toml`),
   any action rebindable in `[keys]`, conflicts and fixed menu keys reported at start-up; Help lists the bindings in

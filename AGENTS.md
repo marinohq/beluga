@@ -19,6 +19,8 @@ Mascot: **Balu**.
 ## Commands (quick)
 
 ```sh
+make setup && make check         # everything: every linter, every test, the desktop e2e (root Makefile)
+make container-check             # the same inside the test container (.devcontainer/), nothing else installed
 cd beluga-go && make test        # go test -race ./...
 cd beluga-py && uv run pytest    # never bare pytest/python/pip
 cd beluga-py && uv run scripts/gen_vectors.py   # regenerate spec/vectors after an app-protocol change
@@ -37,6 +39,8 @@ beluga/
 ├── docs/          # architecture, adr/, standards/ (design docs only)
 ├── assets/        # brand/, emotes/, icons/, fonts/, glyphs/, tools/ (generated)
 ├── testbed/       # container compose for N-node evaluation
+├── .devcontainer/ # dev container + test container (make container-check)
+├── .github/       # CI, release, labels, templates, Dependabot
 └── localspace/    # notes and local files (private, git-ignored)
 ```
 
@@ -93,7 +97,8 @@ Good: python3 -I $W/clean_file.py --in-place docs/architecture.md && echo "- [ ]
 - **Pull request for every change into `main`:** what and why, how it was tested (commands and results), and the
   checklist: protocol atomic, docs and `PRIVACY.md`/threat model in sync, `CHANGELOG.md` under `[Unreleased]` for
   anything a user or the thesis would notice. Squash or rebase merge (linear history); delete the branch after.
-- **Lint and tests before every commit** for what you touched, all green:
+- **Lint and tests before every commit** for what you touched, all green (`make lint test` at the root runs them
+  all; `make check` adds the desktop e2e):
 
   | Touched | Run |
   |---------|-----|
