@@ -7,8 +7,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
 
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 // Presence is what this node knows about its own link to a contact: online while a libp2p connection to it is

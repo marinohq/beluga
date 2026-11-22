@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // ErrWrongAck is returned when the peer acknowledges a different message.

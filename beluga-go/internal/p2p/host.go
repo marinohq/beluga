@@ -21,7 +21,7 @@ import (
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // App protocol IDs (spec/app-protocol.md §5).

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **The project lives at `github.com/marinohq/beluga`:** the Go module paths (`github.com/marinohq/beluga/beluga-go`,
+  `…/beluga-go/desktop`), links, container image names (`ghcr.io/marinohq/…`) and the Python package URLs move there
+  (`github.com/marino` is an unrelated account). The Python distribution is published as `beluga-p2p`.
 - **Testbed:** both nodes gain the evaluation knob `--auto-accept BYTES` (hidden from `--help`); the LAN pairs use
   256 MiB, because since protocol 0.2.0 the 64 MiB bench files otherwise wait for a FILE_ACCEPT nobody sends.
 - **Blinded LAN beacons, on by default** (spec §7, both nodes, new vectors `lan.json`): a fresh nonce and one 8-byte
@@ -191,7 +194,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PRIVACY.md now says plainly which protections are not built yet (keys at rest, offline delivery) and that invites
   are bearer tokens.
 - ADRs 0007 and 0008 are accepted; the desktop GUI is built only if the schedule leaves room.
-- The Go module path is `github.com/marino/beluga/beluga-go`.
+- The Go module path is `github.com/marinohq/beluga/beluga-go`.
 - The mascot is now called Balu in everything users see; asset file names keep their `belu-` prefix.
 - ADR 0003 notes that Go connections over QUIC use TLS 1.3, as go-libp2p requires.
 

@@ -3,8 +3,8 @@ name: release
 # A tag vX.Y.Z (the version in beluga-py/pyproject.toml) runs the full CI, then builds and publishes:
 #   Go: belugad, beluga and beluga-tui for Linux and macOS (amd64, arm64), as archives with SHA-256 sums
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
-#   Containers: ghcr.io/marino/beluga-go and ghcr.io/marino/beluga-py, multi-arch, with provenance and SBOM
-# Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marino/beluga`).
+#   Containers: ghcr.io/marinohq/beluga-go and ghcr.io/marinohq/beluga-py, multi-arch, with provenance and SBOM
+# Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marinohq/beluga`).
 on:
   push:
     tags: ["v*.*.*"]
@@ -63,7 +63,7 @@ jobs:
         run: |
           name="beluga-${VERSION}-${GOOS}-${GOARCH}"
           mkdir -p "dist/$name"
-          go build -trimpath -ldflags="-s -w -X github.com/marino/beluga/beluga-go/internal/version.Version=v${VERSION}" \
+          go build -trimpath -ldflags="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}" \
             -o "dist/$name/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui
           cp ../LICENSE ../README.md ../PRIVACY.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"

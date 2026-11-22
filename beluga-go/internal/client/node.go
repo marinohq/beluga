@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
-	"github.com/marino/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
 )
 
 // NodeOptions say how to find or start a node for a data directory.

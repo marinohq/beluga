@@ -23,7 +23,7 @@ const flatErrorPages = {
   },
 };
 
-const repoUrl = process.env.BELUGA_REPO_URL ?? "https://github.com/marino/beluga";
+const repoUrl = process.env.BELUGA_REPO_URL ?? "https://github.com/marinohq/beluga";
 
 export default defineConfig({
   site: process.env.BELUGA_SITE,

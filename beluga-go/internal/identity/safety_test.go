@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/testvec"
+	"github.com/marinohq/beluga/beluga-go/internal/testvec"
 )
 
 type safetyVectors struct {

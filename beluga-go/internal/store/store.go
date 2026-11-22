@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // ErrNotFound is returned when no contact matches a reference.

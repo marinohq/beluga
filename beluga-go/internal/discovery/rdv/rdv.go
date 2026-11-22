@@ -14,9 +14,9 @@ import (
 
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Record layout and limits (§6).

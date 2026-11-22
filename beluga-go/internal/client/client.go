@@ -6,7 +6,7 @@ package client
 import (
 	"sync"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
 )
 
 // API is what an app needs from a node: JSON-RPC calls. Tests use a fake.

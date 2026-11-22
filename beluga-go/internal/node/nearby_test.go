@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/nearby"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 func newNearbyNode(t *testing.T) *Node {

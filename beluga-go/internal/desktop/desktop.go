@@ -15,7 +15,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 // MaxText is the longest message the composer accepts, in bytes; the node rejects what doesn't fit an envelope.

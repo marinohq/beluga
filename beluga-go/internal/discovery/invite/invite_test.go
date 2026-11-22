@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/testvec"
+	"github.com/marinohq/beluga/beluga-go/internal/testvec"
 )
 
 type inviteVectors struct {

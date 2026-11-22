@@ -9,9 +9,9 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/lan"
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/lan"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
 
 // pairSecret caches the pair secret with a contact (spec §6); it is only ever derived from the two identities.

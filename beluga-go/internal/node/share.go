@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/marino/beluga/beluga-go/internal/filex"
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/filex"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Entry is one item in a contact's shared folder (spec/local-api.md).

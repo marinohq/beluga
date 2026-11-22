@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/node"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 var loopback = []string{"/ip4/127.0.0.1/tcp/0"} // port 0: every start gets a new port

@@ -22,16 +22,16 @@ import (
 	"github.com/libp2p/go-libp2p/core/protocol"
 	ma "github.com/multiformats/go-multiaddr"
 
-	"github.com/marino/beluga/beluga-go/internal/chat"
-	"github.com/marino/beluga/beluga-go/internal/discovery/dht"
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
-	"github.com/marino/beluga/beluga-go/internal/discovery/lan"
-	"github.com/marino/beluga/beluga-go/internal/filex"
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/nearby"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/store"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/chat"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/dht"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/lan"
+	"github.com/marinohq/beluga/beluga-go/internal/filex"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // ErrUser marks failures whose message is safe to show to the user (no keys, secrets or addresses).

@@ -3,7 +3,7 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 // The connection code is shared with the desktop app (internal/client).

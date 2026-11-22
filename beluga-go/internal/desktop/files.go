@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 // G3: files. Paths come only from the OS file dialog or a drop onto the window (plan §4), never from the page:

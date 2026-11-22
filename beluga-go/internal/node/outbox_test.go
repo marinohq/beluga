@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 // Bob is away: Alice's messages wait as pending. When Bob comes back and writes to her, they go out at once, in

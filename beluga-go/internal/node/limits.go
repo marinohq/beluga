@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/filex"
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/filex"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Incoming transfer limits (research V4): a contact cannot fill the disk by opening many file streams at once.

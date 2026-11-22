@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/lan"
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
-	"github.com/marino/beluga/beluga-go/internal/testvec"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/lan"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/testvec"
 )
 
 type vectors struct {

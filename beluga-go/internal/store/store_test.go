@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
 
 var ctx = context.Background()

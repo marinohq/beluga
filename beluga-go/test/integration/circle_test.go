@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
 )
 
 // TestCircleSetupWithDHT builds circles of 8 where everyone redeems everyone's invite, with the DHT on. The DHT

@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/nearby"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
 
 const nearbyHandshake = 10 * time.Second // spec/py-transport.md handshake deadline

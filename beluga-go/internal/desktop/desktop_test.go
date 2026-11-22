@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 const alice = "0123456789abcdef"

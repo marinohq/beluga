@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // cheap Argon2id cost: the format is under test here, not the KDF.

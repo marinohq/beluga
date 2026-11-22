@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // Version is the backup file's version field.

@@ -6,10 +6,10 @@ import (
 	"io"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/nearby"
-	"github.com/marino/beluga/beluga-go/internal/testvec"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/testvec"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 type transcript struct {

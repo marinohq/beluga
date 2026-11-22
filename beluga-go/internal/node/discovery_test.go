@@ -8,10 +8,10 @@ import (
 
 	"github.com/libp2p/go-libp2p/core/peer"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 func newDiscoveryNode(t *testing.T, useDHT bool) *Node {

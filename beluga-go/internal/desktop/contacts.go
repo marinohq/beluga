@@ -9,8 +9,8 @@ import (
 
 	"rsc.io/qr"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
 
 // G2: first contact without a terminal (invite, add, verify, remove). Plan §7.

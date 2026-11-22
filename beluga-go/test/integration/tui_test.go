@@ -13,9 +13,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
-	"github.com/marino/beluga/beluga-go/internal/node"
-	"github.com/marino/beluga/beluga-go/internal/tui"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/tui"
 )
 
 // serve starts a node with its local API socket in a short temp dir (Unix socket paths are limited to ~104 bytes).

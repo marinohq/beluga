@@ -27,7 +27,7 @@ jobs:
     env:
       BELUGA_SITE: https://marino.github.io
       BELUGA_BASE: /beluga
-      BELUGA_REPO_URL: https://github.com/marino/beluga
+      BELUGA_REPO_URL: https://github.com/marinohq/beluga
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

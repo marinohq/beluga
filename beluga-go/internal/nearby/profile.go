@@ -13,8 +13,8 @@ import (
 	"github.com/flynn/noise"
 	"golang.org/x/crypto/curve25519"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // Profile constants (spec/py-transport.md).

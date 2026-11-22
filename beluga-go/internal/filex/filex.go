@@ -14,7 +14,7 @@ import (
 
 	"lukechampine.com/blake3"
 
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Window is the number of outstanding CHUNK_REQs.

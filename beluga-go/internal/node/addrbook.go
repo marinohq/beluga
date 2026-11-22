@@ -8,8 +8,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
 
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // runAddressBook keeps contacts' stored addresses current (research V1). Whenever libp2p identifies a contact on an

@@ -22,9 +22,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
-	"github.com/marino/beluga/beluga-go/internal/config"
-	"github.com/marino/beluga/beluga-go/internal/desktop"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/desktop"
 )
 
 //go:embed all:frontend/dist

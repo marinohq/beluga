@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
 // FileVersion is the identity file format version (spec/app-protocol.md §1).

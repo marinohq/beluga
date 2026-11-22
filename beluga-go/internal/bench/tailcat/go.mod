@@ -1,4 +1,4 @@
-module github.com/marino/beluga/beluga-go/internal/bench/tailcat
+module github.com/marinohq/beluga/beluga-go/internal/bench/tailcat
 
 go 1.27.1
 

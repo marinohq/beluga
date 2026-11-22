@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
 )
 
 // fake has no CallLong, so LongCall must fall back to Call.

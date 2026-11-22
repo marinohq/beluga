@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 func storeContact(pub []byte, hints []string) store.Contact {

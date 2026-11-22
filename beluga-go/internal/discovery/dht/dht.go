@@ -9,7 +9,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/peer"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
 )
 
 // ProtocolPrefix keeps Beluga's DHT separate from the public IPFS one: /beluga/kad/1.0.0.

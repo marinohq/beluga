@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
 )
 
 func shortTemp(t *testing.T) string {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
 // Message type numbers added in P1 and 0.2.0 (spec/app-protocol.md §5). Types 3 and 4 were the 0.1.0 invite

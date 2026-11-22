@@ -23,7 +23,7 @@ bindings:
 lint: lint-go lint-desktop lint-py lint-web lint-repo
 lint-go:
 	$(MAKE) -C beluga-go vet lint
-lint-desktop:
+lint-desktop: bindings
 	cd $(DESKTOP) && CGO_ENABLED=0 go vet -tags server ./... && CGO_ENABLED=0 $(GOLANGCI) run --build-tags server --config ../.golangci.yml ./...
 	cd $(FRONT) && pnpm run check
 lint-py:

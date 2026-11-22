@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
-	"github.com/marino/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
 )
 
 // benchResult is one run of `beluga bench`, printed as a JSON line for testbed/bench.sh. The same shape comes from

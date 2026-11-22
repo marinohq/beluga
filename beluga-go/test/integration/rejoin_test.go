@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/node"
-	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 // TestRejoinAfterMove measures, for Chapter 4, how long a circle of contacts takes to reach a member again after it

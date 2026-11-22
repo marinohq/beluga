@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
 // Invite format constants (spec/app-protocol.md §4).

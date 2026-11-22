@@ -24,7 +24,7 @@ import inviteVectors from "../../../spec/vectors/invite.json";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const to = (path: string) => base + path;
-const repoUrl = (process.env.BELUGA_REPO_URL ?? "https://github.com/marino/beluga").replace(/\/$/, "");
+const repoUrl = (process.env.BELUGA_REPO_URL ?? "https://github.com/marinohq/beluga").replace(/\/$/, "");
 const install = `git clone ${repoUrl}.git && cd beluga/beluga-go && make build`;
 const touch = await getImage({ src: touchSrc, width: 180, format: "png" });
 

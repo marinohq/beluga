@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/chat"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/store"
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/chat"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Outbox (design rule 4, "waiting is normal"): a message that can't go now is stored as pending and sent when the

@@ -16,12 +16,12 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
-	"github.com/marino/beluga/beluga-go/internal/config"
-	"github.com/marino/beluga/beluga-go/internal/nearby"
-	"github.com/marino/beluga/beluga-go/internal/node"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
-	"github.com/marino/beluga/beluga-go/internal/version"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
 
 type listFlag []string

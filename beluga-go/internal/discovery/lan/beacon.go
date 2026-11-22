@@ -13,7 +13,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
 // Wire constants (spec §7).

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/marino/beluga/beluga-go/internal/wire"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // ShareConfigFile holds the node's shared folder and who may browse it (spec/local-api.md).

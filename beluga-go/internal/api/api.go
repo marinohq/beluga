@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/config"
-	"github.com/marino/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
 )
 
 // MaxLine is the longest accepted JSON-RPC line (spec/local-api.md).

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/marino/beluga/beluga-go/internal/api"
-	"github.com/marino/beluga/beluga-go/internal/config"
-	"github.com/marino/beluga/beluga-go/internal/version"
+	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
 
 const usage = `usage: beluga [--data DIR] [--json] <command> [args]

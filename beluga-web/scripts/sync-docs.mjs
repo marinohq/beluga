@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(web, "..");
-const repoUrl = (process.env.BELUGA_REPO_URL ?? "https://github.com/marino/beluga").replace(/\/$/, "");
+const repoUrl = (process.env.BELUGA_REPO_URL ?? "https://github.com/marinohq/beluga").replace(/\/$/, "");
 const base = (process.env.BELUGA_BASE ?? "/").replace(/\/?$/, "/");
 
 /** repo-relative source → site slug under /docs/reference/ */

@@ -10,8 +10,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/multiformats/go-multiaddr"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
-	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
 
 // republishEvery is how often a node refreshes its rendezvous records (spec/app-protocol.md §6).

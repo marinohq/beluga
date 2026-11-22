@@ -1,6 +1,6 @@
 // The only module that talks to the Go side: the four bound methods and the event stream.
 import { Clipboard, Events } from "@wailsio/runtime";
-import * as Beluga from "../../bindings/github.com/marino/beluga/beluga-go/desktop/beluga.js";
+import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent } from "./chat";
 

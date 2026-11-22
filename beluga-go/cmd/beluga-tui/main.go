@@ -10,9 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/config"
-	"github.com/marino/beluga/beluga-go/internal/tui"
-	"github.com/marino/beluga/beluga-go/internal/version"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/tui"
+	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
 
 func main() {

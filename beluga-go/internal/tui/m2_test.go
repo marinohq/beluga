@@ -12,7 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
 
 func TestToastsExpireAndDismissOnClick(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
 // sharedPair: A shares a folder with a file, a subfolder and two links out of it; B is A's contact ("alice").

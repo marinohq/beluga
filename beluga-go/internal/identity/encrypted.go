@@ -9,7 +9,7 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/marino/beluga/beluga-go/internal/cborx"
+	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
 // File version 2 keeps the seed encrypted at rest (spec/app-protocol.md §1.1): Argon2id derives a key from the

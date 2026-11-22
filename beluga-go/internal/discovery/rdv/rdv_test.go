@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/discovery/rdv"
-	"github.com/marino/beluga/beluga-go/internal/testvec"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/rdv"
+	"github.com/marinohq/beluga/beluga-go/internal/testvec"
 )
 
 type keysVec struct {

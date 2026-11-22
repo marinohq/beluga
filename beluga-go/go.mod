@@ -1,4 +1,4 @@
-module github.com/marino/beluga/beluga-go
+module github.com/marinohq/beluga/beluga-go
 
 go 1.26.0
 

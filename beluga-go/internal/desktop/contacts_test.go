@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/marino/beluga/beluga-go/internal/client"
-	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
 
 // contactNode answers the G2 methods and records the params it got.
