@@ -58,7 +58,9 @@ To try it on two Linux laptops with BlueZ, pair them once (`bluetoothctl`, then 
 start both nodes with `--nearby`, exchange an invite while both are online, then turn Wi-Fi off and send a message.
 
 Default data directories: `$XDG_DATA_HOME/beluga` for Go and `$XDG_DATA_HOME/beluga-py` for Python, which fall back to
-`~/.local/share/…`. Everything the node knows lives there: delete the folder to delete your identity and contacts.
+`~/.local/share/…` on Linux. Without `XDG_DATA_HOME`, the Go node uses `~/Library/Application Support/Beluga` on macOS
+and `%LOCALAPPDATA%\Beluga` on Windows. Everything the node knows lives there: delete the folder to delete your identity
+and contacts.
 
 ## Encrypt your data
 

@@ -83,6 +83,18 @@ Several of these are still in progress. See the [Roadmap](#roadmap).
 
 ## Installation
 
+### Platforms
+
+| | Linux | macOS | Windows | Android |
+|---|---|---|---|---|
+| Go node, CLI, terminal app | yes | yes | yes (Windows 10 1803+) | arm64, in a terminal such as Termux |
+| Desktop app | yes (GTK 4, WebKitGTK 6.0) | yes | yes (WebView2) | planned: a native app (roadmap phase D) |
+| Python prototype | yes | yes | no (asyncio Unix sockets) | no |
+
+Release builds (Go binaries, the desktop app bundle, container images) are on the
+[releases page](https://github.com/marinohq/beluga/releases). macOS and Windows builds are not signed yet, so the
+system asks before the first start.
+
 ### Prerequisites
 
 - [Go](https://go.dev/dl/) 1.26+ and `make`

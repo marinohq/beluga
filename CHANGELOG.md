@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Cross-platform:** the Go node, CLI and terminal app build and run on Linux, macOS, Windows (10 1803 and later:
+  AF_UNIX local API, belugad started without a console and stopped with TerminateProcess) and Android (arm64), and
+  FreeBSD; the desktop app on Linux, macOS and Windows. Data and settings use each system's usual folder
+  (`%LOCALAPPDATA%\Beluga`, `~/Library/Application Support/Beluga`, XDG on Linux; `XDG_*` still wins when set).
+  CI tests on macOS and Windows, cross-compiles every target and builds the desktop app on all three; releases add
+  Windows and Android binaries and a desktop bundle per OS. The app ID is `io.github.marinohq.Beluga`.
 - **The project lives at `github.com/marinohq/beluga`:** the Go module paths (`github.com/marinohq/beluga/beluga-go`,
   `…/beluga-go/desktop`), links, container image names (`ghcr.io/marinohq/…`) and the Python package URLs move there
   (`github.com/marino` is an unrelated account). The Python distribution is published as `beluga-p2p`.
