@@ -42,6 +42,7 @@
   - [Privacy](#privacy)
   - [Disclaimer](#disclaimer)
   - [Contributing](#contributing)
+  - [Maintainer](#maintainer)
   - [Credits](#credits)
   - [License](#license)
 
@@ -266,8 +267,9 @@ where your safety depends on the confidentiality of your messages.
 
 ## Contributing
 
-This is a thesis project, so the scope follows the research plan. Issues, bug reports and documentation improvements
-are welcome. If you plan a larger change, open an issue first.
+Beluga is open: ideas, forks and projects built on it are welcome. Features and big changes start with an issue;
+the pull request follows once the direction is agreed. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the details (repo
+hygiene, review, AI tools, art), and [`SECURITY.md`](SECURITY.md) says how to report a vulnerability privately.
 
 Ground rules:
 
@@ -279,6 +281,11 @@ Ground rules:
 
 Coding standards are in [`docs/standards/`](docs/standards/). Contributor and agent notes:
 [`AGENTS.md`](AGENTS.md), [`beluga-go/AGENTS.md`](beluga-go/AGENTS.md), [`beluga-py/AGENTS.md`](beluga-py/AGENTS.md).
+
+## Maintainer
+
+Beluga is made by **Abdelaziz Hazem** ([@Abdelaziz-hazem](https://github.com/Abdelaziz-hazem), also
+[@Piratebird](https://github.com/Piratebird)), under the [Marino](https://github.com/marinohq) organisation.
 
 ## Credits
 

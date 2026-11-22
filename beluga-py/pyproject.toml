@@ -6,6 +6,7 @@ description = "Beluga: privacy-preserving P2P chat and file exchange (Python ref
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
+authors = [{ name = "Abdelaziz Hazem" }]
 dependencies = [
     "blake3>=1.0.11",
     "cbor2>=6.3.0",
