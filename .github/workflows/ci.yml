@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs the full CI before building anything
 
 permissions:
   contents: read
@@ -66,6 +67,17 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium-headless-shell
         working-directory: beluga-go/desktop/frontend
       - run: bash frontend/e2e/run.sh
+
+  repo:
+    # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beluga-go/go.mod
+          cache: false
+      - run: make lint-repo
 
   python:
     runs-on: ubuntu-latest
