@@ -1,5 +1,6 @@
 [project]
-name = "beluga"
+# "beluga" is taken on PyPI; the import package and the command stay `beluga`.
+name = "beluga-p2p"
 version = "0.1.0"
 description = "Beluga: privacy-preserving P2P chat and file exchange (Python reference implementation)"
 readme = "README.md"
@@ -22,9 +23,17 @@ dev = [
     "ruff>=0.17.5",
 ]
 
+[project.urls]
+Homepage = "https://github.com/marino/beluga"
+Source = "https://github.com/marino/beluga/tree/main/beluga-py"
+Issues = "https://github.com/marino/beluga/issues"
+
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "beluga"
 
 [tool.ruff]
 line-length = 100

@@ -71,7 +71,7 @@ wheels = [
 ]
 
 [[package]]
-name = "beluga"
+name = "beluga-p2p"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
