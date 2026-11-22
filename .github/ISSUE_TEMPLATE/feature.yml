@@ -1,0 +1,50 @@
+name: Feature idea or big change
+description: Propose a feature or a larger change. We agree the direction here before anyone opens a pull request.
+title: "feat: "
+labels: ["type: feature", "status: needs discussion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New features and big changes start here (CONTRIBUTING.md). Once the discussion settles on a direction,
+        a pull request can follow.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard or impossible today, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The idea
+      description: What would change? Sketches and examples help.
+    validations:
+      required: true
+  - type: checkboxes
+    id: touches
+    attributes:
+      label: What it touches
+      options:
+        - label: the app protocol (spec/, both nodes, test vectors)
+        - label: the local API (spec/local-api.md, both nodes)
+        - label: privacy or security (PRIVACY.md, threat model)
+        - label: a new dependency
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy and the "no servers" rule
+      description: Does it need a server, a third party, a new identifier, or anything sent that isn't sent today?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other options you considered
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you build it?
+      options:
+        - "Yes, after we agree on the direction"
+        - "Maybe, with help"
+        - "No, just the idea"

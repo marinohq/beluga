@@ -1,0 +1,56 @@
+name: Bug report
+description: Something doesn't work as it should.
+title: "bug: "
+labels: ["type: bug", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Security problems go to the private report instead** (see SECURITY.md).
+        Never paste invites, keys, message text or IP addresses here: describe them instead.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Go node (belugad) or CLI
+        - Python node
+        - Terminal app (beluga-tui)
+        - Desktop app
+        - Protocol / spec
+        - Docs or website
+        - Testbed
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start belugad with …\n2. …"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "beluga version (Go or Python), beluga-tui --version, or the commit hash"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: "e.g. Fedora 44, GNOME, x86_64; both peers on the same Wi-Fi"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run with -v for debug logs. Remove anything private before pasting.
+      render: text

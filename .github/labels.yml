@@ -1,0 +1,24 @@
+# Repository labels, kept in sync by .github/workflows/labels.yml (edit here, not in the GitHub UI).
+# Areas are set on pull requests by the labeler (.github/labeler.yml); types and status by templates and maintainers.
+- { name: "area: go", color: "00add8", description: "Go node, CLI, terminal app (beluga-go)" }
+- { name: "area: python", color: "3572a5", description: "Python node (beluga-py)" }
+- { name: "area: desktop", color: "7ed3fc", description: "Desktop app (beluga-go/desktop, internal/desktop)" }
+- { name: "area: tui", color: "5319e7", description: "Terminal app (beluga-go/internal/tui)" }
+- { name: "area: spec", color: "d93f0b", description: "App protocol, local API, test vectors" }
+- { name: "area: docs", color: "0075ca", description: "Docs, ADRs, website" }
+- { name: "area: security", color: "b60205", description: "Threat model, privacy, security standards" }
+- { name: "area: testbed", color: "c5def5", description: "Multi-node tests and benchmarks" }
+- { name: "area: assets", color: "f9d0c4", description: "Brand, emotes, icons, font" }
+- { name: "area: ci", color: "1d76db", description: "Workflows, containers, repo tooling" }
+- { name: "area: deps", color: "ededed", description: "Dependency updates" }
+- { name: "type: bug", color: "d73a4a", description: "Something doesn't work" }
+- { name: "type: feature", color: "a2eeef", description: "New feature or big change" }
+- { name: "type: chore", color: "fef2c0", description: "Maintenance" }
+- { name: "status: triage", color: "fbca04", description: "Needs a first look" }
+- { name: "status: needs discussion", color: "fbca04", description: "Agree the direction before a PR" }
+- { name: "status: accepted", color: "0e8a16", description: "Direction agreed; a PR is welcome" }
+- { name: "status: blocked", color: "000000", description: "Waits on something else" }
+- { name: "protocol change", color: "e11d21", description: "Changes the wire protocol: spec + vectors + both nodes together" }
+- { name: "good first issue", color: "7057ff", description: "A good start for new contributors" }
+- { name: "help wanted", color: "008672", description: "Extra attention is needed" }
+- { name: "art wanted", color: "ff69b4", description: "Needs an artist (emotes, stickers, icons)" }

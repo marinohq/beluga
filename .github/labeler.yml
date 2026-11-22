@@ -1,0 +1,37 @@
+# Area labels for pull requests, from the changed paths (actions/labeler v5; .github/workflows/labeler.yml).
+"area: go":
+  - changed-files:
+      - any-glob-to-any-file: ["beluga-go/**"]
+"area: python":
+  - changed-files:
+      - any-glob-to-any-file: ["beluga-py/**"]
+"area: desktop":
+  - changed-files:
+      - any-glob-to-any-file: ["beluga-go/desktop/**", "beluga-go/internal/desktop/**", "beluga-go/internal/client/**"]
+"area: tui":
+  - changed-files:
+      - any-glob-to-any-file: ["beluga-go/internal/tui/**", "beluga-go/cmd/beluga-tui/**"]
+"area: spec":
+  - changed-files:
+      - any-glob-to-any-file: ["spec/**"]
+"protocol change":
+  - changed-files:
+      - any-glob-to-any-file: ["spec/app-protocol.md", "spec/vectors/**"]
+"area: docs":
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "beluga-web/**", "*.md", "**/README.md"]
+"area: security":
+  - changed-files:
+      - any-glob-to-any-file: ["docs/threat-model.md", "PRIVACY.md", "SECURITY.md", "docs/standards/security.md"]
+"area: testbed":
+  - changed-files:
+      - any-glob-to-any-file: ["testbed/**"]
+"area: assets":
+  - changed-files:
+      - any-glob-to-any-file: ["assets/**"]
+"area: ci":
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", ".devcontainer/**", "Makefile", "**/Containerfile*", "**/.containerignore"]
+"area: deps":
+  - changed-files:
+      - any-glob-to-any-file: ["**/go.mod", "**/go.sum", "**/uv.lock", "**/pyproject.toml", "**/package.json", "**/pnpm-lock.yaml"]
