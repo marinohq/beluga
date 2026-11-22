@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.0.1",
+		"product_version": "0.0.1"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.0.1",
+			"ProductVersion": "0.0.1",
+			"CompanyName": "Marino",
+			"FileDescription": "Private chat and file exchange, no server",
+			"LegalCopyright": "(c) 2026, Beluga contributors",
+			"ProductName": "Beluga",
+			"Comments": "Desktop app for a Beluga node"
+		}
+	}
+}

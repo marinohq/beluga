@@ -1,7 +1,7 @@
 version: '3'
 
 # Beluga desktop app (Wails v3). `wails3 task <name>`; plan: localspace/plans/gui-research-and-plan.md.
-# Linux only for now (AppImage first, plan §6); macOS/Windows build files come from the Wails template when needed.
+# Linux, Windows and macOS (Android: phase D, a native app). Icons are generated from build/appicon.png.
 vars:
   APP_NAME: "beluga-desktop"
   BIN_DIR: "bin"
@@ -11,6 +11,8 @@ vars:
 
 includes:
   common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
   linux: ./build/linux/Taskfile.yml
 
 tasks:

@@ -8,3 +8,9 @@ frontend/bindings
 frontend/test-results
 frontend/playwright-report
 build/linux/beluga-desktop.desktop
+# generated icons (build/Taskfile.yml generate:icons)
+build/darwin/icons.icns
+build/darwin/Assets.car
+build/windows/icon.ico
+build/windows/*.syso
+build/darwin/dmg-*

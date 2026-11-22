@@ -5,9 +5,9 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Beluga" # The name of the company
+  companyName: "Marino" # The name of the company
   productName: "Beluga" # The name of the application
-  productIdentifier: "org.beluga.desktop" # The unique product identifier
+  productIdentifier: "io.github.marinohq.Beluga" # The unique product identifier
   description: "Private chat and file exchange, no server" # The application description
   copyright: "(c) 2026, Beluga contributors" # Copyright text
   comments: "Desktop app for a Beluga node" # Comments
