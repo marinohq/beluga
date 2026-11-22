@@ -590,9 +590,9 @@ def lan_vectors() -> None:
     write(
         "lan.json",
         {
-            "description": "Blinded LAN beacons (spec/app-protocol.md section 7). A's beacon carries "
-            "one tag for B (HMAC of the nonce under B's view of A's lan_key) and seven filler tags; "
-            "B recognises A, nobody else can.",
+            "description": "Blinded LAN beacons (spec/app-protocol.md section 7). A's beacon "
+            "carries one tag for B (HMAC of the nonce under B's view of A's lan_key) and seven "
+            "filler tags; B recognises A, nobody else can.",
             "a_seed_hex": a.seed.hex(),
             "b_seed_hex": b.seed.hex(),
             "pair_secret_hex": secret.hex(),
@@ -617,7 +617,8 @@ def safety_vectors() -> None:
         "safety.json",
         {
             "description": "Safety numbers (spec/app-protocol.md section 1.2): per-key "
-            "30-digit halves from 5200 iterations of SHA-512, sorted, shown as 12 groups of 5 digits.",
+            "30-digit halves from 5200 iterations of SHA-512, sorted, shown as 12 groups of "
+            "5 digits.",
             "iterations": safety.ITERATIONS,
             "vectors": [
                 {

@@ -192,6 +192,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Three lines in `beluga-py/scripts/gen_vectors.py` broke ruff's line limit (the Python CI job would fail); the
+  vectors are unchanged.
+
 - The TUI integration test no longer fails about half the time: it waited for "friend", which the empty-state hint
   also contains, and typed before the contact had loaded.
 
