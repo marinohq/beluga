@@ -1,0 +1,288 @@
+# Multi-node evaluation testbed (thesis §2.3.5, Ch.4).
+# Two pairs on one LAN: go-a + go-b (libp2p, TCP+QUIC on 7401) and py-a + py-b (raw sockets, TCP 7400).
+# Go and Python don't interoperate on the wire (ADR 0004); each pair is compared on behaviour, not mixed.
+# Run the scripted demo:   bash testbed/demo.sh            (builds, starts, runs both pairs, prints a table)
+# Or by hand:              podman compose -f testbed/compose.yaml up --build   (or: docker compose ...)
+#                          podman exec go-a beluga --data /tmp/beluga info
+#                          podman exec py-a beluga --data /tmp/beluga info
+name: beluga-testbed
+
+# Every node pins the options it is measured with, so the 2026-11-20 results stay reproducible after the defaults
+# pass turned the DHT, relaying for contacts and Python's attaching on (ADR 0011). Profiles that need them say so.
+# The LAN pairs accept files up to 256 MiB unasked: bench.sh sends 64 MiB ones with nobody there to say yes (§5.3).
+x-go: &go
+  image: localhost/beluga-go:testbed
+  command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "off", "--auto-accept", "268435456"]
+  networks: [lan_a]
+
+x-py: &py
+  image: localhost/beluga-py:testbed
+  command: ["--relay", "off", "--attach", "off", "--no-lan", "--auto-accept", "268435456"]
+  networks: [lan_a]
+
+# Only the "a" node of each pair builds; "b" reuses that image (compose builds before it creates containers).
+services:
+  go-a:
+    <<: *go
+    container_name: go-a
+    build: { context: ../beluga-go, dockerfile: deploy/Containerfile }
+  go-b:
+    <<: *go
+    container_name: go-b
+    pull_policy: never
+  py-a:
+    <<: *py
+    container_name: py-a
+    build: { context: ../beluga-py, dockerfile: deploy/Containerfile }
+  py-b:
+    <<: *py
+    container_name: py-b
+    pull_policy: never
+
+  # ---- NAT profile (bash testbed/nat.sh): a home network behind a router, and public peers on a "wan" ----
+  # home_c 10.89.10.0/24 --[nat-c: masquerade, no inbound]-- wan 11.89.20.0/24
+  # go-c and py-c run inside home-c's network namespace, whose default route is the router.
+  nat-c:
+    build: { context: router, dockerfile: Containerfile }
+    image: localhost/beluga-router:testbed
+    container_name: nat-c
+    profiles: [nat, p3, nat2]
+    command: ["/usr/local/bin/router.sh"]
+    cap_add: [NET_ADMIN]
+    sysctls: { net.ipv4.ip_forward: 1 }
+    networks:
+      home_c: { ipv4_address: 10.89.10.2 }
+      wan: { ipv4_address: 11.89.20.2 }
+  home-c:
+    image: localhost/beluga-router:testbed
+    container_name: home-c
+    profiles: [nat, p3, nat2]
+    command: ["/usr/local/bin/host.sh"]
+    cap_add: [NET_ADMIN]
+    pull_policy: never
+    depends_on: [nat-c]
+    networks:
+      home_c: { ipv4_address: 10.89.10.10 }
+  go-c: # not merged from x-go: network_mode can't be combined with the shared networks list
+    image: localhost/beluga-go:testbed
+    command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "off"]
+    container_name: go-c
+    profiles: [nat]
+    pull_policy: never
+    network_mode: "service:home-c"
+    depends_on: [home-c]
+  py-c:
+    image: localhost/beluga-py:testbed
+    command: ["--relay", "off", "--attach", "off", "--no-lan"]
+    container_name: py-c
+    profiles: [nat]
+    pull_policy: never
+    network_mode: "service:home-c"
+    depends_on: [home-c]
+  go-w:
+    <<: *go
+    container_name: go-w
+    profiles: [nat]
+    pull_policy: never
+    networks: { wan: { ipv4_address: 11.89.20.11 } }
+  py-w:
+    <<: *py
+    container_name: py-w
+    profiles: [nat]
+    pull_policy: never
+    networks: { wan: { ipv4_address: 11.89.20.12 } }
+
+  # ---- P3 profile (bash testbed/p3.sh): the same router, plus a contact who relays (ADR 0005, ADR 0010) ----
+  # go-r relays for its contacts; go-x sits behind nat-c (home-c's namespace, port 7402) and reserves a slot on go-r;
+  # go-v on the wan reaches go-x first, which the NAT baseline shows is impossible without a relay. All run the DHT,
+  # so go-x's relayed address also reaches go-v through its blinded rendezvous record (spec §6).
+  go-r:
+    <<: *go
+    container_name: go-r
+    profiles: [p3]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--relay", "contacts", "--dht", "--lan=false", "--upnp=false"]
+    networks: { wan: { ipv4_address: 11.89.20.21 } }
+  go-v:
+    <<: *go
+    container_name: go-v
+    profiles: [p3]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--dht", "--lan=false", "--relay", "off", "--upnp=false"]
+    networks: { wan: { ipv4_address: 11.89.20.22 } }
+  go-x:
+    image: localhost/beluga-go:testbed
+    container_name: go-x
+    profiles: [p3]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--behind-nat", "--dht", "--lan=false", "--relay", "off", "--upnp=false",
+              "--listen", "/ip4/0.0.0.0/tcp/7402", "--listen", "/ip4/0.0.0.0/udp/7402/quic-v1"]
+    network_mode: "service:home-c"
+    depends_on: [home-c]
+  # The same trio for the Python prototype: its contact relay splices two Noise streams (spec/py-transport.md).
+  py-r:
+    <<: *py
+    container_name: py-r
+    profiles: [p3]
+    pull_policy: never
+    command: ["--relay", "contacts", "--attach", "off", "--no-lan"]
+    networks: { wan: { ipv4_address: 11.89.20.31 } }
+  py-v:
+    <<: *py
+    container_name: py-v
+    profiles: [p3]
+    pull_policy: never
+    networks: { wan: { ipv4_address: 11.89.20.32 } }
+  py-x:
+    image: localhost/beluga-py:testbed
+    container_name: py-x
+    profiles: [p3]
+    pull_policy: never
+    command: ["--behind-nat", "--relay", "off", "--no-lan", "--listen", "0.0.0.0:7403"]
+    network_mode: "service:home-c"
+    depends_on: [home-c]
+
+  # ---- nearby profile (bash testbed/nearby.sh): Go and Python on the Bluetooth profile, over TCP (ADR 0006) ----
+  # Containers have no radios, so go-n runs the nearby profile over TCP (--nearby-tcp, evaluation only). That profile
+  # is the Python prototype's own transport, so go-n and py-n talk to each other: the one Go <-> Python path.
+  go-n:
+    <<: *go
+    container_name: go-n
+    profiles: [nearby]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--nearby-tcp", "0.0.0.0:7404", "--nearby-advertise", "go-n:7404"]
+  py-n:
+    <<: *py
+    container_name: py-n
+    profiles: [nearby]
+    pull_policy: never
+  # ---- nat2 profile (bash testbed/bench.sh nat2): both peers behind their own home routers (Chapter 4) ----
+  # home_c --[nat-c]-- wan --[nat-d]-- home_d. Each subject has one node behind each router and a relay contact on the
+  # wan: Go with DCUtR hole punching, Go relay-only (--holepunch=false), Python (relay only, ADR 0010), and the tailcat
+  # baseline with the testbed's own DERP relay (ADR 0002).
+  nat-d:
+    image: localhost/beluga-router:testbed
+    container_name: nat-d
+    profiles: [nat2]
+    pull_policy: never
+    command: ["/usr/local/bin/router.sh"]
+    environment: { HOME_PREFIX: "10.89.30" }
+    cap_add: [NET_ADMIN]
+    sysctls: { net.ipv4.ip_forward: 1 }
+    networks:
+      home_d: { ipv4_address: 10.89.30.2 }
+      wan: { ipv4_address: 11.89.20.3 }
+  home-d:
+    image: localhost/beluga-router:testbed
+    container_name: home-d
+    profiles: [nat2]
+    pull_policy: never
+    command: ["/usr/local/bin/host.sh"]
+    environment: { GATEWAY: "10.89.30.2" }
+    cap_add: [NET_ADMIN]
+    depends_on: [nat-d]
+    networks:
+      home_d: { ipv4_address: 10.89.30.10 }
+  go-rl:
+    <<: *go
+    container_name: go-rl
+    profiles: [nat2]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "contacts", "--upnp=false"]
+    networks: { wan: { ipv4_address: 11.89.20.41 } }
+  py-rl:
+    <<: *py
+    container_name: py-rl
+    profiles: [nat2]
+    pull_policy: never
+    command: ["--relay", "contacts", "--attach", "off", "--no-lan"]
+    networks: { wan: { ipv4_address: 11.89.20.42 } }
+  derp:
+    build: { context: tailcat, dockerfile: Containerfile.derper }
+    image: localhost/beluga-derper:testbed
+    container_name: derp
+    profiles: [nat2]
+    command: ["-hostname", "11.89.20.43", "-a", ":8443", "-stun-port", "3478"]
+    networks: { wan: { ipv4_address: 11.89.20.43 } }
+  go-p1: &behind_c
+    image: localhost/beluga-go:testbed
+    container_name: go-p1
+    profiles: [nat2]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--listen", "/ip4/0.0.0.0/tcp/7411", "--listen", "/ip4/0.0.0.0/udp/7411/quic-v1"]
+    environment: { GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
+    network_mode: "service:home-c"
+    depends_on: [home-c]
+  go-p2: &behind_d
+    image: localhost/beluga-go:testbed
+    container_name: go-p2
+    profiles: [nat2]
+    pull_policy: never
+    command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--listen", "/ip4/0.0.0.0/tcp/7411", "--listen", "/ip4/0.0.0.0/udp/7411/quic-v1"]
+    environment: { GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
+    network_mode: "service:home-d"
+    depends_on: [home-d]
+  go-q1:
+    <<: *behind_c
+    container_name: go-q1
+    command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--holepunch=false", "--listen", "/ip4/0.0.0.0/tcp/7413", "--listen", "/ip4/0.0.0.0/udp/7413/quic-v1"]
+  go-q2:
+    <<: *behind_d
+    container_name: go-q2
+    command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--holepunch=false", "--listen", "/ip4/0.0.0.0/tcp/7413", "--listen", "/ip4/0.0.0.0/udp/7413/quic-v1"]
+  py-p1: # relay only (the 2026-11-20 runs)
+    <<: *behind_c
+    image: localhost/beluga-py:testbed
+    container_name: py-p1
+    command: ["--behind-nat", "--relay", "off", "--no-lan", "--no-holepunch", "--listen", "0.0.0.0:7412"]
+  py-p2:
+    <<: *behind_d
+    image: localhost/beluga-py:testbed
+    container_name: py-p2
+    command: ["--behind-nat", "--relay", "off", "--no-lan", "--no-holepunch", "--listen", "0.0.0.0:7412"]
+  py-q1: # TCP hole punching for file streams (ADR 0010)
+    <<: *behind_c
+    image: localhost/beluga-py:testbed
+    container_name: py-q1
+    command: ["--behind-nat", "--relay", "off", "--no-lan", "--holepunch", "--listen", "0.0.0.0:7414"]
+  py-q2:
+    <<: *behind_d
+    image: localhost/beluga-py:testbed
+    container_name: py-q2
+    command: ["--behind-nat", "--relay", "off", "--no-lan", "--holepunch", "--listen", "0.0.0.0:7414"]
+  # tailcat server behind nat-d; the client runs on demand in home-c's namespace (podman run --network container:home-c).
+  tc-2:
+    <<: *behind_d
+    build: { context: ../beluga-go/internal/bench/tailcat, dockerfile: ../../../../testbed/tailcat/Containerfile.tcbench }
+    image: localhost/beluga-tcbench:testbed
+    pull_policy: build
+    container_name: tc-2
+    command: ["serve", "--derp-host", "11.89.20.43", "--derp-ip", "11.89.20.43", "--derp-port", "8443"]
+
+  # ---- bench profile (bash testbed/bench.sh lan): the free-threaded Python pair next to go-a/go-b and py-a/py-b ----
+  ft-a:
+    <<: *py
+    container_name: ft-a
+    profiles: [bench]
+    build: { context: ../beluga-py, dockerfile: deploy/Containerfile, args: { PYTHON: "3.14t" } }
+    image: localhost/beluga-py-ft:testbed
+  ft-b:
+    <<: *py
+    container_name: ft-b
+    profiles: [bench]
+    pull_policy: never
+    image: localhost/beluga-py-ft:testbed
+
+networks:
+  lan_a: {}
+  home_c:
+    internal: true # no way out except through nat-c
+    ipam: { config: [{ subnet: 10.89.10.0/24 }] }
+  wan:
+    # A public-looking range on purpose: libp2p only hole-punches with addresses manet considers public, and a
+    # private (RFC 1918) "internet" would make every node look like it had none. The range isn't announced on the
+    # internet, and here it exists only on this bridge.
+    ipam: { config: [{ subnet: 11.89.20.0/24 }] }
+  home_d:
+    internal: true # no way out except through nat-d
+    ipam: { config: [{ subnet: 10.89.30.0/24 }] }

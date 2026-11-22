@@ -1,0 +1,17 @@
+---
+// Starlight's head plus a 180px PNG apple-touch-icon rendered from the PNG emote (iOS ignores SVG icons).
+import Default from "@astrojs/starlight/components/Head.astro";
+import { getImage } from "astro:assets";
+import belu from "../assets/belu-signal.png";
+const touch = await getImage({ src: belu, width: 180, height: 180, fit: "contain", format: "png" });
+---
+
+<Default />
+<link rel="apple-touch-icon" href={touch.src} />
+
+<script>
+  // Docs mobile menu: close with the ripple running backwards in every browser (see src/scripts/menu-close.ts).
+  import { rippleMenu } from "../scripts/menu-close";
+  const sidebar = document.getElementById("starlight__sidebar");
+  if (sidebar) rippleMenu(sidebar, document.querySelectorAll(".sl-menu-button"));
+</script>

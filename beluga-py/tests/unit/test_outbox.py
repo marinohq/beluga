@@ -1,0 +1,50 @@
+"""Pending messages (design rule 4): they wait while a contact is away and go when it shows up."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from beluga.node import Config, Node
+
+
+async def _node(path: Path) -> Node:
+    n = Node(Config(path, "127.0.0.1:0", downloads=path / "dl"))
+    await n.start()
+    return n
+
+
+async def test_pending_delivered_when_contact_shows_up(tmp_path: Path) -> None:
+    alice, bob = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    try:
+        await bob.add_contact(alice.create_invite(), name="alice")
+        await bob.close()
+        for text in ("first", "second"):
+            m = await alice.send_chat(bob.ident.short, text)
+            assert m.state == "pending"
+        bob = await _node(tmp_path / "b")  # a new port: only his HINTS can tell her
+        async with alice.subscribe() as q:
+            assert (await bob.send_chat("alice", "I'm back")).state == "delivered"
+            delivered = 0
+            while delivered < 2:
+                ev = await asyncio.wait_for(q.get(), 10)
+                delivered += ev["type"] == "chat.state" and ev["message"]["state"] == "delivered"
+        got = [m.text for m in bob.history("alice") if not m.outgoing]
+        assert got == ["first", "second"]
+        mine = [m for m in alice.history(bob.ident.short) if m.outgoing]
+        assert [m.state for m in mine] == ["delivered", "delivered"]
+    finally:
+        await alice.close()
+        await bob.close()
+
+
+async def test_new_message_queues_behind_pending(tmp_path: Path) -> None:
+    alice, bob = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    try:
+        await bob.add_contact(alice.create_invite(), name="alice")
+        await bob.close()
+        assert (await alice.send_chat(bob.ident.short, "one")).state == "pending"
+        assert (await alice.send_chat(bob.ident.short, "two")).state == "pending"
+        assert [m.text for m in alice.history(bob.ident.short)] == ["one", "two"]
+    finally:
+        await alice.close()

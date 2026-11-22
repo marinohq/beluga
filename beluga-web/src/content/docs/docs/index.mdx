@@ -1,0 +1,40 @@
+---
+title: Beluga docs
+description: Private, server-less peer-to-peer chat and file exchange.
+template: splash
+hero:
+  tagline: Chat and share files directly with the people you know. No accounts, no central server, no telemetry.
+  image:
+    file: ../../../assets/belu-hello.svg
+    alt: Balu, the Beluga mascot, waving hello
+  actions:
+    - text: Get started
+      link: docs/start/introduction/
+    - text: Threat model
+      link: docs/reference/threat-model/
+      variant: minimal
+---
+
+import Features from "../../../components/Features.astro";
+import Feature from "../../../components/Feature.astro";
+import Note from "../../../components/Note.astro";
+
+<Features>
+  <Feature title="Your key is your identity" icon="seti:lock" href="docs/concepts/how-it-works/" cta="How it works">
+    An Ed25519 key pair made on your device. No phone number, no email, no directory.
+  </Feature>
+  <Feature title="Invites, not usernames" icon="add-document" href="docs/guides/first-contact/" cta="Add a contact">
+    Add a contact by sharing a one-time link (QR codes are planned). Nobody can look you up.
+  </Feature>
+  <Feature title="Encrypted end to end" icon="approve-check" href="docs/reference/app-protocol/" cta="Read the protocol">
+    Noise (X25519, ChaCha20-Poly1305) on every connection, with message sizes padded to buckets.
+  </Feature>
+  <Feature title="Honest about metadata" icon="information" href="docs/reference/threat-model/" cta="Threat model">
+    Peers and relays can still see IP addresses and timing. The threat model says exactly what is protected.
+  </Feature>
+</Features>
+
+<Note>
+  Beluga is a **university research project**: the implementation part of an undergraduate thesis on decentralized,
+  privacy-preserving communication. It is a prototype and has not been audited.
+</Note>

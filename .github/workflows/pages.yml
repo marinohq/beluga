@@ -1,0 +1,55 @@
+# Docs site → GitHub Pages at https://marino.github.io/beluga/ (beluga-web/README.md).
+# Runs on pushes to main that touch the site or the files it renders (spec, privacy, threat model), and by hand.
+# One-time setup in the repository: Settings → Pages → Source: GitHub Actions.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: [beluga-web/**, spec/**, PRIVACY.md, docs/threat-model.md, assets/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: beluga-web
+    env:
+      BELUGA_SITE: https://marino.github.io
+      BELUGA_BASE: /beluga
+      BELUGA_REPO_URL: https://github.com/marino/beluga
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: beluga-web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: beluga-web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: beluga-web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

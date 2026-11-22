@@ -1,0 +1,550 @@
+package store
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marino/beluga/beluga-go/internal/identity"
+)
+
+// ErrNotFound is returned when no contact matches a reference.
+var ErrNotFound = errors.New("store: no such contact")
+
+// ErrAmbiguous is returned when a reference matches several contacts.
+var ErrAmbiguous = errors.New("store: ambiguous contact")
+
+// Contact is a peer the user has exchanged an invite with.
+type Contact struct {
+	Pub     []byte   `json:"-"`
+	PubHex  string   `json:"pub"`
+	Name    string   `json:"name"`
+	Hints   []string `json:"hints"`
+	AddedAt int64    `json:"added_at"`
+	// Verified: the user compared the safety number (spec §1.2). Rows sealed before it existed read as false.
+	Verified bool `json:"verified,omitempty"`
+}
+
+// NodeID returns SHA-256(pub).
+func (c *Contact) NodeID() [32]byte {
+	id, _ := identity.NodeIDOf(c.Pub) //nolint:errcheck // Pub is validated on insert and load
+	return id
+}
+
+// Short is the display form of the contact's NodeID.
+func (c *Contact) Short() string { return identity.Short(c.NodeID()) }
+
+// Public is the API view (hints are peer addresses, so they stay out of it).
+func (c *Contact) Public() map[string]any {
+	id := c.NodeID()
+	return map[string]any{"node_id": hex.EncodeToString(id[:]), "short": c.Short(), "name": c.Name, "verified": c.Verified}
+}
+
+// Store keeps contacts, pending invites, the profile and message history in an SQLite database in dir, every row
+// sealed with a key derived from the identity (see db.go). Contacts, invites and the profile are also held in memory.
+type Store struct {
+	dir string
+	db  *sql.DB
+	k   keys
+
+	mu       sync.Mutex
+	contacts map[string]*Contact // guarded by mu; key is the hex public key
+	invites  []*invite.Invite    // guarded by mu
+	profile  profile             // guarded by mu
+}
+
+// profile is this node's own display name, sent to contacts on first contact (spec §5.1).
+type profile struct {
+	Name string `json:"name"`
+}
+
+// Open loads (or creates) the store in dir. key is identity.StoreKey. Contacts, invites and the profile left in JSON
+// files by earlier versions are moved into the database, and the JSON files are removed.
+func Open(ctx context.Context, dir string, key []byte) (*Store, error) {
+	k, err := deriveKeys(key)
+	if err != nil {
+		return nil, err
+	}
+	db, err := openDB(ctx, dir, k)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, db: db, k: k, contacts: map[string]*Contact{}}
+	if err := s.load(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.migrateJSON(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) load(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, sealed FROM contacts`)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, sealed []byte
+		if err := rows.Scan(&id, &sealed); err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+		var c Contact
+		if err := s.openJSON("contacts", id, sealed, &c); err != nil {
+			return err
+		}
+		pub, err := hex.DecodeString(c.PubHex)
+		if err != nil || len(pub) != 32 || !hmac.Equal(s.k.lookup("contact", pub), id) {
+			return ErrWrongKey
+		}
+		c.Pub = pub
+		s.contacts[c.PubHex] = &c
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	irows, err := s.db.QueryContext(ctx, `SELECT id, sealed FROM invites`)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = irows.Close() }()
+	for irows.Next() {
+		var id, sealed []byte
+		if err := irows.Scan(&id, &sealed); err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+		var uri string
+		if err := s.openJSON("invites", id, sealed, &uri); err != nil {
+			return err
+		}
+		inv, err := invite.Parse(uri)
+		if err != nil {
+			return fmt.Errorf("store: invite: %w", err)
+		}
+		s.invites = append(s.invites, inv)
+	}
+	if err := irows.Err(); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	pid := s.k.lookup("kv", []byte("profile"))
+	var sealed []byte
+	switch err := s.db.QueryRowContext(ctx, `SELECT sealed FROM kv WHERE k = ?`, pid).Scan(&sealed); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("store: %w", err)
+	default:
+		if err := s.openJSON("kv", pid, sealed, &s.profile); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) sealJSON(table string, id []byte, v any) ([]byte, error) {
+	return s.sealJSONWith(ad(table, id), v)
+}
+
+func (s *Store) sealJSONWith(rowAD []byte, v any) ([]byte, error) {
+	plain, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	return s.k.seal(plain, rowAD)
+}
+
+func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
+
+func (s *Store) openJSON(table string, id, sealed []byte, v any) error {
+	plain, err := s.k.open(sealed, ad(table, id))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(plain, v); err != nil {
+		return fmt.Errorf("store: %s row: %w", table, err)
+	}
+	return nil
+}
+
+// migrateJSON moves contacts.json, invites.json and profile.json (the format before the database) into the
+// database, then removes them. Removing a file does not scrub the disk.
+func (s *Store) migrateJSON(ctx context.Context) error {
+	var cs []*Contact
+	if err := readJSON(filepath.Join(s.dir, "contacts.json"), &cs); err != nil {
+		return err
+	}
+	for _, c := range cs {
+		pub, err := hex.DecodeString(c.PubHex)
+		if err != nil || len(pub) != 32 {
+			return errors.New("store: bad contact key in contacts.json")
+		}
+		c.Pub = pub
+		if err := s.Put(ctx, *c); err != nil {
+			return err
+		}
+	}
+	var uris []string
+	if err := readJSON(filepath.Join(s.dir, "invites.json"), &uris); err != nil {
+		return err
+	}
+	for _, u := range uris {
+		inv, err := invite.Parse(u)
+		if err != nil {
+			return fmt.Errorf("store: invites.json: %w", err)
+		}
+		if err := s.AddInvite(ctx, inv); err != nil {
+			return err
+		}
+	}
+	var p profile
+	if err := readJSON(filepath.Join(s.dir, "profile.json"), &p); err != nil {
+		return err
+	}
+	if p.Name != "" {
+		if err := s.SetProfileName(ctx, p.Name); err != nil {
+			return err
+		}
+	}
+	for _, f := range []string{"contacts.json", "invites.json", "profile.json"} {
+		if err := os.Remove(filepath.Join(s.dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("store: %w", err)
+		}
+	}
+	return nil
+}
+
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path) //nolint:gosec // path is inside the node's data dir
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("store: %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+func (s *Store) saveContactLocked(ctx context.Context, c *Contact) error {
+	id := s.k.lookup("contact", c.Pub)
+	sealed, err := s.sealJSON("contacts", id, c)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO contacts (id, sealed) VALUES (?, ?)`, id, sealed); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	return nil
+}
+
+// saveInvitesLocked rewrites the invites table with the unexpired invites.
+func (s *Store) saveInvitesLocked(ctx context.Context, now time.Time) (err error) {
+	live := s.invites[:0]
+	for _, inv := range s.invites {
+		if !inv.Expired(now) {
+			live = append(live, inv)
+		}
+	}
+	s.invites = live
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM invites`); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	for _, inv := range live {
+		u, err := inv.URI()
+		if err != nil {
+			return err
+		}
+		id := s.k.lookup("invite", inv.Secret)
+		sealed, err := s.sealJSON("invites", id, u)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO invites (id, sealed) VALUES (?, ?)`, id, sealed); err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	return nil
+}
+
+// Contacts returns a snapshot ordered by AddedAt.
+func (s *Store) Contacts() []Contact {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Contact, 0, len(s.contacts))
+	for _, c := range s.contacts {
+		out = append(out, *c)
+	}
+	slices.SortFunc(out, func(a, b Contact) int { return int(a.AddedAt - b.AddedAt) })
+	return out
+}
+
+// Get returns the contact with public key pub.
+func (s *Store) Get(pub []byte) (Contact, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.contacts[hex.EncodeToString(pub)]
+	if !ok {
+		return Contact{}, false
+	}
+	return *c, true
+}
+
+// IsContact reports whether pub belongs to a contact.
+func (s *Store) IsContact(pub []byte) bool {
+	_, ok := s.Get(pub)
+	return ok
+}
+
+// Put inserts or updates a contact. On update, an empty name and a zero AddedAt keep the existing values, and
+// Verified stays set, so redeeming a fresh invite never renames or unverifies a contact. A new contact without a name is named by its short ID.
+func (s *Store) Put(ctx context.Context, c Contact) error {
+	if len(c.Pub) != 32 {
+		return errors.New("store: contact key must be 32 bytes")
+	}
+	c.PubHex = hex.EncodeToString(c.Pub)
+	if c.Hints == nil {
+		c.Hints = []string{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, ok := s.contacts[c.PubHex]; ok {
+		if c.Name == "" {
+			c.Name = old.Name
+		}
+		if c.AddedAt == 0 {
+			c.AddedAt = old.AddedAt
+		}
+		c.Verified = c.Verified || old.Verified
+	}
+	if c.Name == "" {
+		c.Name = c.Short()
+	}
+	if c.AddedAt == 0 {
+		c.AddedAt = time.Now().Unix()
+	}
+	s.contacts[c.PubHex] = &c
+	return s.saveContactLocked(ctx, &c)
+}
+
+// ProfileName is this node's display name ("" when unset).
+func (s *Store) ProfileName() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.profile.Name
+}
+
+// SetProfileName stores this node's display name.
+func (s *Store) SetProfileName(ctx context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.profile.Name = name
+	id := s.k.lookup("kv", []byte("profile"))
+	sealed, err := s.sealJSON("kv", id, s.profile)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv (k, sealed) VALUES (?, ?)`, id, sealed); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	return nil
+}
+
+// UniqueName returns name, or "name 2", "name 3"… if another contact already has it, so names stay usable as
+// references. An empty name stays empty.
+func (s *Store) UniqueName(name string, pub []byte) string {
+	if name == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	self := hex.EncodeToString(pub)
+	taken := func(n string) bool {
+		for k, c := range s.contacts {
+			if k != self && c.Name == n {
+				return true
+			}
+		}
+		return false
+	}
+	out := name
+	for i := 2; taken(out); i++ {
+		out = fmt.Sprintf("%s %d", name, i)
+	}
+	return out
+}
+
+// SetHints replaces a contact's hints with the set it sent about itself (HINTS, spec §5.2), and reports whether
+// they changed. Hints for a non-contact are ignored.
+func (s *Store) SetHints(ctx context.Context, pub []byte, hints []string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.contacts[hex.EncodeToString(pub)]
+	if !ok || len(hints) == 0 {
+		return false, nil
+	}
+	hints = slices.Clone(hints[:min(len(hints), MaxHints)])
+	if slices.Equal(hints, c.Hints) {
+		return false, nil
+	}
+	c.Hints = hints
+	return true, s.saveContactLocked(ctx, c)
+}
+
+// SetVerified records whether the user compared a contact's safety number, and returns the updated contact.
+func (s *Store) SetVerified(ctx context.Context, pub []byte, verified bool) (Contact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.contacts[hex.EncodeToString(pub)]
+	if !ok {
+		return Contact{}, errors.New("store: no such contact")
+	}
+	c.Verified = verified
+	return *c, s.saveContactLocked(ctx, c)
+}
+
+// Remove deletes a contact and its whole conversation (history and pending messages) in one transaction. With
+// secure_delete the rows are overwritten in the database file (the WAL may hold them, sealed, until a checkpoint).
+func (s *Store) Remove(ctx context.Context, pub []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := hex.EncodeToString(pub)
+	if _, ok := s.contacts[k]; !ok {
+		return errors.New("store: no such contact")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM contacts WHERE id = ?`, s.k.lookup("contact", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	delete(s.contacts, k)
+	return nil
+}
+
+// MaxHints caps the addresses kept per contact (the INVITE_REDEEM limit, spec §5).
+const MaxHints = 16
+
+// UpdateHints replaces a contact's libp2p hints (those starting with "/") with fresh, and keeps its other hints
+// (Python host:port, bt:, relay:) after them, up to MaxHints. It writes only when something changed and reports
+// whether it did. Unknown keys are ignored: only contacts' addresses are kept.
+func (s *Store) UpdateHints(ctx context.Context, pub []byte, fresh []string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.contacts[hex.EncodeToString(pub)]
+	if !ok || len(fresh) == 0 {
+		return false, nil
+	}
+	next := make([]string, 0, MaxHints)
+	for _, h := range fresh {
+		if len(next) < MaxHints && !slices.Contains(next, h) {
+			next = append(next, h)
+		}
+	}
+	for _, h := range c.Hints {
+		if !strings.HasPrefix(h, "/") && len(next) < MaxHints && !slices.Contains(next, h) {
+			next = append(next, h)
+		}
+	}
+	if slices.Equal(next, c.Hints) {
+		return false, nil
+	}
+	c.Hints = next
+	return true, s.saveContactLocked(ctx, c)
+}
+
+// Find looks a contact up by exact name, or by a NodeID hex prefix of at least 4 characters.
+func (s *Store) Find(ref string) (Contact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var byName []*Contact
+	for _, c := range s.contacts {
+		if c.Name == ref {
+			byName = append(byName, c)
+		}
+	}
+	if len(byName) == 1 {
+		return *byName[0], nil
+	}
+	low := strings.ToLower(ref)
+	if len(low) >= 4 {
+		var byID []*Contact
+		for _, c := range s.contacts {
+			id := c.NodeID()
+			if strings.HasPrefix(hex.EncodeToString(id[:]), low) {
+				byID = append(byID, c)
+			}
+		}
+		switch len(byID) {
+		case 1:
+			return *byID[0], nil
+		case 0:
+		default:
+			return Contact{}, fmt.Errorf("%w %q", ErrAmbiguous, ref)
+		}
+	}
+	return Contact{}, fmt.Errorf("%w %q", ErrNotFound, ref)
+}
+
+// AddInvite records a pending invite.
+func (s *Store) AddInvite(ctx context.Context, inv *invite.Invite) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.invites = append(s.invites, inv)
+	return s.saveInvitesLocked(ctx, time.Now())
+}
+
+// Redeem consumes an unexpired invite with this secret. Every secret is compared in constant time.
+func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	match := -1
+	for i, inv := range s.invites {
+		if subtle.ConstantTimeCompare(inv.Secret, secret) == 1 && !inv.Expired(now) {
+			match = i
+		}
+	}
+	if match < 0 {
+		return false, nil
+	}
+	s.invites = slices.Delete(s.invites, match, match+1)
+	return true, s.saveInvitesLocked(ctx, now)
+}

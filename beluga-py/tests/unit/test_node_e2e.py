@@ -1,0 +1,173 @@
+"""Two Python nodes on loopback: invite, chat, file transfer, and the local API."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from beluga.api import ApiError, Client, serve
+from beluga.discovery import Invite
+from beluga.identity import Identity
+from beluga.node import Config, Node, NodeError
+from beluga.session import PROTO_CHAT, HandshakeError, initiate
+from beluga.transport import dial
+
+
+async def _node(path: Path) -> Node:
+    n = Node(Config(path, "127.0.0.1:0", downloads=path / "dl"))
+    await n.start()
+    return n
+
+
+@pytest.fixture
+async def pair(tmp_path: Path) -> AsyncIterator[tuple[Node, Node]]:
+    a, b = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    yield a, b
+    await a.close()
+    await b.close()
+
+
+async def _befriend(a: Node, b: Node) -> None:
+    c = await b.add_contact(a.create_invite(), name="alice")
+    assert c.pub == a.ident.public_key
+    assert a.store.is_contact(b.ident.public_key)
+
+
+async def test_invite_is_one_time(pair: tuple[Node, Node]) -> None:
+    a, b = pair
+    uri = a.create_invite()
+    await b.add_contact(uri)
+    with pytest.raises(NodeError, match="rejected"):
+        await b.add_contact(uri)
+
+
+async def test_expired_invite(pair: tuple[Node, Node]) -> None:
+    a, b = pair
+    inv = Invite(a.ident.public_key, a.hints, os.urandom(16), 1)
+    with pytest.raises(NodeError, match="expired"):
+        await b.add_contact(inv.to_uri())
+
+
+async def test_invite_for_wrong_identity(pair: tuple[Node, Node]) -> None:
+    a, b = pair
+    impostor = Invite(Identity.generate().public_key, a.hints, os.urandom(16), 2**40)
+    with pytest.raises(NodeError, match="unreachable"):
+        await b.add_contact(impostor.to_uri())
+
+
+async def test_chat_both_ways(pair: tuple[Node, Node]) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    async with a.subscribe() as q:
+        m = await b.send_chat("alice", "hello belu")
+        assert m.state == "delivered"
+        while (ev := await asyncio.wait_for(q.get(), 5))["type"] == "contact.presence":
+            pass
+    assert ev["type"] == "chat.message"
+    assert ev["message"]["text"] == "hello belu"
+    assert [x.id for x in b.history("alice")] == [m.id]
+    assert (await a.send_chat(b.ident.node_id.hex()[:8], "hi back")).state == "delivered"
+    assert a.history(b.ident.short)[-1].outgoing
+
+
+async def test_non_contact_is_refused(pair: tuple[Node, Node]) -> None:
+    a, _ = pair
+    stranger = Identity.generate()
+    conn = await dial(a.hints[0])
+    with pytest.raises((HandshakeError, asyncio.IncompleteReadError)):
+        await initiate(conn, stranger, PROTO_CHAT, remote_pub=a.ident.public_key)
+    await conn.close()
+
+
+@pytest.mark.parametrize("size", [0, 1, 61440, 61441, 300_000])
+async def test_file_transfer(pair: tuple[Node, Node], tmp_path: Path, size: int) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "photo.bin"
+    src.write_bytes(os.urandom(size))
+    async with a.subscribe() as q:
+        out = await b.send_file("alice", src)
+        while (ev := await asyncio.wait_for(q.get(), 5))["type"] != "file.done":
+            pass
+    assert out["size"] == size
+    got = Path(ev["path"])
+    assert got.read_bytes() == src.read_bytes()  # noqa: ASYNC240
+    assert got.parent == a.cfg.downloads
+    assert not list(got.parent.glob(".*.part"))
+
+
+async def test_file_over_limit_is_declined(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    a, b = pair
+    a.cfg.max_file_size = 10
+    await _befriend(a, b)
+    src = tmp_path / "big.bin"
+    src.write_bytes(b"x" * 11)
+    with pytest.raises(NodeError, match="declined"):
+        await b.send_file("alice", src)
+
+
+async def test_api_roundtrip(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    a, b = pair
+    sock_a, sock_b = a.cfg.data_dir / "api.sock", b.cfg.data_dir / "api.sock"
+    srv_a, srv_b = await serve(a, sock_a), await serve(b, sock_b)
+    assert sock_a.stat().st_mode & 0o777 == 0o600
+    ca, cb = await Client.connect(sock_a), await Client.connect(sock_b)
+    try:
+        info = await ca.call("node.info")
+        assert info["short"] == a.ident.short
+        uri = (await ca.call("invite.create", {"ttl_s": 600}))["uri"]
+        added = await cb.call("contact.add", {"uri": uri, "name": "alice"})
+        assert added["short"] == a.ident.short
+        assert added["verified"] is False
+        sa = await ca.call("contact.safety", {"contact": b.ident.short})
+        sb = await cb.call("contact.safety", {"contact": "alice"})
+        assert sa["safety_number"] == sb["safety_number"]
+        assert len(sa["safety_number"].split()) == 12
+        assert (await cb.call("contact.verify", {"contact": "alice", "verified": True}))["verified"]
+        assert (await cb.call("contact.list"))["contacts"][0]["verified"] is True
+        with pytest.raises(ApiError) as e:
+            await cb.call("contact.verify", {"contact": "alice"})
+        assert e.value.code == -32602
+        events = await Client.connect(sock_a)
+        stream = await events.subscribe()
+        sent = await cb.call("chat.send", {"contact": "alice", "text": "via api"})
+        while (ev := await asyncio.wait_for(anext(stream), 5))["type"] == "contact.presence":
+            pass
+        assert ev["type"] == "chat.message"
+        assert ev["message"]["id"] == sent["id"]
+        hist = await cb.call("chat.history", {"contact": "alice"})
+        assert hist["messages"][0]["text"] == "via api"
+        with pytest.raises(ApiError) as e:
+            await cb.call("chat.send", {"contact": "nobody", "text": "x"})
+        assert e.value.code == 1
+        with pytest.raises(ApiError) as e:
+            await cb.call("invite.create", {"ttl_s": 1})
+        assert e.value.code == -32602
+        with pytest.raises(ApiError) as e:
+            await cb.call("no.such")
+        assert e.value.code == -32601
+        await events.close()
+    finally:
+        await ca.close()
+        await cb.close()
+        srv_a.close()
+        srv_b.close()
+
+
+async def test_remove_contact(pair: tuple[Node, Node]) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    await b.send_chat("alice", "hello")
+    r = b.remove_contact("alice")
+    assert r["removed"] is True
+    assert not b.store.is_contact(a.ident.public_key)
+    with pytest.raises(NodeError):
+        b.history("alice")
+    with pytest.raises(NodeError):
+        b.remove_contact("alice")
+    m = await a.send_chat(b.ident.short, "are you there?")
+    assert m.state == "pending"  # b refuses a removed contact's chat

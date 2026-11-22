@@ -1,0 +1,62 @@
+package node
+
+import (
+	"sync"
+
+	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
+	ma "github.com/multiformats/go-multiaddr"
+
+	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marino/beluga/beluga-go/internal/store"
+)
+
+// Presence is what this node knows about its own link to a contact: online while a libp2p connection to it is
+// open, direct or relayed. Nothing is announced to anyone (spec/local-api.md, contact.presence).
+
+// View is the API view of a contact: store.Contact.Public plus "online".
+func (n *Node) View(c store.Contact) map[string]any {
+	v := c.Public()
+	v["online"] = n.online(c.Pub)
+	return v
+}
+
+func (n *Node) online(pub []byte) bool {
+	pid, err := p2p.PeerIDFromPub(pub)
+	if err != nil {
+		return false
+	}
+	return n.host.Network().Connectedness(pid) == network.Connected
+}
+
+// presence turns libp2p connection notifications into contact.presence events, one per change.
+type presence struct {
+	n    *Node
+	mu   sync.Mutex
+	last map[peer.ID]bool // guarded by mu
+}
+
+func (p *presence) update(pid peer.ID) {
+	pub, err := p2p.PubFromPeerID(pid)
+	if err != nil {
+		return
+	}
+	c, ok := p.n.store.Get(pub)
+	if !ok {
+		return
+	}
+	now := p.n.host.Network().Connectedness(pid) == network.Connected
+	p.mu.Lock()
+	prev, known := p.last[pid] // a contact is usually added over an open connection: the first sighting counts
+	changed := !known || prev != now
+	p.last[pid] = now
+	p.mu.Unlock()
+	if changed {
+		p.n.events.emit("contact.presence", Event{"contact": c.Short(), "online": now})
+	}
+}
+
+func (p *presence) Connected(_ network.Network, c network.Conn)    { go p.update(c.RemotePeer()) }
+func (p *presence) Disconnected(_ network.Network, c network.Conn) { go p.update(c.RemotePeer()) }
+func (p *presence) Listen(network.Network, ma.Multiaddr)           {}
+func (p *presence) ListenClose(network.Network, ma.Multiaddr)      {}

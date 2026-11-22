@@ -1,0 +1,805 @@
+---
+// Landing page (/): "the dive". Scrolling is diving, from the surface (hero) to the seabed (footer), while Balu stays
+// pinned beside the story and changes emote per chapter. Design plan: localspace notes (landing-v2-design).
+// Static: no framework, no analytics, no third-party requests. Motion is CSS scroll-driven animation (Baseline since
+// Oct 2026) with a small IntersectionObserver fallback; the only other script copies the build command.
+// Every claim must match PRIVACY.md and docs/threat-model.md; unbuilt features say "Planned".
+import ThemeSelect from "../components/ThemeSelect.astro";
+import { Icon } from "@astrojs/starlight/components";
+import { getImage } from "astro:assets";
+import signal from "../assets/belu-signal.svg";
+import singing from "../assets/belu-singing.svg";
+import sleeping from "../assets/belu-sleeping.svg";
+import sad from "../assets/belu-sad.svg";
+import key from "../assets/belu-key.svg";
+import letter from "../assets/belu-letter.svg";
+import sonar from "../assets/belu-sonar.svg";
+import hello from "../assets/belu-hello.svg";
+import lock from "../assets/belu-lock.svg";
+import dev from "../assets/belu-dev.svg";
+import touchSrc from "../assets/belu-signal.png";
+import "../styles/landing.css";
+// A real invite from the shared test vectors (single source with the spec).
+import inviteVectors from "../../../spec/vectors/invite.json";
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const to = (path: string) => base + path;
+const repoUrl = (process.env.BELUGA_REPO_URL ?? "https://github.com/marino/beluga").replace(/\/$/, "");
+const install = `git clone ${repoUrl}.git && cd beluga/beluga-go && make build`;
+const touch = await getImage({ src: touchSrc, width: 180, format: "png" });
+
+// Seabed voice lines (Charm-style sign-offs). Each jokes about something Beluga really does; the first is the
+// no-JS default. Plain text except the <code> in the /dev/null line.
+const restLines = [
+  "You've reached the seabed. Balu is resting here, and your messages aren't stored on a server either.",
+  "middlemen <code>&gt; /dev/null</code>",
+  "No servers were woken up to deliver your messages.",
+  "Made with sonar, not servers.",
+  "Balu is off duty. Your messages still go straight to your contacts.",
+];
+
+const chapters = [
+  { emote: key, title: "Make a key", mood: "proud", doing: "holding your new key", today: true,
+    text: "Your device creates an Ed25519 key pair. That key is your identity. There's no phone number, email or username list behind it.",
+    link: "How identity works", href: "docs/concepts/how-it-works/" },
+  { emote: letter, title: "Send an invite", mood: "hopeful", doing: "delivering an invite", today: true,
+    text: "Share a one-time link over a channel you trust. Whoever opens it first becomes your contact, so nobody can look you up.",
+    link: "Add your first contact", href: "docs/guides/first-contact/" },
+  { emote: singing, title: "Talk directly", mood: "singing", doing: "on a direct line", today: true,
+    text: "Your devices connect to each other and encrypt everything with Noise. Messages and files never pass through a server.",
+    link: "Chat and send files", href: "docs/guides/chat-and-files/" },
+  { emote: sonar, title: "Find each other on Wi-Fi", mood: "listening", doing: "pinging the Wi-Fi", today: false,
+    text: "Contacts on the same network will find each other automatically, even after their addresses change.",
+    link: "Read the design", href: "docs/concepts/how-it-works/" },
+  { emote: sad, title: "Get past routers", mood: "stuck", doing: "behind a router", today: false,
+    text: "When a router blocks the way, peers will try hole punching first. If that fails, a contact's device relays, and it only ever sees ciphertext.",
+    link: "What a relay can see", href: "docs/reference/threat-model/" },
+  { emote: sleeping, title: "No internet at all", mood: "asleep", doing: "offline, still reachable nearby", today: false,
+    text: "Two laptops within Bluetooth range will still be able to chat. Beluga never makes your device discoverable.",
+    link: "Nearby mode and privacy", href: "docs/reference/privacy/" },
+];
+
+// PRIVACY.md "Who can see what". Keep in sync.
+const parties = [
+  { who: "Your contact", sees: "Your messages and files, your Beluga key, and your IP address on a direct connection", hidden: "Anything you didn't send them" },
+  { who: "Someone watching the network", sees: "That you use encrypted connections, and your traffic timing", hidden: "Contents. Message sizes are padded, so lengths reveal less" },
+  { who: "A relay peer", planned: true, sees: "That two IP addresses are talking, when, and roughly how much", hidden: "Contents, or who you are beyond your IP" },
+  { who: "Peers in the lookup network (if you turn it on)", sees: "That an encrypted record exists, when it is stored or fetched, and your IP address", hidden: "Your messages, your addresses, whose record it is, or who is being looked for" },
+  { who: "Devices on your local network (if you turn it on)", sees: "That a Beluga node is running, its Beluga key and its port", hidden: "Your name, who you talk to, or what you send" },
+  { who: "The Beluga developer", sees: "Nothing", hidden: "Everything. There is nothing to see" },
+];
+const inv = inviteVectors.vectors.find((v) => v.name === "two_hints")!;
+const pair = (hex: string) => hex.match(/.{1,8}/g)!.join(" ");
+const expires = new Date(inv.exp * 1000).toISOString().replace("T", " ").replace(":00.000Z", " UTC");
+
+// Honest trade-offs against a typical server-based messenger, including where Beluga is worse today.
+const tradeoffs = [
+  { topic: "To sign up you give", them: "A phone number, email or username, depending on the app", us: "Nothing. A key pair is made on your device" },
+  { topic: "People can find you through", them: "That identifier, or a directory", us: "Only an invite you hand out" },
+  { topic: "Messages travel through", them: "The provider's servers", us: "A direct connection between the two devices" },
+  { topic: "Your contact list is kept", them: "By the app, sometimes on the provider's servers too", us: "Only on your device" },
+  { topic: "When your contact is offline", them: "The server holds the message until they're back", us: "Sending fails for now. Delivery through trusted contacts is planned", worse: true },
+  { topic: "Where it runs", them: "Apps for phones and computers", us: "A command-line tool for computers. No phone app yet", worse: true },
+];
+
+// docs/architecture.md phases, in order.
+const roadmap = [
+  { title: "Protocol, identity and invites", state: "done", text: "One spec, golden test vectors, both implementations pass them." },
+  { title: "Chat and file transfer", state: "done", text: "Go on go-libp2p, Python on raw sockets, each with a local API and a CLI." },
+  { title: "Finding contacts", state: "done", text: "Opt-in local network discovery, and a lookup network seeded only from contacts whose records are blinded and encrypted." },
+  { title: "Getting past routers", state: "done", text: "Relays run only by your own contacts, in both implementations; the Go node also maps ports and punches holes." },
+  { title: "Metadata hardening", state: "planned", text: "Tighter relay rules and less traffic that gives away who talks to whom." },
+  { title: "Bluetooth nearby mode", state: "next", text: "Built in both implementations, and the only channel where Go and Python nodes meet. Next: the test on two real laptops." },
+  { title: "Offline delivery", state: "later", text: "Contacts you trust hold encrypted messages while you're away. Future work after the thesis." },
+];
+const stateLabel: Record<string, string> = { done: "Done", next: "In progress", planned: "Planned", later: "Future work" };
+
+const faqGroups = [
+  {
+    title: "Why this and not that",
+    items: [
+      { q: "Why peer-to-peer and not a server?", a: "A server sees who talks to whom and when, even when it can't read the messages, and someone has to run and pay for it. With no server, there's nothing in the middle to log that metadata, hack or shut down." },
+      { q: "Why invites and not usernames or phone numbers?", a: "A directory of names is something to search, scrape and leak. An invite is handed over directly, by link or QR code, and works once: only the person you gave it to can use it to reach you, and only before it expires." },
+      { q: "Why the Noise protocol and not something new?", a: "Writing your own cryptography is how messengers get broken. Noise is formally analysed and already used by WireGuard and libp2p. The Go node also uses TLS 1.3 when it connects over QUIC, as go-libp2p requires." },
+      { q: "Why Go and Python, and not one language?", a: "The thesis compares two ways to build the same thing: Go on go-libp2p, a mature networking library, and Python on plain sockets, where every step is written by hand. Both follow one protocol and pass the same test vectors." },
+      { q: "Do the Go and Python nodes talk to each other?", a: "Over the internet, no: they share messages, invites and identities, but libp2p has its own handshakes and connection setup. Over Bluetooth, yes: nearby mode uses the Python transport in both, and the Go node reproduces it byte for byte." },
+      { q: "Why relay only through my contacts?", a: "A relay sees both IP addresses and the timing of the traffic. Keeping relays inside your own circle means that metadata stays with people you already know. Relaying for anyone is a separate opt-in." },
+      { q: "Why Bluetooth Classic and not Bluetooth Low Energy?", a: "Classic Bluetooth gives a plain stream socket on Linux, fast enough for chat and small files. Low Energy is slower and harder to serve from Python. Beluga dials a contact's address from the invite and never makes your device discoverable." },
+    ],
+  },
+  {
+    title: "How it works",
+    items: [
+      { q: "How does adding a contact work?", a: "Your node makes an invite that holds your public key, where to reach you, a one-time secret and an expiry date. Your friend's node connects, both keys are checked during the encrypted handshake, the secret is checked in constant time, and the invite is marked used." },
+      { q: "How are messages protected on the way?", a: "Every connection is encrypted end to end between the two devices, and each side proves it holds the key from the invite. Messages are padded to fixed sizes (256 bytes up to 64 KiB), so their length gives less away." },
+      { q: "How does file transfer work?", a: "The sender offers the file with its size and a BLAKE3 hash. The receiver accepts and pulls it in chunks, then checks the hash of the whole file before keeping it. Nothing arrives that you didn't accept." },
+      { q: "How do contacts find each other when addresses change?", a: "Two opt-in ways. On a local network, nodes announce their key and use what they hear only to update existing contacts; strangers are ignored. Across the internet, the Go node publishes its addresses for each contact in a private lookup network seeded only from contacts. Each record sits under a key only that contact can work out and is encrypted for them, so the network can't tell whose it is or who is asking." },
+      { q: "How is my identity kept safe on disk?", a: "With a passphrase, your secret key is encrypted using Argon2id and ChaCha20-Poly1305. Without one it is stored readable only by your user account. Contacts and pending invites aren't encrypted yet." },
+      { q: "How do the CLI and the node fit together?", a: "The node runs in the background and offers a small JSON-RPC interface on a local socket that only your user can open. The beluga command-line tool is its first client, and a desktop app could use the same interface later." },
+    ],
+  },
+  {
+    title: "Using it",
+    items: [
+      { q: "Do I need a phone number or an email address?", a: "No. Your identity is a key pair your device makes. You add people by sending them an invite link." },
+      { q: "What happens if my contact is offline?", a: "Right now the message isn't delivered and you'll see an error. Holding messages with contacts you trust is planned, but nobody else will ever store them." },
+      { q: "Can I use it on my phone?", a: "Not yet. Today Beluga is a node you run on a computer and control with a command-line tool. A desktop app may follow." },
+      { q: "Does it work behind my home router?", a: "Connecting out always works. To be reached from outside, the Go node asks your router to forward a port, tries hole punching, and otherwise uses a relay run by one of your contacts. The Python prototype uses a contact's relay." },
+    ],
+  },
+  {
+    title: "Trust",
+    items: [
+      { q: "Who runs the servers?", a: "Nobody. There's no Beluga server. When a direct connection fails, a relay will be one of your own contacts' devices, and only if they turn that on." },
+      { q: "Does Beluga collect anything?", a: "No. There are no accounts, no analytics and no crash reports, and the project has no server that could receive them." },
+      { q: "Is it safe to rely on?", a: "Not yet. Beluga is research software and hasn't had a security audit. Use it to learn and experiment, not where your safety depends on it." },
+    ],
+  },
+];
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <!-- The site has its own light and dark themes: ask Dark Reader not to recolor it (Balu's SVGs, the palette). -->
+    <meta name="darkreader-lock" />
+    <style is:inline>
+      html{background:#0b1a2c;color-scheme:dark}html[data-theme=light]{background:#e9f8ff;color-scheme:light}
+    </style>
+    <script is:inline>
+      (() => {
+        let t = "";
+        try { t = localStorage.getItem("starlight-theme") || ""; } catch {}
+        document.documentElement.dataset.theme =
+          t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      })();
+    </script>
+    <title>Beluga: private peer-to-peer chat</title>
+    <meta name="description" content="Chat and share files directly with the people you know. No accounts, no central server, no telemetry. A university research project." />
+    <meta property="og:title" content="Beluga" />
+    <meta property="og:description" content="Private, server-less peer-to-peer chat and file exchange." />
+    <link rel="icon" href={to("brand/emotes/belu-signal.svg")} type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={touch.src} />
+  </head>
+  <body class="landing">
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="sea" aria-hidden="true"></div>
+    <div class="snow" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+
+    <div class="gauge" aria-hidden="true">
+      <span class="gauge-track"><span class="gauge-mark"></span></span>
+      <span class="gauge-depth"></span>
+    </div>
+
+    <header class="nav">
+      <a class="brand" href={base}>
+        <img src={signal.src} width="50" height="40" alt="" />
+        <span>Beluga</span>
+      </a>
+      <nav class="links" aria-label="Main">
+        <a href="#dive">How it works</a>
+        <a href="#privacy">Privacy</a>
+        <a href={to("docs/")}>Docs</a>
+        <a class="icon-link" href={repoUrl} aria-label="Source code"><Icon name="github" size="1.2rem" /></a>
+      </nav>
+      <ThemeSelect />
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Open menu">
+        <span></span><span></span>
+      </button>
+      <!-- Full-screen popover: it sits in the top layer above the nav, so it carries its own brand and close button
+           in the same spots as the nav's. -->
+      <div id="menu" class="menu" popover>
+        <div class="menu-top">
+          <a class="brand" href={base}>
+            <img src={signal.src} width="50" height="40" alt="" />
+            <span>Beluga</span>
+          </a>
+          <button class="menu-btn menu-close" type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu">
+            <span></span><span></span>
+          </button>
+        </div>
+        <nav aria-label="Menu">
+          <ol>
+            <li><a href="#dive">How it works</a></li>
+            <li><a href="#invite">Invites</a></li>
+            <li><a href="#privacy">Privacy</a></li>
+            <li><a href="#status">Project status</a></li>
+            <li><a href={to("docs/")}>Docs</a></li>
+            <li><a href={repoUrl} class="out">Source code <Icon name="external" size="1.1rem" /></a></li>
+          </ol>
+        </nav>
+        <div class="menu-foot">
+          <a class="btn" href={to("docs/start/introduction/")}><span class="label">Get started</span><span class="blob" aria-hidden="true"></span></a>
+          <p>No accounts. No servers. No telemetry.</p>
+          <img class="menu-belu" src={hello.src} width="150" height={Math.round((hello.height / hello.width) * 150)} alt="" loading="lazy" />
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Surface -->
+      <section class="surface">
+        <div class="sky" aria-hidden="true">
+          <svg class="stars" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid slice">
+            <path class="spark" d="M120 60 q4 14 18 18 q-14 4 -18 18 q-4 -14 -18 -18 q14 -4 18 -18Z"></path>
+            <path class="spark" d="M560 150 q3 10 13 13 q-10 3 -13 13 q-3 -10 -13 -13 q10 -3 13 -13Z"></path>
+            <path class="spark" d="M330 250 q2 8 10 10 q-8 2 -10 10 q-2 -8 -10 -10 q8 -2 10 -10Z"></path>
+            <circle cx="60" cy="190" r="2.5"></circle><circle cx="230" cy="120" r="2"></circle>
+            <circle cx="300" cy="40" r="3"></circle><circle cx="420" cy="110" r="2"></circle>
+            <circle cx="470" cy="300" r="2.5"></circle><circle cx="650" cy="60" r="2"></circle>
+            <circle cx="740" cy="230" r="3"></circle><circle cx="200" cy="330" r="2"></circle>
+            <circle cx="610" cy="330" r="1.8"></circle><circle cx="380" cy="190" r="1.6"></circle>
+          </svg>
+          <svg class="orb moon" viewBox="0 0 100 100">
+            <path d="M58 8 A42 42 0 1 0 92 70 A34 34 0 1 1 58 8 Z"></path>
+            <circle class="crater" cx="34" cy="62" r="5"></circle><circle class="crater" cx="50" cy="80" r="3"></circle>
+          </svg>
+          <svg class="orb sun" viewBox="0 0 100 100">
+            <g class="rays-sun"><path d="M50 4v12M50 84v12M4 50h12M84 50h12M17 17l9 9M74 74l9 9M83 17l-9 9M26 74l-9 9"></path></g>
+            <circle cx="50" cy="50" r="24"></circle>
+          </svg>
+          <svg class="cloud c1" viewBox="0 0 120 64"><path d="M18 56 C4 56 2 38 18 36 C18 18 42 12 52 26 C60 8 92 10 94 32 C112 30 118 54 100 56 Z"></path></svg>
+          <svg class="cloud c2" viewBox="0 0 120 64"><path d="M22 54 C8 54 8 40 22 38 C24 24 44 22 50 32 C58 18 84 20 86 36 C102 34 106 54 92 54 Z"></path></svg>
+          <svg class="gulls" viewBox="0 0 80 40"><path d="M4 18 q8 -10 16 0 q8 -10 16 0 M44 30 q6 -8 12 0 q6 -8 12 0"></path></svg>
+        </div>
+        <div class="surface-copy">
+          <h1>Talk directly. No one in the middle.</h1>
+          <p class="lead">
+            Beluga sends your messages and files straight from your device to your contacts' devices. There's no account
+            to make and no company server in between.
+          </p>
+          <div class="actions">
+            <a class="btn" href={to("docs/start/introduction/")}>
+              <span class="label">Read the docs</span><span class="blob" aria-hidden="true"></span>
+            </a>
+            <a class="text-link" href="#dive">See how a message travels</a>
+          </div>
+          <p class="fine">A university research project. It works, it hasn't been audited, and the docs say exactly what that means.</p>
+        </div>
+        <div class="surface-art" aria-hidden="true">
+          <span class="ping p1"></span><span class="ping p2"></span><span class="ping p3"></span>
+          <img src={signal.src} width="374" height="300" alt="" class="belu" fetchpriority="high" />
+          <img src={singing.src} width="362" height="304" alt="" class="belu belu-sings" loading="lazy" />
+          <span class="pop b1"></span><span class="pop b2"></span><span class="pop b3"></span><span class="pop b4"></span><span class="pop b5"></span>
+        </div>
+        <svg class="waterline" viewBox="0 0 1440 160" preserveAspectRatio="none" aria-hidden="true">
+          <path class="back" d="M0,70 C180,40 360,100 540,76 C720,52 900,96 1080,70 C1260,44 1350,64 1440,58 L1440,160 L0,160 Z"></path>
+          <path class="front" d="M0,96 C200,120 380,70 600,92 C820,114 1000,74 1220,96 C1320,106 1390,96 1440,90 L1440,160 L0,160 Z"></path>
+        </svg>
+      </section>
+
+      <!-- The problem -->
+      <section class="problem">
+        <div class="rays" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <svg class="school" viewBox="0 0 240 110" aria-hidden="true">
+          <defs>
+            <g id="fish">
+              <path d="M0 8 C6 0 16 0 22 8 C16 16 6 16 0 8 Z M21 8 L30 2 L29 14 Z"></path>
+              <circle cx="6.5" cy="7" r="2.4" fill="#e8f6ff" stroke="none"></circle>
+              <!-- --px/--py come from the script (cursor direction); --fx mirrors them while the fish face backwards -->
+              <circle cx="6.5" cy="7" r="1.3" fill="#060b14" stroke="none"
+                style="translate: calc(var(--px, -0.6) * var(--fx, 1) * 1px) calc(var(--py, 0) * 1px); transition: translate 180ms ease-out"></circle>
+            </g>
+          </defs>
+          <use href="#fish" x="0" y="30"></use><use href="#fish" x="40" y="10"></use><use href="#fish" x="46" y="52"></use>
+          <use href="#fish" x="86" y="30"></use><use href="#fish" x="96" y="74"></use><use href="#fish" x="130" y="12"></use>
+          <use href="#fish" x="140" y="50"></use><use href="#fish" x="186" y="34"></use><use href="#fish" x="200" y="80"></use>
+        </svg>
+        <div class="problem-copy">
+          <h2>Most chat apps put a company in the middle</h2>
+          <p>
+            Even with end-to-end encryption, a central server still learns who talks to whom, when, and how much. Beluga
+            takes that server out, so your devices talk to each other.
+          </p>
+        </div>
+        <svg class="diagram" viewBox="0 0 640 240" role="img"
+          aria-label="Two devices. Above them, a central server relays their messages and is crossed out. Below, a direct line connects the devices.">
+          <path class="via" d="M120 104 C200 44, 250 40, 288 44 M352 44 C390 40, 440 44, 520 104"></path>
+          <g class="server">
+            <rect x="288" y="22" width="64" height="46" rx="6"></rect>
+            <text x="320" y="8">company server</text>
+          </g>
+          <path class="cross" pathLength="1" d="M276 14 L364 76 M364 14 L276 76"></path>
+          <g class="dev"><rect x="28" y="92" width="92" height="62" rx="14"></rect><text x="74" y="129">You</text></g>
+          <g class="dev"><rect x="520" y="92" width="92" height="62" rx="14"></rect><text x="566" y="129">Contact</text></g>
+          <path class="direct" pathLength="1" d="M120 136 C240 210, 400 210, 520 136"></path>
+          <text class="direct-label" x="320" y="232">direct and encrypted</text>
+        </svg>
+      </section>
+
+      <!-- The dive: Balu pinned, chapters scroll past -->
+      <section id="dive" class="dive">
+        <h2 class="dive-title">Follow one message down</h2>
+        <div class="stage" aria-hidden="true" data-active="1">
+          {chapters.map((c, i) => (
+            <figure class:list={["e", `e${i + 1}`, { "is-active": i === 0 }]}>
+              <img src={c.emote.src} alt="" width="300" height={Math.round((c.emote.height / c.emote.width) * 300)} loading="lazy" />
+              <span class="sonar"></span>
+              <figcaption><span>Balu's mood</span> {c.mood}<br /><span>Busy</span> {c.doing}</figcaption>
+            </figure>
+          ))}
+          <span class="bubbles"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        <ol class="chapters">
+          {chapters.map((c, i) => (
+            <li class="chapter" data-ch={i + 1}>
+              <span class="n">{i + 1}</span>
+              <h3>{c.title}</h3>
+              <p class:list={["state", { planned: !c.today }]}>
+                {c.today ? <Icon name="approve-check-circle" size="1.1rem" /> : <Icon name="seti:clock" size="1.1rem" />}
+                {c.today ? "Works today" : "Planned"}
+              </p>
+              <p>{c.text}</p>
+              <a href={to(c.href)}>{c.link}</a>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <!-- An invite, taken apart -->
+      <section id="invite" class="invite">
+        <svg class="jelly j1" viewBox="0 0 80 120" aria-hidden="true">
+          <defs>
+            <radialGradient id="jelly-aura"><stop offset="0" stop-color="#9ff5e0" stop-opacity="0.55"></stop><stop offset="0.45" stop-color="#7ed3fc" stop-opacity="0.22"></stop><stop offset="1" stop-color="#7ed3fc" stop-opacity="0"></stop></radialGradient>
+          </defs>
+          <g class="jb">
+          <circle class="aura" cx="40" cy="44" r="58" fill="url(#jelly-aura)"></circle>
+          <path class="bell" d="M8 40 C8 14 26 4 40 4 C54 4 72 14 72 40 C64 36 58 44 52 40 C46 36 40 44 34 40 C28 36 22 44 16 40 C12 38 10 40 8 40 Z"></path>
+          <path class="tent" d="M20 42 C16 60 26 74 20 96 M32 44 C28 66 38 82 32 112 M48 44 C52 66 42 82 48 108 M60 42 C64 60 54 76 60 92"></path>
+          </g>
+        </svg>
+        <div class="invite-head">
+          <h2>What's inside an invite</h2>
+          <p>
+            Adding a contact takes one link. This is a real one from Beluga's test vectors. Take it apart to see
+            what you'd be sharing.
+          </p>
+        </div>
+        <div class="invite-box" data-open="true">
+          <code class="uri">{inv.uri}</code>
+          <button type="button" class="btn ghost decode" aria-expanded="true" aria-controls="invite-fields" hidden>
+            <span class="label"><span class="when-closed">Take it apart</span><span class="when-open">Put it back together</span></span><span class="blob" aria-hidden="true"></span>
+          </button>
+          <dl id="invite-fields" class="fields">
+            <div style="--i: 0">
+              <dt>Version</dt>
+              <dd><code>{1}</code>Lets a future Beluga refuse links it can't read.</dd>
+            </div>
+            <div style="--i: 1">
+              <dt>Public key</dt>
+              <dd><code>{pair(inv.pub_hex)}</code>Your identity. When your contact connects, the handshake proves you hold the matching private key.</dd>
+            </div>
+            <div style="--i: 2">
+              <dt>Addresses</dt>
+              <dd>{inv.hints.map((h) => <code>{h}</code>)}Where to reach you right now. This is why an invite reveals your network addresses.</dd>
+            </div>
+            <div style="--i: 3">
+              <dt>One-time secret</dt>
+              <dd><code>{pair(inv.secret_hex)}</code>Proves the invite on first contact. Once used, it stops working.</dd>
+            </div>
+            <div style="--i: 4">
+              <dt>Expires</dt>
+              <dd><code>{expires}</code>After this, the inviter refuses it.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <!-- Honest trade-offs -->
+      <section class="tradeoffs">
+        <svg class="jelly j2" viewBox="0 0 80 120" aria-hidden="true">
+          <g class="jb">
+          <circle class="aura" cx="40" cy="44" r="58" fill="url(#jelly-aura)"></circle>
+          <path class="bell" d="M8 40 C8 14 26 4 40 4 C54 4 72 14 72 40 C64 36 58 44 52 40 C46 36 40 44 34 40 C28 36 22 44 16 40 C12 38 10 40 8 40 Z"></path>
+          <path class="tent" d="M20 42 C16 60 26 74 20 96 M32 44 C28 66 38 82 32 112 M48 44 C52 66 42 82 48 108 M60 42 C64 60 54 76 60 92"></path>
+          </g>
+        </svg>
+        <h2>What you give up, and what you get</h2>
+        <table class="compare">
+          <thead>
+            <tr><th scope="col"><span class="sr-only">Topic</span></th><th scope="col">A server-based messenger</th><th scope="col">Beluga</th></tr>
+          </thead>
+          <tbody>
+            {tradeoffs.map((t) => (
+              <tr class:list={{ worse: t.worse }}>
+                <th scope="row">{t.topic}</th>
+                <td>{t.them}</td>
+                <td>{t.us}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Deep: who can see what -->
+      <section id="privacy" class="deep">
+        <img class="deep-belu" src={lock.src} width="220" height={Math.round((lock.height / lock.width) * 220)} alt="" loading="lazy" />
+        <div class="deep-head">
+          <h2>Who can see what</h2>
+          <p>
+            Metadata counts as much as messages. This is what each party can learn, from the{" "}
+            <a href={to("docs/reference/privacy/")}>privacy page</a>. Rows marked planned describe features that
+            aren't built yet.
+          </p>
+        </div>
+        <table class="ledger">
+          <thead>
+            <tr><th scope="col">Who</th><th scope="col">Can see</th><th scope="col">Can't see</th></tr>
+          </thead>
+          <tbody>
+            {parties.map((p) => (
+              <tr>
+                <th scope="row">{p.who}{p.planned && <em> planned</em>}</th>
+                <td>{p.sees}</td>
+                <td>{p.hidden}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="limits">
+          Beluga reduces what others can learn about you. It doesn't make you invisible: a direct connection shows your
+          IP address to your contact, only your identity key is encrypted at rest (with a passphrase), and nothing has
+          been audited.{" "}
+          <a href={to("docs/reference/threat-model/")}>Read the threat model</a>.
+        </p>
+      </section>
+
+      <!-- Project status -->
+      <section id="status" class="status">
+        <svg class="angler" viewBox="0 0 220 140" aria-hidden="true">
+          <defs>
+            <radialGradient id="lure-glow"><stop offset="0" stop-color="#eaffb0" stop-opacity="0.75"></stop><stop offset="1" stop-color="#eaffb0" stop-opacity="0"></stop></radialGradient>
+          </defs>
+          <circle class="halo" cx="42" cy="18" r="30" fill="url(#lure-glow)"></circle>
+          <path class="stalk" d="M94 34 C88 8 60 0 46 14"></path>
+          <path class="body" d="M40 82 C38 44 80 24 122 30 C160 36 182 60 178 84 C174 108 142 122 106 120 C78 118 58 110 46 98 Z M176 80 L210 56 L206 106 Z"></path>
+          <path class="teeth" d="M44 86 l4 -8 l4 8 l4 -8 l4 8 l4 -8 l4 8 l4 -8 l4 8 l4 -8 l4 8"></path>
+          <circle class="eye" cx="84" cy="58" r="7"></circle><circle class="pupil" cx="84" cy="58" r="3"></circle>
+          <circle class="bulb" cx="42" cy="18" r="6"></circle>
+        </svg>
+        <div class="status-head">
+          <h2>Where the project stands</h2>
+          <p>
+            Beluga is the implementation part of an undergraduate thesis. It hasn't had a security review. Here's what
+            works and what comes next.
+          </p>
+        </div>
+        <ol class="roadmap">
+          {roadmap.map((r) => (
+            <li class={r.state}>
+              <span class="node" aria-hidden="true"></span>
+              <h3>{r.title}</h3>
+              <p class="when">{stateLabel[r.state]}</p>
+              <p>{r.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <!-- Questions -->
+      <section class="faq">
+        <h2>Questions</h2>
+        <div class="faq-groups">
+          {faqGroups.map((g) => (
+            <div class="qs">
+              <h3>{g.title}</h3>
+              {g.items.map((f) => (
+                <details name="faq">
+                  <summary>{f.q}</summary>
+                  <p>{f.a}</p>
+                </details>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <!-- Seabed: under the hood -->
+      <section class="seabed">
+        <div class="hood">
+          <div>
+            <h2>Build it yourself</h2>
+            <p>
+              Two independent implementations of one open protocol, checked against the same test vectors. There are no
+              packaged releases yet.
+            </p>
+            <div class="install">
+              <code>{install}</code>
+              <button type="button" class="btn ghost small copy" data-copy={install}><span class="label">Copy</span><span class="blob" aria-hidden="true"></span></button>
+              <span class="toast" role="status" aria-live="polite"></span>
+            </div>
+            <dl class="impls">
+              <div><dt><a href={to("docs/guides/running-a-node/")}>Go node</a></dt><dd>go-libp2p with TCP, QUIC and Noise, a local API and a CLI.</dd></div>
+              <div><dt><a href={to("docs/reference/py-transport/")}>Python prototype</a></dt><dd>Raw asyncio sockets with Noise XX and IK. Small enough to read in an afternoon.</dd></div>
+              <div><dt><a href={to("docs/reference/app-protocol/")}>The protocol</a></dt><dd>Messages, invites and file transfer, with golden test vectors.</dd></div>
+            </dl>
+          </div>
+          <div class="hood-side">
+          <div class="terminal" role="img" aria-label="A terminal session: create an invite, add a contact, send a message and a file.">
+            <pre><code><span class="ln c"># your device</span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga invite</span></span>
+<span class="ln out">beluga://invite/…</span>
+<span class="ln c"># your contact's device</span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga add 'beluga://invite/…' --name sara</span></span>
+<span class="ln out">added sara</span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga send sara "sending the slides"</span></span>
+<span class="ln out">delivered</span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga file sara thesis.pdf</span></span>
+<span class="ln out">sent thesis.pdf</span><span class="cursor" aria-hidden="true"></span></code></pre>
+          </div>
+          <img class="dev-belu" src={dev.src} width="240" height={Math.round((dev.height / dev.width) * 240)} alt="" loading="lazy" />
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="bed" aria-hidden="true">
+        <svg class="kelp k1" viewBox="0 0 120 300">
+          <g class="back"><path class="stem-o" d="M83.6 300 L84.2 289.6 L84.7 279.2 L85.2 268.8 L85.5 258.3 L85.7 247.9 L85.6 237.5 L85.4 227.1 L85 216.7 L84.4 206.2 L83.7 195.8 L82.7 185.4 L81.7 175 L80.6 164.6 L79.5 154.2 L78.5 143.8 L77.5 133.3 L76.7 122.9 L76.2 112.5 L75.9 102.1 L75.9 91.7 L76.1 81.2 L76.7 70.8 L77.6 60.4 L78.7 50"></path><path class="stem" d="M83.6 300 L84.2 289.6 L84.7 279.2 L85.2 268.8 L85.5 258.3 L85.7 247.9 L85.6 237.5 L85.4 227.1 L85 216.7 L84.4 206.2 L83.7 195.8 L82.7 185.4 L81.7 175 L80.6 164.6 L79.5 154.2 L78.5 143.8 L77.5 133.3 L76.7 122.9 L76.2 112.5 L75.9 102.1 L75.9 91.7 L76.1 81.2 L76.7 70.8 L77.6 60.4 L78.7 50"></path><path class="leaf" d="M85.5 258.3 Q100.9 250.7 107.1 234.7 Q91.7 242.3 85.5 258.3Z"></path><circle class="bladder" cx="88.7" cy="256.8" r="3"></circle><path class="leaf" d="M85 216.7 Q79.2 201.1 64.5 193.2 Q70.4 208.8 85 216.7Z"></path><circle class="bladder" cx="81.8" cy="215.2" r="2.9"></circle><path class="leaf" d="M81.7 175 Q95.5 169.4 101.5 155.8 Q87.7 161.4 81.7 175Z"></path><circle class="bladder" cx="84.9" cy="173.5" r="2.7"></circle><path class="leaf" d="M78.5 143.8 Q73.8 132.6 62.2 129.2 Q66.9 140.4 78.5 143.8Z"></path><circle class="bladder" cx="75.3" cy="142.2" r="2.6"></circle><path class="leaf" d="M75.9 102.1 Q86.1 99.2 89.6 89.2 Q79.4 92.1 75.9 102.1Z"></path><circle class="bladder" cx="79.1" cy="100.6" r="2.4"></circle><path class="leaf" d="M77.6 60.4 Q75.7 51.3 66.9 48.3 Q68.8 57.4 77.6 60.4Z"></path><circle class="bladder" cx="74.4" cy="58.9" r="2.2"></circle><path class="leaf" d="M78.7 50 Q85.7 38 80.7 26 Q72.7 38 78.7 50Z"></path></g><g><path class="stem-o" d="M44.6 300 L45.3 287.9 L46.1 275.8 L47.1 263.8 L48 251.7 L49 239.6 L49.9 227.5 L50.7 215.4 L51.2 203.3 L51.6 191.2 L51.7 179.2 L51.6 167.1 L51.1 155 L50.3 142.9 L49.3 130.8 L48 118.8 L46.5 106.7 L45 94.6 L43.3 82.5 L41.7 70.4 L40.2 58.3 L39 46.2 L38 34.2 L37.3 22.1 L37 10"></path><path class="stem" d="M44.6 300 L45.3 287.9 L46.1 275.8 L47.1 263.8 L48 251.7 L49 239.6 L49.9 227.5 L50.7 215.4 L51.2 203.3 L51.6 191.2 L51.7 179.2 L51.6 167.1 L51.1 155 L50.3 142.9 L49.3 130.8 L48 118.8 L46.5 106.7 L45 94.6 L43.3 82.5 L41.7 70.4 L40.2 58.3 L39 46.2 L38 34.2 L37.3 22.1 L37 10"></path><path class="leaf" d="M48 251.7 Q38.6 236.9 21.9 232.1 Q31.2 246.8 48 251.7Z"></path><circle class="bladder" cx="44.8" cy="250.2" r="3"></circle><path class="leaf" d="M50.7 215.4 Q64.9 209.1 70.5 194.5 Q56.3 200.9 50.7 215.4Z"></path><circle class="bladder" cx="53.9" cy="213.9" r="2.9"></circle><path class="leaf" d="M51.6 191.2 Q42.7 178 27.2 174.2 Q36.1 187.4 51.6 191.2Z"></path><circle class="bladder" cx="48.4" cy="189.8" r="2.8"></circle><path class="leaf" d="M51.1 155 Q64.8 149.5 70.9 136.1 Q57.2 141.6 51.1 155Z"></path><circle class="bladder" cx="54.3" cy="153.5" r="2.7"></circle><path class="leaf" d="M48 118.8 Q42.9 104.8 29.9 97.7 Q35 111.7 48 118.8Z"></path><circle class="bladder" cx="44.8" cy="117.2" r="2.6"></circle><path class="leaf" d="M43.3 82.5 Q55.7 77.1 60.9 64.7 Q48.5 70.1 43.3 82.5Z"></path><circle class="bladder" cx="46.5" cy="81" r="2.5"></circle><path class="leaf" d="M40.2 58.3 Q37.6 48.2 27.8 44.5 Q30.4 54.6 40.2 58.3Z"></path><circle class="bladder" cx="37" cy="56.8" r="2.4"></circle><path class="leaf" d="M37.3 22.1 Q47.1 20.5 51.3 11.5 Q41.6 13.1 37.3 22.1Z"></path><circle class="bladder" cx="40.5" cy="20.6" r="2.2"></circle><path class="leaf" d="M37 10 Q44 -2 39 -14 Q31 -2 37 10Z"></path></g>
+        </svg>
+        <svg class="kelp k2" viewBox="0 0 160 300">
+          <g class="back"><path class="stem-o" d="M33.9 300 L34.3 291.7 L34.6 283.3 L34.8 275 L34.9 266.7 L34.9 258.3 L34.7 250 L34.3 241.7 L33.8 233.3 L33.1 225 L32.3 216.7 L31.4 208.3 L30.5 200 L29.6 191.7 L28.8 183.3 L28.1 175 L27.5 166.7 L27.1 158.3 L26.9 150 L27 141.7 L27.3 133.3 L27.9 125 L28.7 116.7 L29.7 108.3 L30.9 100"></path><path class="stem" d="M33.9 300 L34.3 291.7 L34.6 283.3 L34.8 275 L34.9 266.7 L34.9 258.3 L34.7 250 L34.3 241.7 L33.8 233.3 L33.1 225 L32.3 216.7 L31.4 208.3 L30.5 200 L29.6 191.7 L28.8 183.3 L28.1 175 L27.5 166.7 L27.1 158.3 L26.9 150 L27 141.7 L27.3 133.3 L27.9 125 L28.7 116.7 L29.7 108.3 L30.9 100"></path><path class="leaf" d="M34.9 266.7 Q50.8 261.2 58.6 246.3 Q42.7 251.8 34.9 266.7Z"></path><circle class="bladder" cx="38.1" cy="265.2" r="3"></circle><path class="leaf" d="M33.1 225 Q26.2 210.3 11.3 203.9 Q18.2 218.6 33.1 225Z"></path><circle class="bladder" cx="29.9" cy="223.5" r="2.8"></circle><path class="leaf" d="M29.6 191.7 Q42.3 185.3 46.8 171.9 Q34.2 178.2 29.6 191.7Z"></path><circle class="bladder" cx="32.8" cy="190.2" r="2.6"></circle><path class="leaf" d="M26.9 150 Q23.8 139.4 13.4 135.7 Q16.5 146.3 26.9 150Z"></path><circle class="bladder" cx="23.7" cy="148.5" r="2.4"></circle><path class="leaf" d="M29.7 108.3 Q40.1 104.9 44.2 94.8 Q33.8 98.2 29.7 108.3Z"></path><circle class="bladder" cx="32.9" cy="106.8" r="2.2"></circle><path class="leaf" d="M30.9 100 Q37.9 88 32.9 76 Q24.9 88 30.9 100Z"></path></g><g><path class="stem-o" d="M81.4 300 L82 287.7 L82.8 275.3 L83.8 263 L84.8 250.7 L86 238.3 L87.1 226 L88.2 213.7 L89.2 201.3 L89.9 189 L90.5 176.7 L90.7 164.3 L90.6 152 L90.2 139.7 L89.4 127.3 L88.3 115 L86.9 102.7 L85.3 90.3 L83.5 78 L81.6 65.7 L79.8 53.3 L78 41 L76.4 28.7 L75.1 16.3 L74.2 4"></path><path class="stem" d="M81.4 300 L82 287.7 L82.8 275.3 L83.8 263 L84.8 250.7 L86 238.3 L87.1 226 L88.2 213.7 L89.2 201.3 L89.9 189 L90.5 176.7 L90.7 164.3 L90.6 152 L90.2 139.7 L89.4 127.3 L88.3 115 L86.9 102.7 L85.3 90.3 L83.5 78 L81.6 65.7 L79.8 53.3 L78 41 L76.4 28.7 L75.1 16.3 L74.2 4"></path><path class="leaf" d="M84.8 250.7 Q76.7 235.6 60.5 229.8 Q68.7 244.9 84.8 250.7Z"></path><circle class="bladder" cx="81.6" cy="249.2" r="3"></circle><path class="leaf" d="M88.2 213.7 Q103.3 206.9 109.9 191.8 Q94.8 198.6 88.2 213.7Z"></path><circle class="bladder" cx="91.4" cy="212.2" r="2.9"></circle><path class="leaf" d="M89.9 189 Q81.5 174.9 66 169.7 Q74.4 183.8 89.9 189Z"></path><circle class="bladder" cx="86.7" cy="187.5" r="2.8"></circle><path class="leaf" d="M90.6 152 Q103.8 147.9 109.9 135.4 Q96.7 139.5 90.6 152Z"></path><circle class="bladder" cx="93.8" cy="150.5" r="2.7"></circle><path class="leaf" d="M88.3 115 Q81.3 103.4 68.1 100.3 Q75.1 111.9 88.3 115Z"></path><circle class="bladder" cx="85.1" cy="113.5" r="2.6"></circle><path class="leaf" d="M83.5 78 Q95.6 72.9 100.5 60.8 Q88.4 65.8 83.5 78Z"></path><circle class="bladder" cx="86.7" cy="76.5" r="2.5"></circle><path class="leaf" d="M79.8 53.3 Q75.4 41.3 64 35.7 Q68.3 47.7 79.8 53.3Z"></path><circle class="bladder" cx="76.6" cy="51.8" r="2.4"></circle><path class="leaf" d="M75.1 16.3 Q85.1 14.4 89.5 5.1 Q79.5 7.1 75.1 16.3Z"></path><circle class="bladder" cx="78.3" cy="14.8" r="2.2"></circle><path class="leaf" d="M74.2 4 Q81.2 -8 76.2 -20 Q68.2 -8 74.2 4Z"></path></g><g><path class="stem-o" d="M128.7 300 L129.3 292.5 L129.8 285 L130.3 277.5 L130.8 270 L131.1 262.5 L131.3 255 L131.3 247.5 L131.2 240 L130.9 232.5 L130.4 225 L129.8 217.5 L129 210 L128.1 202.5 L127.1 195 L126.2 187.5 L125.2 180 L124.3 172.5 L123.6 165 L123 157.5 L122.6 150 L122.5 142.5 L122.7 135 L123.1 127.5 L123.8 120"></path><path class="stem" d="M128.7 300 L129.3 292.5 L129.8 285 L130.3 277.5 L130.8 270 L131.1 262.5 L131.3 255 L131.3 247.5 L131.2 240 L130.9 232.5 L130.4 225 L129.8 217.5 L129 210 L128.1 202.5 L127.1 195 L126.2 187.5 L125.2 180 L124.3 172.5 L123.6 165 L123 157.5 L122.6 150 L122.5 142.5 L122.7 135 L123.1 127.5 L123.8 120"></path><path class="leaf" d="M130.8 270 Q146.4 264.2 153.8 249.2 Q138.1 255 130.8 270Z"></path><circle class="bladder" cx="134" cy="268.5" r="3"></circle><path class="leaf" d="M130.4 225 Q124.1 212.5 110.7 208.8 Q117 221.3 130.4 225Z"></path><circle class="bladder" cx="127.2" cy="223.5" r="2.8"></circle><path class="leaf" d="M124.3 172.5 Q137.2 168.2 143.3 156.1 Q130.5 160.4 124.3 172.5Z"></path><circle class="bladder" cx="127.5" cy="171" r="2.5"></circle><path class="leaf" d="M123.1 127.5 Q118.9 116.8 108.2 112.7 Q112.4 123.3 123.1 127.5Z"></path><circle class="bladder" cx="119.9" cy="126" r="2.2"></circle><path class="leaf" d="M123.8 120 Q130.8 108 125.8 96 Q117.8 108 123.8 120Z"></path></g>
+        </svg>
+        <svg class="rock r1" viewBox="0 0 140 70"><path d="M8 66 C2 40 24 18 52 20 C64 4 100 6 112 26 C134 30 140 56 132 66 Z"></path></svg>
+        <svg class="rock r2" viewBox="0 0 80 46"><path d="M6 42 C2 22 22 8 40 12 C58 6 78 22 74 42 Z"></path></svg>
+        <svg class="dunes" viewBox="0 0 1440 110" preserveAspectRatio="none">
+          <path class="far" d="M0,44 C200,18 380,58 600,38 C820,18 1000,54 1220,36 C1320,28 1400,34 1440,30 L1440,110 L0,110 Z"></path>
+        </svg>
+        <!-- seagrass: one tuft drawn once, planted along the dune line; its paint is on the symbol itself because CSS does not reach <use> copies -->
+        <svg class="grass g1" viewBox="0 0 80 60"><symbol stroke="#1f2a3c" stroke-width="1.1" stroke-linejoin="round" id="tuft" viewBox="0 0 80 60"><path class="blade alt" fill="#2f6e5c" d="M5.6 60 Q5.8 42.8 2.4 28.8 Q8.2 44.4 14 60Z"></path><path class="blade" fill="#4f9e78" d="M13.2 60 Q13.2 41.8 9.1 26.9 Q15.4 43.4 21.6 60Z"></path><path class="blade alt" fill="#2f6e5c" d="M19.5 60 Q20.2 40.1 18.5 23.9 Q23.4 42 27.9 60Z"></path><path class="blade" fill="#4f9e78" d="M29.5 60 Q30 43.9 27.8 30.8 Q33 45.4 37.9 60Z"></path><path class="blade alt" fill="#2f6e5c" d="M34.2 60 Q36 32.9 39 10.7 Q41.2 35.3 42.6 60Z"></path><path class="blade" fill="#4f9e78" d="M41.5 60 Q44.3 30.5 51.6 6.3 Q51.5 33.2 49.9 60Z"></path><path class="blade alt" fill="#2f6e5c" d="M51.4 60 Q53.2 37.2 56.1 18.6 Q58.4 39.3 59.8 60Z"></path><path class="blade" fill="#4f9e78" d="M56.4 60 Q58.5 40 62.7 23.6 Q64.2 41.8 64.8 60Z"></path><path class="blade alt" fill="#2f6e5c" d="M64.6 60 Q67.1 44.7 73.2 32.2 Q73.7 46.1 73 60Z"></path></symbol><use href="#tuft"></use></svg>
+        <svg class="grass g2" viewBox="0 0 80 60"><use href="#tuft"></use></svg>
+        <svg class="grass g3" viewBox="0 0 80 60"><use href="#tuft"></use></svg>
+        <svg class="grass g4" viewBox="0 0 80 60"><use href="#tuft"></use></svg>
+        <svg class="grass g5" viewBox="0 0 80 60"><use href="#tuft"></use></svg>
+        <svg class="grass g6" viewBox="0 0 80 60"><use href="#tuft"></use></svg>
+        <svg class="skull" viewBox="0 0 120 64">
+          <path class="bone" d="M10 34 C8 16 22 4 38 4 C54 4 64 16 62 32 C62 40 56 42 54 46 L54 56 L22 56 L22 46 C14 44 10 40 10 34 Z"></path>
+          <path class="hole" d="M22 30 C22 22 32 22 32 30 C32 36 22 36 22 30 Z M40 30 C40 22 50 22 50 30 C50 36 40 36 40 30 Z M34 38 L38 44 L30 44 Z"></path>
+          <path class="line" d="M28 56 v-7 M34 56 v-7 M40 56 v-7 M46 56 v-7"></path>
+          <path class="bone" d="M76 50 a5 5 0 1 1 3 -8 h24 a5 5 0 1 1 3 8 a5 5 0 1 1 -3 8 h-24 a5 5 0 1 1 -3 -8 Z"></path>
+        </svg>
+        <svg class="chest" viewBox="0 0 100 80">
+          <path class="lid" d="M14 34 L22 8 C40 2 72 2 90 8 L86 34 Z"></path>
+          <path class="gold" d="M12 36 C22 22 34 28 44 24 C54 20 66 28 76 24 C84 22 88 30 88 36 Z"></path>
+          <path class="box" d="M8 36 H92 V72 H8 Z"></path>
+          <path class="band" d="M8 46 H92 M30 36 V72 M70 36 V72"></path>
+          <path class="lock" d="M45 42 H55 V54 H45 Z"></path>
+          <path class="glint" d="M60 6 q2 6 8 8 q-6 2 -8 8 q-2 -6 -8 -8 q6 -2 8 -8Z M30 14 q1.5 4 5 5 q-3.5 1 -5 5 q-1.5 -4 -5 -5 q3.5 -1 5 -5Z"></path>
+        </svg>
+        <svg class="dunes" viewBox="0 0 1440 110" preserveAspectRatio="none">
+          <path class="near" d="M0,72 C180,52 320,84 520,70 C720,56 860,88 1080,72 C1240,60 1360,76 1440,66 L1440,110 L0,110 Z"></path>
+        </svg>
+        <svg class="coins" viewBox="0 0 60 20"><ellipse cx="10" cy="12" rx="7" ry="3.5"></ellipse><ellipse cx="28" cy="15" rx="7" ry="3.5"></ellipse><ellipse cx="46" cy="10" rx="6" ry="3"></ellipse></svg>
+        <svg class="bottle" viewBox="0 0 84 32">
+          <path class="glass" d="M8 16 C8 6 14 4 44 4 C52 4 56 9 64 11 L72 11 L72 21 L64 21 C56 23 52 28 44 28 C14 28 8 26 8 16 Z"></path>
+          <path class="note" d="M18 11 H42 V21 H18 Z"></path>
+          <path class="cork" d="M72 10 H80 V22 H72 Z"></path>
+        </svg>
+        <svg class="shell" viewBox="0 0 60 48"><path d="M30 44 L6 22 C8 8 20 2 30 2 C40 2 52 8 54 22 Z M30 44 L16 8 M30 44 L30 2 M30 44 L44 8"></path></svg>
+        <svg class="starfish" viewBox="0 0 60 56"><polygon points="30.0,4.0 36.5,21.1 54.7,22.0 40.5,33.4 45.3,51.0 30.0,41.0 14.7,51.0 19.5,33.4 5.3,22.0 23.5,21.1"></polygon></svg>
+      </div>
+      <div class="foot-inner">
+        <svg class="fossil" viewBox="0 0 400 150" aria-hidden="true">
+          <path class="spine" d="M10 96 C60 76 110 66 160 66 C210 66 250 74 282 64 C312 54 332 34 352 28"></path>
+          <path class="spine-bone" d="M10 96 C60 76 110 66 160 66 C210 66 250 74 282 64 C312 54 332 34 352 28"></path>
+          <path class="ribs" d="M130 68 C122 88 132 104 140 108 M150 66 C142 90 152 108 160 112 M170 66 C162 92 172 110 180 114 M190 67 C184 92 192 110 200 114 M210 68 C204 90 212 106 220 110 M230 70 C226 88 232 102 238 104"></path>
+          <path class="legs" d="M150 70 L138 102 L150 132 L162 134 M238 72 L246 104 L238 132 L250 134"></path>
+          <path class="head" d="M348 22 C352 10 374 8 388 16 C396 22 390 32 378 32 L352 32 Z"></path>
+          <circle class="socket" cx="372" cy="20" r="3"></circle>
+        </svg>
+        <!-- Balu talks in his sleep: each click (or a fresh visit) gives another seabed line. -->
+        <button type="button" class="sleeper" aria-label="Another line from Balu" aria-controls="rest-line">
+          <img src={sleeping.src} alt="" width="96" height={Math.round((sleeping.height / sleeping.width) * 96)} loading="lazy" />
+        </button>
+        <div>
+          <p class="rest" id="rest-line" aria-live="polite">
+            {restLines.map((l, i) => <span class="rest-line" hidden={i > 0} set:html={l} />)}
+          </p>
+          <nav aria-label="Footer">
+            <a href={to("docs/")}>Docs</a>
+            <a href={to("docs/reference/privacy/")}>Privacy</a>
+            <a href={to("docs/reference/threat-model/")}>Threat model</a>
+            <a href={repoUrl}>Source</a>
+          </nav>
+          <p class="fine">A university research project. This site sets no cookies and runs no analytics.</p>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      import { rippleMenu } from "../scripts/menu-close";
+      // Copy the build command. The button and its toast use the same word.
+      document.querySelectorAll<HTMLButtonElement>("button[data-copy]").forEach((btn) => {
+        const toast = btn.parentElement?.querySelector(".toast");
+        btn.addEventListener("click", async () => {
+          let msg = "Copied";
+          try {
+            await navigator.clipboard.writeText(btn.dataset.copy ?? "");
+          } catch {
+            msg = "Copy blocked by the browser. Select the command instead.";
+          }
+          if (toast) toast.textContent = msg;
+          toast?.classList.add("show");
+          setTimeout(() => toast?.classList.remove("show"), 1800);
+        });
+      });
+
+      // Invite: shown taken apart without JS; with JS it starts as one link and the button takes it apart.
+      const box = document.querySelector<HTMLElement>(".invite-box");
+      const decode = box?.querySelector<HTMLButtonElement>(".decode");
+      if (box && decode) {
+        box.dataset.open = "false";
+        decode.hidden = false;
+        decode.setAttribute("aria-expanded", "false");
+        decode.addEventListener("click", () => {
+          const open = box.dataset.open !== "true";
+          box.dataset.open = String(open);
+          decode.setAttribute("aria-expanded", String(open));
+        });
+      }
+
+      // Terminal: replays the session once when it scrolls into view, like a recorded demo (VHS-style).
+      // Without JS, or with reduced motion, every line is simply there.
+      const term = document.querySelector<HTMLElement>(".terminal");
+      if (term && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        const lines = [...term.querySelectorAll<HTMLElement>(".ln")];
+        const typed = lines.map((l) => l.querySelector<HTMLElement>(".t"));
+        const texts = typed.map((t) => t?.textContent ?? "");
+        term.classList.add("playing");
+        typed.forEach((t) => t && (t.textContent = ""));
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const play = async () => {
+          for (const [i, line] of lines.entries()) {
+            line.classList.add("shown");
+            const t = typed[i];
+            if (t) {
+              for (const ch of texts[i]!) {
+                t.textContent += ch;
+                await wait(28);
+              }
+              await wait(260);
+            } else {
+              await wait(line.classList.contains("out") ? 380 : 150);
+            }
+          }
+          term.classList.remove("playing");
+        };
+        new IntersectionObserver((entries, obs) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            obs.disconnect();
+            play();
+          }
+        }, { threshold: 0.5 }).observe(term);
+      }
+
+      // Easter egg: the Konami code makes Balu sing for a few seconds.
+      const code = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+      let at = 0;
+      addEventListener("keydown", (e) => {
+        at = e.key === code[at] ? at + 1 : e.key === code[0] ? 1 : 0;
+        if (at === code.length) {
+          at = 0;
+          const art = document.querySelector(".surface-art");
+          art?.classList.add("sings");
+          setTimeout(() => art?.classList.remove("sings"), 4000);
+        }
+      });
+
+      // Mobile menu: close it when a link inside is followed, or when the viewport grows past the mobile layout
+      // (the full-screen sheet would otherwise stay open over the desktop nav).
+      const menu = document.getElementById("menu");
+      if (menu) rippleMenu(menu, document.querySelectorAll('[popovertarget="menu"]'), { links: true });
+      matchMedia("(min-width: 40.01rem)").addEventListener("change", (e) => {
+        if (e.matches && menu?.matches(":popover-open")) menu.hidePopover();
+      });
+
+      // The dive: scrolling picks the chapter, the swap itself is a timed animation (CSS transitions on
+      // .is-past / .is-active), so Balu moves the same way however fast you scroll. Emotes before the active one
+      // sit above it and the ones after sit below, so scrolling back up reverses the direction for free.
+      const stage = document.querySelector<HTMLElement>(".stage");
+      const emotes = [...document.querySelectorAll<HTMLElement>(".stage .e")];
+      const bubbles = stage?.querySelector<HTMLElement>(".bubbles");
+      const show = (n: number) => {
+        if (!stage || stage.dataset.active === String(n)) return;
+        stage.dataset.active = String(n);
+        emotes.forEach((e, i) => {
+          e.classList.toggle("is-active", i === n - 1);
+          e.classList.toggle("is-past", i < n - 1);
+        });
+        if (bubbles) {
+          bubbles.classList.remove("rise");
+          void bubbles.offsetWidth; // restart the burst
+          bubbles.classList.add("rise");
+        }
+      };
+      // Fish eyes follow the cursor (mouse and pen only; touch keeps the resting gaze). Each entry is an SVG, where
+      // its eye sits inside it (fractions of the box), and how far the pupil may move in SVG units.
+      const lookers = [
+        { el: document.querySelector<SVGElement>(".angler"), ex: 84 / 220, ey: 58 / 140, max: 3.5 },
+        { el: document.querySelector<SVGElement>(".school"), ex: 0.5, ey: 0.5, max: 1.1 },
+      ];
+      {
+        let mx = -1, my = -1, raf = 0;
+        const look = () => {
+          raf = 0;
+          for (const { el, ex, ey, max } of lookers) {
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            if (r.bottom < 0 || r.top > innerHeight || !r.width) continue;
+            const dx = mx - (r.left + r.width * ex), dy = my - (r.top + r.height * ey);
+            const d = Math.hypot(dx, dy) || 1;
+            const reach = Math.min(1, d / 120) * max; // close to the eye, the pupil centres a little
+            el.style.setProperty("--px", ((dx / d) * reach).toFixed(2));
+            el.style.setProperty("--py", ((dy / d) * reach).toFixed(2));
+          }
+        };
+        const queue = () => { if (mx >= 0 && !raf) raf = requestAnimationFrame(look); };
+        addEventListener("pointermove", (e) => {
+          if (e.pointerType === "touch") return;
+          mx = e.clientX; my = e.clientY; queue();
+        }, { passive: true });
+        addEventListener("scroll", queue, { passive: true }); // the fish move under a still cursor too
+      }
+
+      // Seabed voice lines: a random one per visit, the next one each time sleeping Balu is clicked.
+      const restEls = [...document.querySelectorAll<HTMLElement>(".rest-line")];
+      if (restEls.length > 1) {
+        let at = Math.floor(Math.random() * restEls.length);
+        const say = () => restEls.forEach((el, i) => (el.hidden = i !== at));
+        say();
+        const sleeper = document.querySelector<HTMLElement>(".sleeper");
+        sleeper?.addEventListener("click", () => {
+          at = (at + 1) % restEls.length;
+          say();
+          sleeper.classList.remove("mumble");
+          void sleeper.offsetWidth; // restart the wobble
+          sleeper.classList.add("mumble");
+        });
+      }
+
+      // Jellyfish light up when clicked (bioluminescence); a new click restarts the glow.
+      document.querySelectorAll<SVGElement>(".jelly").forEach((j) =>
+        j.addEventListener("click", () => {
+          j.classList.remove("glow");
+          void j.getBoundingClientRect(); // restart the animation
+          j.classList.add("glow");
+        }),
+      );
+      document.querySelectorAll<SVGElement>(".jelly").forEach((j) =>
+        j.addEventListener("animationend", (e) => {
+          if ((e as AnimationEvent).animationName === "jelly-glow") j.classList.remove("glow");
+        }),
+      );
+
+      // The school of fish follows the scroll, so scrolling back up swims it backwards: turn the fish around to face
+      // the way they're going. Only listens while the school is on screen.
+      const school = document.querySelector<SVGElement>(".school");
+      if (school && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        let lastY = scrollY;
+        const onScroll = () => {
+          const dy = scrollY - lastY;
+          if (Math.abs(dy) < 4) return;
+          school.classList.toggle("back", dy < 0);
+          lastY = scrollY;
+        };
+        new IntersectionObserver(([e]) => {
+          lastY = scrollY;
+          if (e.isIntersecting) addEventListener("scroll", onScroll, { passive: true });
+          else removeEventListener("scroll", onScroll);
+        }).observe(school);
+      }
+
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) if (e.isIntersecting) show(Number((e.target as HTMLElement).dataset.ch ?? 1));
+        },
+        { rootMargin: "-45% 0px -54% 0px" },
+      );
+      document.querySelectorAll(".chapter").forEach((c) => io.observe(c));
+    </script>
+  </body>
+</html>

@@ -1,0 +1,157 @@
+/* Beluga desktop. Brand colours from assets/brand/tokens.css; light/dark follows the desktop theme.
+   Every text/background pair below meets WCAG AA (4.5:1); --accent is darker than --belu-deep for that reason. */
+@font-face {
+  font-family: "Belu Hand";
+  src: url("../../../../assets/fonts/BeluHand-Regular.woff") format("woff");
+  font-display: swap;
+}
+
+:root {
+  --bg: #f6f8fb;
+  --panel: #ffffff;
+  --text: var(--belu-abyss);
+  --muted: #5b6678;
+  --line: #dde3ec;
+  --accent: #2b64bd;
+  --on-accent: var(--belu-white);
+  --in-bubble: #e8f6fe;
+  --hover: #eef3f9;
+  --warn-bg: #fff4e5;
+  --warn: #b45309;
+  --focus: var(--belu-signal);
+  --ok: #1d7a46;
+  --danger: #b42318;
+  color-scheme: light dark;
+  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141b27;
+    --panel: var(--belu-abyss);
+    --text: #e6eef7;
+    --muted: #a3adbd;
+    --line: #2f3b50;
+    --accent: var(--belu-sky);
+    --on-accent: var(--belu-abyss);
+    --in-bubble: #2a3850;
+    --hover: #26324a;
+    --warn-bg: #3a2a10;
+    --warn: #fbbf24;
+    --ok: #4ade80;
+    --danger: #b42318;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); }
+h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margin: 0; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.shell { display: grid; grid-template-columns: minmax(13rem, 18rem) 1fr; height: 100%; }
+
+/* sidebar */
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.me { padding: 1rem; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.1rem; }
+.brand { font-family: "Belu Hand", system-ui, sans-serif; font-size: 1.5rem; color: var(--accent); }
+.me-name { color: var(--muted); font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contacts { list-style: none; margin: 0; padding: 0.5rem; overflow-y: auto; flex: 1; }
+.contact {
+  width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem;
+  border: 0; border-radius: 0.5rem; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.contact:hover { background: var(--hover); }
+.contact.active { background: var(--in-bubble); }
+.presence { width: 2rem; height: 2rem; flex: none; }
+.cname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge {
+  min-width: 1.4rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent);
+  font-size: 0.8rem; text-align: center;
+}
+
+/* main */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.banner { margin: 0; padding: 0.6rem 1rem; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--line); }
+.empty { margin: auto; max-width: 28rem; padding: 2rem; text-align: center; color: var(--muted); }
+.empty h1 { color: var(--text); font-size: 2rem; margin-bottom: 0.5rem; }
+
+.conv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.conv-head { display: flex; align-items: baseline; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conv-head h1 { font-size: 1.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+
+.log { list-style: none; margin: 0; padding: 1rem 1.25rem; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 0.6rem; }
+.msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 75%; }
+.msg.out { align-self: flex-end; align-items: flex-end; }
+.bubble {
+  margin: 0; padding: 0.5rem 0.8rem; border-radius: 1rem 1rem 1rem 0.25rem; background: var(--in-bubble);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.msg.out .bubble { background: var(--accent); color: var(--on-accent); border-radius: 1rem 1rem 0.25rem 1rem; }
+.meta { color: var(--muted); font-size: 0.8rem; margin-top: 0.15rem; }
+.hint { margin: auto; color: var(--muted); }
+
+.composer { display: flex; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); }
+.composer textarea {
+  flex: 1; resize: none; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.5rem 0.7rem;
+}
+.composer button {
+  border: 0; border-radius: 0.6rem; padding: 0 1.2rem; font: inherit; font-weight: 600;
+  background: var(--accent); color: var(--on-accent); cursor: pointer;
+}
+.composer button:disabled { opacity: 0.5; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* buttons (shared) */
+button { font: inherit; color: inherit; }
+.side-actions button, .head-actions button, .dialog-actions button, .empty-actions button, .invite-link button {
+  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
+}
+.side-actions button:hover, .head-actions button:hover, .dialog-actions button:hover, .empty-actions button:hover { background: var(--hover); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+button.primary:hover { background: var(--accent); filter: brightness(1.08); }
+button.danger { background: var(--danger); color: #ffffff; border-color: var(--danger); font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: default; }
+.side-actions { display: flex; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
+.side-actions button { flex: 1; }
+.head-actions { margin-left: auto; display: flex; gap: 0.5rem; }
+.head-actions button.verified { color: var(--ok); border-color: var(--ok); }
+.tick { color: var(--ok); }
+.empty-actions { display: flex; gap: 0.75rem; justify-content: center; margin-top: 1rem; }
+
+/* dialogs */
+.dialog {
+  border: 1px solid var(--line); border-radius: 0.9rem; padding: 0; width: min(36rem, 92vw);
+  background: var(--panel); color: var(--text);
+}
+.dialog::backdrop { background: rgb(15 20 30 / 0.45); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1.2rem 0.3rem; }
+.dialog-head h2 { margin: 0; font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; font-size: 1.5rem; }
+.icon-btn { border: 0; background: none; font-size: 1.5rem; line-height: 1; cursor: pointer; color: var(--muted); padding: 0.2rem 0.5rem; }
+.dialog-body { padding: 0.3rem 1.2rem 1.1rem; }
+.dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.error { color: var(--warn); }
+.invite { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.qr { width: 12rem; height: 12rem; image-rendering: pixelated; border-radius: 0.4rem; background: #ffffff; }
+.invite-link { flex: 1; min-width: 14rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.invite-link textarea, .add-form textarea, .add-form input {
+  font: inherit; font-size: 0.85rem; color: inherit; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 0.5rem; padding: 0.45rem 0.6rem; resize: none; overflow-wrap: anywhere;
+}
+.invite-link button { align-self: flex-start; }
+.add-form { display: flex; flex-direction: column; gap: 0.4rem; }
+.add-form label { margin-top: 0.4rem; }
+.status-line { display: flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; }
+.emote { width: 2.5rem; height: 2.5rem; flex: none; }
+.safety {
+  list-style: none; margin: 1rem 0; padding: 0.8rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem 1rem;
+  font: 1.25rem/1.4 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.05em; text-align: center;
+  background: var(--bg); border-radius: 0.6rem;
+}
+.verified-note { color: var(--ok); font-weight: 600; margin-right: auto; }

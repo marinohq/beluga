@@ -1,0 +1,30 @@
+{
+  "name": "beluga-desktop-frontend",
+  "private": true,
+  "packageManager": "pnpm@12.5.1",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:dev": "vite build --minify false --mode development",
+    "build": "vite build --mode production",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@wailsio/runtime": "3.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "jsdom": "^27.0.0",
+    "svelte": "^5.46.4",
+    "svelte-check": "^4.4.8",
+    "tslib": "^2.6.2",
+    "typescript": "^5.2.2",
+    "vite": "^8.2.4",
+    "vitest": "^4.0.0"
+  }
+}

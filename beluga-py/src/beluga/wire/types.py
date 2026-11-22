@@ -1,0 +1,25 @@
+"""Message type numbers (spec/app-protocol.md §5)."""
+
+from enum import IntEnum
+
+
+class MsgType(IntEnum):
+    PING = 1
+    PONG = 2
+    # 3 and 4 were INVITE_REDEEM/INVITE_RESULT in 0.1.0: retired, never reused (ADR 0012).
+    INVITE_REDEEM = 5
+    INVITE_RESULT = 6
+    CHAT_MSG = 10
+    CHAT_ACK = 11
+    HINTS = 12
+    FILE_OFFER = 20
+    FILE_ACCEPT = 21
+    CHUNK_REQ = 22
+    CHUNK = 23
+    FILE_DONE = 24
+    SHARE_WALK = 30
+    SHARE_STAT = 31
+    SHARE_READDIR = 32
+    SHARE_ENTRIES = 33
+    SHARE_READ = 34
+    SHARE_ERROR = 35

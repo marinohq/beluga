@@ -1,0 +1,110 @@
+# Beluga Local API — v0 (shared by both nodes)
+
+Status: **draft (P1)**. The daemon/client split is proposed in ADR 0007.
+
+The node (`belugad` in Go, `beluga run` in Python) is the only process that holds keys and talks to peers.
+Clients (the `beluga` CLI now, a desktop GUI later) control it through this API. Both implementations expose the
+same methods, so either CLI works against either node.
+
+## Transport
+
+- **Unix domain socket** at `<data-dir>/api.sock`, file mode `0600`, inside a `0700` data directory.
+  Only the local user can connect, so the API has no tokens. There is no TCP listener.
+  Socket paths are limited to 104 bytes (the smallest `sun_path` among supported systems), so nodes refuse to start
+  when `<data-dir>/api.sock` is longer.
+- **Framing:** newline-delimited JSON. Each line is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification)
+  object. Lines longer than 1 MiB close the connection.
+- Requests on one connection are answered in order. Batches are not supported.
+
+Default data directories (override with `--data`):
+
+| Node | Default |
+|------|---------|
+| Go | `$XDG_DATA_HOME/beluga` (else `~/.local/share/beluga`) |
+| Python | `$XDG_DATA_HOME/beluga-py` (else `~/.local/share/beluga-py`) |
+
+## Methods
+
+`<contact>` is a contact name, or a hex prefix (at least 4 characters) of its NodeID.
+
+| Method | Params | Result |
+|--------|--------|--------|
+| `node.info` | none | `{impl, name, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below. `name` is this node's display name, "" when unset |
+| `profile.set` | `{name}` | `{name}`; sets the display name sent to new contacts (app-protocol §5.1); 0–64 bytes, no control or bidi formatting characters; "" clears it |
+| `invite.create` | `{ttl_s?: int, max_hints?: int}` (ttl 60 to 2592000, default 86400; max_hints 1 to 16, default all) | `{uri}`. Addresses are ranked best first, so `max_hints` keeps the best ones: a QR code needs a short invite |
+| `contact.add` | `{uri, name?}` | `Contact` |
+| `contact.list` | none | `{contacts: [Contact]}` |
+| `contact.safety` | `{contact}` | `{contact: short, name, safety_number: text, verified: bool}`; the 60-digit number to compare (app-protocol §1.2), as twelve space-separated groups of five |
+| `contact.remove` | `{contact}` | `{contact: short, name, removed: true}`; deletes the contact, its conversation (history and pending messages) and its share permission. Its streams are refused from then on; it can return only with a new invite |
+| `contact.verify` | `{contact, verified: bool}` | `Contact`; records that the user compared the number (or takes it back). Kept across restarts and re-redeemed invites |
+| `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
+| `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
+| `chat.history` | `{contact}` | `{messages: [Message]}`, the last 1000, oldest first. Go keeps history in its store across restarts; Python keeps it in memory |
+| `file.send` | `{contact, path}` | `{transfer, name, size, contact}`, after FILE_DONE. Waits up to 10 minutes if the contact's node asks its user first |
+| `file.accept` | `{transfer, accept: bool}` | `{transfer, accept}`; answers a `file.offer` event. An error if no such offer is waiting |
+| `share.set` | `{path: text or null}` | `{root: text or null}`; shares that folder (null stops sharing) |
+| `share.allow` | `{contact, allow: bool}` | `{contact: short, allowed: bool}` |
+| `share.status` | none | `{root: text or null, allowed: [Contact]}` |
+| `share.stat` | `{contact, path}` | `Entry` from the contact's shared folder |
+| `share.list` | `{contact, path?, offset?}` | `{entries: [Entry], more: bool}` |
+| `share.get` | `{contact, path}` | `{transfer, name, size, contact, path}`, after FILE_DONE; `path` is where it was saved |
+| `events.subscribe` | none | `{}`, then `event` notifications on this connection until it closes |
+
+```
+Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool}
+Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text}
+          state: "pending" or "delivered" (outgoing), "received" (incoming)
+Entry   = {name: text, dir: bool, size: int, mtime: int}
+```
+
+`online` is what this node knows about its own link to the contact; nothing is announced to anyone. Go: a libp2p
+connection to it is open (direct or relayed). Python, which has one connection per stream: a stream with it succeeded
+in the last 120 seconds.
+
+Implementation-specific `node.info` fields, for diagnostics and the testbed:
+
+- `links` (Go): `[{contact: short, direct: int, relayed: int}]`, the open connections per connected contact, so a
+  client can see whether hole punching replaced a relayed connection.
+- `observed` (Python, with `--behind-nat`): the `host:port` addresses the node's relay contacts see for it.
+- `punched` (Python): short IDs of contacts reached over a punched direct connection in this session.
+
+`file.send` reads `path` on the node's machine, which is the same machine as the client. The share settings are kept
+in `<data-dir>/share.json` (mode `0600`). `share.*` paths on a contact's folder use the §5.4 path rules.
+
+## Events
+
+Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every event has `type` and `at_ms`.
+
+| `type` | Extra fields |
+|--------|--------------|
+| `contact.added` | `contact: Contact` |
+| `contact.removed` | `contact: Contact` |
+| `contact.presence` | `contact: short, online: bool`, when this node's link to a contact comes or goes |
+| `chat.message` | `message: Message`, `name` (incoming) |
+| `chat.sent` | `message: Message`, when the user sent it (usually `pending` until the ACK) |
+| `chat.state` | `message: Message`, when an outgoing message changed state (it was delivered) |
+| `file.offer` | `transfer, contact, name, size`, and `from` (the contact's name): an incoming file above 25 MiB waits for `file.accept`, at most 10 minutes, then is declined |
+| `file.progress` | `transfer, direction ("in" or "out"), done, total` |
+| `file.done` | `transfer, direction, contact, name, size`, and `path` for incoming files |
+| `file.failed` | `transfer, direction`, and `contact` for incoming files (also when the user declined an offer) |
+
+A slow subscriber loses events instead of slowing the node (each subscriber has a bounded queue).
+
+## Errors
+
+| Code | Meaning |
+|------|---------|
+| -32700 | Parse error |
+| -32600 | Invalid request |
+| -32601 | Method not found |
+| -32602 | Invalid params |
+| 1 | Node error: unknown contact, peer unreachable (contact protocol and files; a chat message waits instead), invite rejected, transfer failed. `message` says which |
+
+Error messages never contain keys, invite secrets or peer addresses.
+
+## Example
+
+```
+→ {"jsonrpc":"2.0","id":1,"method":"chat.send","params":{"contact":"alice","text":"hi"}}
+← {"jsonrpc":"2.0","id":1,"result":{"id":"9f…","contact":"3a7c…","outgoing":true,"text":"hi","sent_at_ms":1763400000000}}
+```

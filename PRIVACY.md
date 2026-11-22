@@ -1,0 +1,86 @@
+# Beluga Privacy
+
+Beluga is a research project, built as a university graduation thesis. It has no company behind it, no accounts and no servers.
+This page explains, in plain words, what happens to your data. It is not a legal contract.
+
+## The short version
+
+- **We don't collect anything.** No sign-up, no phone number, no email, no analytics, no crash reports.
+- **There is no "we" in the middle.** Beluga has no servers. Your device talks to your contacts' devices directly.
+- **You own your data.** Messages, files and contacts live on your device, under your control. That is what the thesis
+  calls *data sovereignty*.
+- **Metadata counts as much as messages.** Who you talk to, when, and how much is treated as private, the same as
+  what you say.
+
+## Who can see what
+
+| Party | Can see | Cannot see |
+|-------|---------|------------|
+| Your contact | Your messages and files, your Beluga key, your IP address when you connect directly | Anything you didn't send them |
+| A relay peer (one of your contacts, only when a direct connection fails) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
+| Peers in the lookup network (DHT, only if you turn it on with `--dht`) | That an encrypted record exists, when it is stored or fetched, and your IP address | Your messages, your addresses, whose record it is, or who is being looked for |
+| Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
+| Bluetooth devices in range (only with `--nearby`) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
+| Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
+| The Beluga developer | Nothing | Everything. There is nothing to see |
+
+## How it works, briefly
+
+- **Identity.** Your identity is a key pair generated on your device. There is no username list or phone directory.
+- **Adding contacts.** You add people by sharing an invite link or QR code directly (out-of-band). Scanning it in
+  person also proves you have the right person.
+- **Encryption.** Every connection is encrypted end to end between you and your contact: the Noise protocol (X25519
+  and ChaCha20-Poly1305), or TLS 1.3 when the Go version connects over QUIC. Only you and your contact hold the keys.
+- **No dedicated infrastructure.** Bootstrapping, connection help and relaying are done by ordinary peers. A device
+  relays traffic for others only if its owner turns that on, and by default relaying is limited to contacts.
+- **Nearby mode (Bluetooth).** With no internet, two contacts in range (about 10 m) can still chat over Bluetooth.
+  Your Bluetooth address is only shared inside invites, and Beluga never makes your device discoverable.
+- **Offline messages** (planned). Messages for you while you're offline are held, encrypted, only by contacts you
+  choose. Nobody else stores them.
+
+## What stays on your device
+
+- Your keys, contacts, message history and received files. For each contact, Beluga keeps the network addresses
+  it last reached them at, so it can find them again after they move.
+- Set a passphrase (`BELUGA_PASSPHRASE`, `--passphrase-file`, or once with `--remember-passphrase` to keep it in your
+  system keyring) and your identity key, contacts, invites and message history are encrypted on disk. **Without a
+  passphrase they are not:** anyone who can read the data folder can read them and act as you. (This is the Go node;
+  the Python prototype encrypts only the identity and keeps history in memory.)
+- Even encrypted, the store shows how many contacts and messages you have and which messages are still waiting.
+- Message history is kept until you delete the data folder. Messages to a friend who is offline wait on your device
+  and go when they come back, as long as your node is running.
+- A **shared folder** is off until you set one and allow a contact. Allowed contacts see the names, sizes and dates
+  of everything in it and can download any file in it.
+- A **backup** exists only if you make one (`beluga backup FILE`, Go node). It is encrypted with a recovery code
+  that is shown once; anyone with both the file and the code can read it and act as you.
+- **To delete everything, delete Beluga's data folder** and any backups you made. No other copy exists. Your contacts keep the messages
+  you already sent them, the same as any conversation.
+
+## Honest limits
+
+Beluga reduces what others can learn about you. It does not make you invisible.
+
+- A **direct connection** shows your IP address to your contact. A **relay** sees both IP addresses and the timing.
+- A **Bluetooth address** is a fixed hardware ID. Anyone in radio range can see it while nearby mode is on, so turn
+  nearby mode off when you don't need it.
+- A **global observer** who can watch large parts of the internet at once may still match traffic patterns. Defending
+  against that needs a mixnet, which is outside this project's scope.
+- If **your device or your contact's device is compromised**, messages on it are exposed. Encryption protects data in
+  transit and at rest, not an unlocked, infected device.
+- An **invite link works for whoever uses it first.** Send it over a channel you trust, or show the QR code in person.
+  It also contains your current network addresses. To be sure a contact is really your friend, compare your
+  **safety number** with them in person or on a call (`beluga verify`); it differs if someone else used the invite.
+- If a contact is **offline**, your message waits on your device and goes when they come back. Nobody else holds it
+  for them, so if you both are rarely online at the same time, it can wait a long time.
+- Beluga is **research software** and has not had an independent security audit. Don't rely on it where your safety
+  depends on it.
+
+The full list of adversaries and guarantees is in the [threat model](docs/threat-model.md).
+
+## Changes
+
+If this page changes, the change will be visible in the project history. There are no hidden versions.
+
+## Questions
+
+Open an issue in the project repository.

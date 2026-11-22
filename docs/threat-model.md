@@ -1,0 +1,95 @@
+# Beluga Threat Model
+
+Status: **draft, tracks the code as of 2026-11-20** (P0–P4b and week 1 of the revised plan). Each protection is marked **in place** (implemented and tested)
+or **planned** (designed, not built yet). Read this together with [`PRIVACY.md`](../PRIVACY.md), which says the same
+things in plain words, and [`standards/security.md`](standards/security.md), which holds the coding rules.
+
+## 1. What Beluga is trying to protect
+
+| Asset | Meaning |
+|-------|---------|
+| Message and file contents | What you write and send |
+| Integrity and authenticity | A message really comes from the contact it claims, unchanged |
+| The social graph | Who your contacts are |
+| Long-term identity keys | The Ed25519 seed that *is* your identity |
+| Activity metadata | When you talk, to whom, and how much |
+
+## 2. What "server-less" means here
+
+Beluga has **no central messaging server, account provider, directory, or telemetry service**, and the project does
+not run or ship any default third-party relays or bootstrap peers. That does not mean every connection works without
+help from someone else:
+
+- **First contact** needs an out-of-band invite (link or QR code) that carries the inviter's current addresses. If
+  none of those addresses is reachable, the invite cannot be used.
+- **The DHT (P2) needs an entry point.** Beluga seeds it only from peers you already know (contacts and the local
+  network), not from public bootstrap lists such as the IPFS ones. The cost: a fresh node with no reachable contact
+  cannot join the DHT. If someone deploys Beluga with well-known bootstrap peers, those peers are infrastructure, even
+  when they are ordinary volunteers, and they learn which IP addresses join.
+- **Relays and hole-punch coordination (P3)** are done by volunteer peers, by default only your contacts (ADR 0005).
+  A relay is a third party for that connection and sees its metadata (§4).
+
+## 3. Adversaries and what Beluga does about them
+
+| Adversary | What Beluga protects | What they can still learn or do | Status |
+|-----------|----------------------|---------------------------------|--------|
+| **Passive network observer** (Wi-Fi, ISP) | Contents and integrity on every connection: Noise (X25519 + ChaCha20-Poly1305) in Python and on Go TCP; TLS 1.3 on Go QUIC, which go-libp2p mandates. App messages are padded to size buckets | Your IP, your peer's IP, timing, and traffic volume. File sizes are visible to within a bucket. That you use Beluga (the Python transport sends a clear `BLG0` hello) | in place |
+| **Active network attacker** (MITM) | Peers are authenticated by their Ed25519 keys: by libp2p's peer-ID check in Go; in Python the Noise static key must map to the claimed Ed25519 key. Tampering breaks the handshake | Can block, delay or drop traffic (denial of service) | in place |
+| **Malicious relay** | Cannot read or alter contents (end-to-end encryption between the two peers). Go nodes reserve slots only with contacts, and relay service is off by default; with `--relay contacts` a node relays only between two of its own contacts (ACL on reserve and connect), with no data limit; `--relay any` serves anyone with libp2p's default limits (2 min, 128 KiB). DCUtR tries to replace a relayed connection with a direct one. Python (ADR 0010): the same contacts-only rule; the relay splices two Noise streams and the end peers' own Noise handshake runs through it; file streams then move to a direct connection by TCP hole punching when the NATs allow it, and the relay only learns that a punch was tried | Both IP addresses, timing, volume, how long the session lasts. It can refuse or cut the circuit | in place (Go and Python) |
+| **Malicious DHT participant** | `--dht`, off by default, Go only: a private DHT (`/beluga` protocol prefix, no public bootstrap peers) seeded only from contacts, used only to find a contact whose addresses changed. It stores only rendezvous records: keys blinded per pair, direction and day (`HKDF(pair_secret, epoch)`, pair secret from static X25519 of the two identities), values ChaCha20-Poly1305-encrypted for the contact and padded to two fixed sizes (spec §6). Nodes never look a peer up by ID | That a record exists and when it is published or fetched, plus the querier's or publisher's IP. It can drop or replace records (the lookup fails) but cannot forge addresses. A compromised identity key exposes that identity's past and future rendezvous keys (no forward secrecy) | in place (opt-in, Go) |
+| **Device on the same LAN** | Beacons are blinded (spec §7): a fresh nonce and one 8-byte HMAC tag per contact, keyed from the pair secret, padded to 8/16/32/64 tags. Only a contact can tell whose beacon it is, and no field repeats from one beacon to the next. Addresses heard on the LAN are only used for existing contacts; strangers are never dialled. Multicast TTL 1 | That a Beluga node is running at this IP, its port and transport, and the size bucket of its contact list. Anyone who knows your public key **and** is your contact can recognise you (by design). Turn it off with `--lan=false` / `--no-lan` | in place (on by default) |
+| **Someone who intercepts an invite** | Invites are one-time and expire (default 24 h) | An invite is a **bearer token**: whoever redeems it first becomes the contact, and can suggest any display name (for example the name of the friend you meant to invite). It also reveals the inviter's addresses. Share invites over a channel you trust, or in person. **Verifying a contact closes this:** both sides see a 60-digit safety number computed from the two public keys (spec §1.2, `beluga verify`), and anyone who used the invite in your friend's place holds a different key, so the numbers differ. It only helps if the two people actually compare | in place (verification is up to the user) |
+| **Contact browsing your shared folder** | Sharing is off by default and allowed per contact (`share.json`, mode `0600`). Paths are checked on decode (no `..`, no absolute paths), resolved one component at a time without following symbolic links, and Go opens files through `os.Root`; links and special files are hidden (spec §5.4, ADR 0008) | Names, sizes and modification times of everything in the shared folder, and any file in it | in place (opt-in) |
+| **Malicious contact** | Nothing about what you send them. Go accepts a public address observed by a single contact (libp2p asks for four observers), because a NATed node may have only one; a contact that lies about it can only make one dial attempt fail. The addresses a contact reports for itself (HINTS on its chat streams in both nodes, libp2p identify in Go) replace its stored ones, so a lying contact can only make itself unreachable. Its display name is its own suggestion: it is used only for a new contact the user didn't name, and never renames an existing one | Everything you send: they can copy, screenshot or forward it. They see your IP on direct connections | by design |
+| **Contact sending files** | Files above 25 MiB wait for the user to accept them (declined after 10 minutes without an answer). A contact may run at most 2 incoming transfers at once, and all contacts together 8. An offer is declined unless the downloads volume keeps 256 MiB free after it. Offers above the local limit (4 GiB) are declined | Files up to 25 MiB arrive without asking, so a contact can still fill the downloads folder slowly, one small file at a time | in place |
+| **Stranger who knows your address** | Chat and file streams from non-contacts are refused before any app data is read. Contact-protocol attempts from non-contacts share one budget (30 a minute, bursts of 10) in both nodes; Python also drops connections beyond 64 handshakes in progress, and Go relies on libp2p's resource manager for connection limits | Your **public key**, a stable identifier: the handshake shows the responder's key to anyone who connects (Noise XX in libp2p, the TLS certificate on QUIC; Python's XX on the contact protocol), so a node can be recognised across networks. Handshakes still cost CPU within the limits | partly in place |
+| **Stolen device, powered off** | With a passphrase, the identity key is encrypted at rest (identity file v2: Argon2id, ChaCha20-Poly1305), and the Go node's store (contacts, invites, profile, message history) is sealed row by row with a key derived from that identity (ADR 0013). The passphrase can be kept in the OS keyring | How many contacts, invites and messages there are, their order, and which messages are pending. Received files in the downloads folder. **Without a passphrase, everything** (the store key comes from the identity, which is then in the clear). Python keeps contacts and invites in `0600` JSON files | Go: in place (with a passphrase) · Python: identity only |
+| **Someone who gets a backup file** | Go only: `beluga backup` seals the identity, profile, contacts and history under a generated recovery code (160 bits, shown once, never stored) with the identity file v2 construction (Argon2id, ChaCha20-Poly1305) under its own version number, so it never opens as an identity file. A wrong code and an altered file fail the same way | The file's size, so roughly how much history it holds. **With the recovery code, everything in it and the ability to act as you.** Keep the code apart from the file | in place (Go) |
+| **Compromised or unlocked device** | Nothing | Everything on that device: keys, contacts, received files, and the ability to impersonate you | out of scope |
+| **Nearby observer** (Bluetooth range) | Contents and integrity: the same Noise XX/IK handshake and frames as the Python transport, pinned by `spec/vectors/py-transport.json` in both implementations. Nearby mode is off by default; the adapter is never made discoverable, and the address travels only in invites. Chat and file streams from non-contacts are refused during the handshake | Your Bluetooth hardware address and that you are using it, while nearby mode is on; timing and volume | in place (opt-in; radio test on two laptops pending) |
+| **Global passive adversary** | Nothing beyond padding | Can correlate traffic timing and volume across the internet | out of scope |
+
+## 4. Cryptographic properties
+
+| Property | Holds? | Notes |
+|----------|--------|-------|
+| Confidentiality and integrity in transit | Yes | AEAD on every frame |
+| Mutual authentication | Yes | Static keys bound to Ed25519 identities |
+| Forward secrecy per connection | Yes, for transport data | Each connection runs a fresh handshake with ephemeral X25519 keys, so a later theft of a long-term key does not decrypt recorded sessions. In the Python IK pattern the first handshake message's payload (only the sender's public key) is encrypted without forward secrecy |
+| Post-compromise security | **No** | There is no ratchet. Anyone who steals your identity seed can impersonate you until you create a new identity and re-invite your contacts |
+| Replay protection | Within a connection; across connections for recent messages | Noise nonces within a connection. Receivers remember the last 4096 message IDs per contact while the node runs, so a resent message (a retry after a lost ACK, or a replay by the contact) is acknowledged but recorded once. Older IDs and IDs from before a restart are not remembered yet (they move to the message store) |
+| Deniability | Not analysed | Not a design goal yet |
+| Metadata hiding | Partial | Sizes are bucketed; IPs and timing are not hidden |
+| Identity key at rest | Yes, with a passphrase | Argon2id (64 MiB, 3 passes, 4 lanes) then ChaCha20-Poly1305, header bound as associated data. A short passphrase is still guessable offline; the cost only slows each guess |
+| Local store at rest (Go) | Yes, with a passphrase | Rows sealed with ChaCha20-Poly1305 under HKDF(identity seed); lookup columns are HMACs. Counts, order and the pending flag are visible (ADR 0013) |
+
+## 5. What Beluga does not guarantee
+
+- **Anonymity.** Your contacts, relays and network observers see your IP address.
+- **Resistance to global traffic analysis.** That needs a mixnet or similar, which is out of scope.
+- **Protection from compromised devices,** yours or your contact's.
+- **Message delivery to an offline contact.** A message that can't go stays pending on the sender's device and goes
+  when the contact shows up, but only while the sender's node runs. Nobody holds it for the contact in the meantime;
+  that needs a mailbox on a device the contact owns (future work).
+- **Post-compromise security** (§4).
+- **Availability against a determined attacker.** Anyone on the path can block traffic.
+- **Audited security.** This is research software and has not had an independent audit.
+
+## 6. Where each guarantee lives in the code
+
+| Guarantee | Go | Python |
+|-----------|----|--------|
+| Transport encryption, peer authentication | `internal/p2p` (libp2p Noise on TCP, TLS 1.3 on QUIC) | `crypto/noise.py`, `session/secure.py` |
+| Contact-only access | `internal/node` (`guard`) | `node/node.py` (`_authorize`) |
+| One-time, expiring invites | `internal/store` (`Redeem`) | `store/store.py` (`redeem`) |
+| Identity encrypted at rest | `internal/identity` (`encrypted.go`), `internal/node` (`LoadIdentity`) | `identity/keys.py`, `node/node.py` (`load_identity`) |
+| Local store sealed (Go) | `internal/store` (`db.go`), `internal/identity` (`StoreKey`) | n/a (JSON, history in memory) |
+| Pending messages (outbox) | `internal/node` (`outbox.go`) | `node/outbox.py` |
+| Blinded LAN beacons | `internal/discovery/lan` | `discovery/lan.py` |
+| Hole punching (Python) | n/a (libp2p DCUtR) | `nat/punch.py`, `node/node.py` (`_punch`, `_serve_punch`) |
+| Padding buckets, strict decoding | `internal/wire` | `wire/` |
+| Peer limits: dedupe, transfer slots, stranger budget | `internal/node` (`limits.go`) | `node/limits.py` |
+| Contact addresses kept current | `internal/node` (`addrbook.go`), `internal/store` (`UpdateHints`) | `store/store.py` (`remember_hint`) |
+| Vectors that pin all of the above | `spec/vectors/` (both), plus the public Noise vectors (Python) | |
+
+Changes that weaken a row in §3 or §4 need an ADR.

@@ -1,0 +1,46 @@
+# beluga-web
+
+Landing page and user documentation for Beluga, built with [Astro](https://astro.build) and
+[Starlight](https://starlight.astro.build). Static output only: no analytics, no third-party fonts or CDNs, and local
+search (Pagefind). Light and dark themes follow the system setting, with a switch in the header.
+
+```sh
+pnpm install
+pnpm dev        # local dev server
+pnpm build      # static site in dist/
+```
+
+Requires Node 22.22 or newer (Astro is pinned to 7.4.1, the newest release that supports Node 22.22).
+
+## Single source
+
+`scripts/sync-docs.mjs` runs before `dev` and `build`. It copies `PRIVACY.md`, `docs/threat-model.md` and the specs in
+`spec/` into `src/content/docs/docs/reference/`, and the brand assets from `../assets/`. Those copies are git-ignored: edit
+the originals in the repository, never the generated pages.
+
+## Deployment settings
+
+| Variable | Default | Use |
+|----------|---------|-----|
+| `BELUGA_SITE` | unset | Full site URL, for example a GitHub or Codeberg Pages URL |
+| `BELUGA_BASE` | `/` | Sub-path when the site is not served from the domain root |
+| `BELUGA_REPO_URL` | the GitHub repository | Target for "Edit page" links and links to repository files |
+
+## Layout
+
+- `/` is the landing page: `src/pages/index.astro` with `src/styles/landing.css`. Plain Astro and CSS; the only
+  script copies the build command. Unbuilt features carry a "Planned" chip, and the "Who can see what" cards
+  follow `PRIVACY.md`, so update them together.
+- `/docs/` is Starlight. Hand-written pages live in `src/content/docs/docs/` (`start/`, `guides/`, `concepts/`).
+- Error pages sit at the root of `src/content/docs/`. Brand overrides are in
+`src/styles/brand.css`; the palette itself comes from `assets/brand/tokens.css`.
+Starlight component overrides live in `src/components/`: a branded theme toggle (`ThemeSelect`), an optimized header
+logo (`SiteTitle`) and a hero that never upscales Balu (`Hero`). Motion is CSS-only and switches off under
+`prefers-reduced-motion`. The error pages are `src/content/docs/<code>.md`.
+
+## Error pages
+
+Each page has its own Balu emote and is built as a flat `dist/<code>.html`: 400, 403, 404, 410, 429, 500, 502, 503,
+504. GitHub Pages and Codeberg Pages only use `404.html`. The others are there for hosts that let you map status codes
+(nginx `error_page 503 /503.html;`, Caddy `handle_errors`, Apache `ErrorDocument`). To add one, copy an existing
+page, change `errorCode`, the copy and the emote. Error pages are excluded from search and marked `noindex`.

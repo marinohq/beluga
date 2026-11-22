@@ -1,0 +1,290 @@
+package filex
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"lukechampine.com/blake3"
+
+	"github.com/marino/beluga/beluga-go/internal/wire"
+)
+
+// Window is the number of outstanding CHUNK_REQs.
+const Window = 8
+
+// DefaultMaxSize is the local size limit for incoming files (4 GiB).
+const DefaultMaxSize = 4 << 30
+
+var (
+	// ErrDeclined means the receiver refused the offer.
+	ErrDeclined = errors.New("filex: peer declined the file")
+	// ErrCorrupt means the receiver's BLAKE3 check failed.
+	ErrCorrupt = errors.New("filex: BLAKE3 mismatch")
+	// ErrProtocol means the peer broke the transfer rules.
+	ErrProtocol = errors.New("filex: protocol violation")
+)
+
+// Progress reports bytes done out of total.
+type Progress func(done, total uint64)
+
+// Deadliner is implemented by libp2p streams; filex extends the deadline before each step.
+type Deadliner interface {
+	ExtendDeadline()
+}
+
+func step(rw io.ReadWriter) {
+	if d, ok := rw.(Deadliner); ok {
+		d.ExtendDeadline()
+	}
+}
+
+// AcceptTimeout is how long a sender waits for FILE_ACCEPT: the receiver may ask its user first (§5.3, 0.2.0).
+const AcceptTimeout = 10 * time.Minute
+
+// LongWaiter is implemented by streams that can hold one read open for longer than a normal step.
+type LongWaiter interface {
+	WaitDeadline(d time.Duration)
+}
+
+func waitLong(rw io.ReadWriter, d time.Duration) {
+	if w, ok := rw.(LongWaiter); ok {
+		w.WaitDeadline(d)
+	}
+}
+
+func send(rw io.ReadWriter, b wire.Body) error {
+	env, err := wire.NewEnvelope(b)
+	if err != nil {
+		return err
+	}
+	return wire.WriteMessage(rw, env)
+}
+
+func sameFile(o *wire.FileOffer, id []byte) error {
+	if subtle.ConstantTimeCompare(o.FileID, id) != 1 {
+		return fmt.Errorf("%w: file_id does not match the offer", ErrProtocol)
+	}
+	return nil
+}
+
+func hashFile(f *os.File) (uint64, []byte, error) {
+	h := blake3.New(32, nil)
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return 0, nil, fmt.Errorf("filex: hash: %w", err)
+	}
+	return uint64(n), h.Sum(nil), nil //nolint:gosec // io.Copy never returns a negative count
+}
+
+// SendFile offers path and serves chunk requests until the receiver reports its result.
+func SendFile(rw io.ReadWriter, path string, progress Progress) (*wire.FileOffer, error) {
+	name := filepath.Base(path)
+	if !wire.ValidFileName(name) {
+		return nil, fmt.Errorf("filex: file name not allowed")
+	}
+	f, err := os.Open(path) //nolint:gosec // the local user chose this file
+	if err != nil {
+		return nil, fmt.Errorf("filex: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	return sendOpen(rw, f, name, progress)
+}
+
+// sendOpen offers the open file f under name and serves it (§5.3 from the sender's side).
+func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wire.FileOffer, error) {
+	size, digest, err := hashFile(f)
+	if err != nil {
+		return nil, err
+	}
+	id := make([]byte, wire.IDLen)
+	if _, err := rand.Read(id); err != nil {
+		return nil, fmt.Errorf("filex: %w", err)
+	}
+	offer := &wire.FileOffer{FileID: id, Name: name, Size: size, ChunkSize: wire.DefaultChunk, BLAKE3: digest}
+	step(rw)
+	if err := send(rw, offer); err != nil {
+		return nil, err
+	}
+	waitLong(rw, AcceptTimeout)
+	env, err := wire.ReadMessage(rw)
+	if err != nil {
+		return nil, fmt.Errorf("filex: read accept: %w", err)
+	}
+	acc, err := wire.Expect[wire.FileAccept](env)
+	if err != nil {
+		return nil, err
+	}
+	if err := sameFile(offer, acc.FileID); err != nil {
+		return nil, err
+	}
+	if !acc.Accept {
+		return nil, ErrDeclined
+	}
+	var sent uint64
+	buf := make([]byte, offer.ChunkSize)
+	for {
+		step(rw)
+		env, err := wire.ReadMessage(rw)
+		if err != nil {
+			return nil, fmt.Errorf("filex: read request: %w", err)
+		}
+		if env.T == wire.TypeFileDone {
+			done, err := wire.Expect[wire.FileDone](env)
+			if err != nil {
+				return nil, err
+			}
+			if err := sameFile(offer, done.FileID); err != nil {
+				return nil, err
+			}
+			if !done.OK {
+				return nil, ErrCorrupt
+			}
+			return offer, nil
+		}
+		req, err := wire.Expect[wire.ChunkReq](env)
+		if err != nil {
+			return nil, err
+		}
+		if err := sameFile(offer, req.FileID); err != nil {
+			return nil, err
+		}
+		if req.Index >= offer.Chunks() {
+			return nil, fmt.Errorf("%w: chunk index out of range", ErrProtocol)
+		}
+		n := offer.ChunkLen(req.Index)
+		if _, err := f.ReadAt(buf[:n], int64(req.Index*offer.ChunkSize)); err != nil { //nolint:gosec // bounded by size
+			return nil, fmt.Errorf("filex: file changed while sending: %w", err)
+		}
+		if err := send(rw, &wire.Chunk{FileID: offer.FileID, Index: req.Index, Data: buf[:n]}); err != nil {
+			return nil, err
+		}
+		sent += n
+		if progress != nil {
+			progress(sent, size)
+		}
+	}
+}
+
+// UniquePath returns dest/name, or dest/"stem (i).ext" if that exists.
+func UniquePath(dest, name string) string {
+	p := filepath.Join(dest, name)
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for i := 1; ; i++ {
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			return p
+		}
+		p = filepath.Join(dest, fmt.Sprintf("%s (%d)%s", stem, i, ext))
+	}
+}
+
+// ReceiveFile accepts an offer within maxSize, pulls every chunk, verifies BLAKE3 and saves the
+// file under dest. It returns the final path.
+func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progress) (string, *wire.FileOffer, error) {
+	step(rw)
+	env, err := wire.ReadMessage(rw)
+	if err != nil {
+		return "", nil, fmt.Errorf("filex: read offer: %w", err)
+	}
+	offer, err := wire.Expect[wire.FileOffer](env)
+	if err != nil {
+		return "", nil, err
+	}
+	return ReceiveOffer(rw, offer, dest, maxSize, progress)
+}
+
+// Decline refuses an offer the caller already read (FILE_ACCEPT false) and returns an error naming why, for the
+// receiver's own logs. The sender only learns that the file was declined.
+func Decline(rw io.ReadWriter, offer *wire.FileOffer, why string) error {
+	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false}); err != nil {
+		return err
+	}
+	return fmt.Errorf("filex: declined: %s", why)
+}
+
+// ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4).
+func ReceiveOffer(
+	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress,
+) (string, *wire.FileOffer, error) {
+	if offer.Size > maxSize {
+		_ = send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false})
+		return "", offer, fmt.Errorf("filex: offer above the local size limit")
+	}
+	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
+		return "", offer, err
+	}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", offer, fmt.Errorf("filex: %w", err)
+	}
+	part := filepath.Join(dest, "."+hex.EncodeToString(suffix)+".part")
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // random name in dest
+	if err != nil {
+		return "", offer, fmt.Errorf("filex: %w", err)
+	}
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(part)
+	}()
+	h := blake3.New(32, nil)
+	var got, next uint64
+	var pending []uint64
+	chunks := offer.Chunks()
+	for next < chunks || len(pending) > 0 {
+		for next < chunks && len(pending) < Window {
+			if err := send(rw, &wire.ChunkReq{FileID: offer.FileID, Index: next}); err != nil {
+				return "", offer, err
+			}
+			pending = append(pending, next)
+			next++
+		}
+		step(rw)
+		env, err := wire.ReadMessage(rw)
+		if err != nil {
+			return "", offer, fmt.Errorf("filex: read chunk: %w", err)
+		}
+		ch, err := wire.Expect[wire.Chunk](env)
+		if err != nil {
+			return "", offer, err
+		}
+		if err := sameFile(offer, ch.FileID); err != nil {
+			return "", offer, err
+		}
+		want := pending[0]
+		pending = pending[1:]
+		if ch.Index != want || uint64(len(ch.Data)) != offer.ChunkLen(want) {
+			return "", offer, fmt.Errorf("%w: unexpected chunk", ErrProtocol)
+		}
+		_, _ = h.Write(ch.Data)
+		if _, err := f.Write(ch.Data); err != nil {
+			return "", offer, fmt.Errorf("filex: write: %w", err)
+		}
+		got += uint64(len(ch.Data))
+		if progress != nil {
+			progress(got, offer.Size)
+		}
+	}
+	ok := subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) == 1
+	if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: ok}); err != nil {
+		return "", offer, err
+	}
+	if !ok {
+		return "", offer, ErrCorrupt
+	}
+	if err := f.Sync(); err != nil {
+		return "", offer, fmt.Errorf("filex: %w", err)
+	}
+	final := UniquePath(dest, offer.Name)
+	if err := os.Rename(part, final); err != nil {
+		return "", offer, fmt.Errorf("filex: %w", err)
+	}
+	return final, offer, nil
+}

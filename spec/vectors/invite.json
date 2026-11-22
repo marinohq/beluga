@@ -1,0 +1,58 @@
+{
+  "description": "Invite fields <-> beluga://invite/<lowercase base32, no padding, of deterministic CBOR>. Decoders must also accept the uppercase base32 form.",
+  "vectors": [
+    {
+      "name": "two_hints",
+      "pub_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "hints": [
+        "192.168.1.10:7400",
+        "/ip4/192.168.1.10/udp/7400/quic-v1"
+      ],
+      "secret_hex": "000102030405060708090a0b0c0d0e0f",
+      "exp": 1767225600,
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
+    },
+    {
+      "name": "no_hints",
+      "pub_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "hints": [],
+      "secret_hex": "11111111111111111111111111111111",
+      "exp": 0,
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaa"
+    }
+  ],
+  "invalid_uris": [
+    {
+      "name": "wrong_scheme",
+      "uri": "beluga://inv/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
+    },
+    {
+      "name": "bad_base32_char",
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4q1"
+    },
+    {
+      "name": "version_2",
+      "uri": "beluga://invite/uuaaeakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaa"
+    },
+    {
+      "name": "pub_31_bytes",
+      "uri": "beluga://invite/uuaacakyd4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafaadkairceirceirceirceirceirceiqiaa"
+    },
+    {
+      "name": "secret_15_bytes",
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanhqaaaaaaaaaaaaaaaaaaaaaaaaiaa"
+    },
+    {
+      "name": "hint_not_text",
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaubieaaguarceirceirceirceirceirceiraqaa"
+    },
+    {
+      "name": "missing_exp",
+      "uri": "beluga://invite/uqaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceirc"
+    },
+    {
+      "name": "trailing_data",
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaaaa"
+    }
+  ]
+}

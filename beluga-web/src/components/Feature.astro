@@ -1,0 +1,94 @@
+---
+// Landing-page feature card: brand-blue icon badge, title, text and a "read more" link. The whole card is
+// clickable (the title link is stretched over it), but only the title is a link for screen readers.
+import { Icon } from "@astrojs/starlight/components";
+
+interface Props {
+  title: string;
+  icon: Parameters<typeof Icon>[0]["name"];
+  href: string;
+  cta?: string;
+}
+const { title, icon, href, cta = "Read more" } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const url = /^([a-z]+:|\/|#)/i.test(href) ? href : base + href;
+---
+
+<article class="feature">
+  <span class="badge" aria-hidden="true"><Icon name={icon} size="1.35rem" /></span>
+  <h3><a href={url}>{title}</a></h3>
+  <div class="body"><slot /></div>
+  <span class="cta" aria-hidden="true">{cta}</span>
+</article>
+
+<style>
+  .feature {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.5rem 1.5rem 1.25rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 1rem;
+    background: var(--sl-color-bg-nav);
+    transition: border-color 150ms ease;
+  }
+  .feature:hover,
+  .feature:focus-within {
+    border-color: var(--sl-color-accent);
+  }
+  .badge {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.8rem;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+  }
+  h3 {
+    margin: 0.25rem 0 0;
+    font-size: var(--sl-text-h4);
+    line-height: 1.25;
+    color: var(--sl-color-white);
+  }
+  h3 a {
+    color: inherit;
+    text-decoration: none;
+    background: none;
+  }
+  /* Stretch the title link over the whole card. */
+  h3 a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  h3 a:focus-visible {
+    outline: none;
+  }
+  .feature:has(h3 a:focus-visible) {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 3px;
+  }
+  .body {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    line-height: 1.6;
+  }
+  .body :global(p) {
+    margin: 0;
+  }
+  .cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: auto;
+    padding-top: 0.25rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+</style>

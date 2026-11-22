@@ -1,0 +1,14 @@
+# Build context: beluga-py/
+FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
+# PYTHON=3.14t builds the free-threaded variant (no GIL) for the Chapter 4 comparison; uv fetches that interpreter.
+ARG PYTHON=3.14
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/python
+COPY pyproject.toml uv.lock .python-version README.md ./
+RUN uv sync --locked --no-dev --no-install-project --python "$PYTHON"
+COPY src ./src
+RUN uv sync --locked --no-dev --python "$PYTHON"
+# Run from the built venv, not `uv run`: as `nobody` (home /nonexistent) uv can't create its cache dir and fails.
+ENV PATH="/app/.venv/bin:$PATH"
+USER nobody
+ENTRYPOINT ["beluga", "--data", "/tmp/beluga", "run"]

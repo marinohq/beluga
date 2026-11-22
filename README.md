@@ -1,0 +1,297 @@
+# Beluga - Private P2P Chat and File Exchange
+
+<div>
+<p align="center">
+  <img src="assets/emotes/belu-signal.png" alt="Balu, the Beluga mascot, sending signal waves" width="240">
+</p>
+<p align="center">
+  <a href="https://github.com/marino/beluga/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marino/beluga/ci.yml?branch=main&style=flat-square" alt="CI Status"></a>
+  <a href="beluga-go/"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg?style=flat-square&logo=go&logoColor=white" alt="Go 1.26"></a>
+  <a href="beluga-py/"><img src="https://img.shields.io/badge/python-3.14+-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14+"></a>
+  <a href="docs/adr/0004-go-libp2p-python-raw-sockets.md"><img src="https://img.shields.io/badge/transport-libp2p-469EA2.svg?style=flat-square" alt="libp2p"></a>
+  <a href="docs/adr/0003-noise-handshake.md"><img src="https://img.shields.io/badge/crypto-Noise-3982F5.svg?style=flat-square" alt="Noise"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1F2A3C.svg?style=flat-square" alt="License: MIT"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/servers-none-7ED3FC.svg?style=flat-square" alt="No servers">
+  <img src="https://img.shields.io/badge/telemetry-none-7ED3FC.svg?style=flat-square" alt="No telemetry">
+  <img src="https://img.shields.io/badge/status-research%20prototype-70B4DD.svg?style=flat-square" alt="Status: research prototype">
+</p>
+</div>
+<hr>
+<br>
+
+## Table of Contents
+
+- [Beluga - Private P2P Chat and File Exchange](#beluga---private-p2p-chat-and-file-exchange)
+  - [Table of Contents](#table-of-contents)
+  - [Features](#features)
+  - [Installation](#installation)
+    - [Prerequisites](#prerequisites)
+    - [Go Node](#go-node)
+    - [Python Prototype](#python-prototype)
+    - [Multi-Node Testbed](#multi-node-testbed)
+  - [Usage](#usage)
+  - [How it works (high-level)](#how-it-works-high-level)
+  - [Roadmap](#roadmap)
+  - [Changelog](#changelog)
+  - [Documentation](#documentation)
+    - [Architecture Decision Records](#architecture-decision-records)
+  - [Repository Layout](#repository-layout)
+  - [Meet Balu](#meet-belu)
+  - [Privacy](#privacy)
+  - [Disclaimer](#disclaimer)
+  - [Contributing](#contributing)
+  - [Credits](#credits)
+  - [License](#license)
+
+Beluga is a peer-to-peer messenger for chat and file exchange. It has no central messaging server, account provider,
+or telemetry service: your device talks to your contacts' devices directly.
+
+It is a **university research project**, built as the implementation part of an undergraduate thesis on
+*Decentralized Architecture for Privacy-Preserving Communication and File Exchange*. The project runs no servers and
+ships no default bootstrap peers or relays. Help with connecting (relaying, hole-punch coordination) comes from
+volunteer peers, by default only your own contacts. Metadata (who talks to whom, when, and how much) is treated as
+being as sensitive as message content.
+
+"Server-less" has limits, and they are stated rather than hidden. A first connection needs an out-of-band invite that
+carries reachable addresses, and the DHT is seeded only from peers you already know, so a new node with no reachable
+contact cannot join it. Any deployment that adds well-known bootstrap peers turns them into infrastructure.
+[`docs/threat-model.md`](docs/threat-model.md#2-what-server-less-means-here) has the details.
+
+One shared application protocol has two implementations ([ADR 0001](docs/adr/0001-one-protocol-two-implementations.md)):
+a Go node on [go-libp2p](https://github.com/libp2p/go-libp2p) and a Python reference prototype on raw `asyncio` sockets.
+Both pass the same golden test vectors, so they can talk to each other.
+
+---
+
+## Features
+
+- **Self-generated identity:** An Ed25519 key pair made on your device. No phone number, no email, no username list.
+- **Out-of-band invites:** Add contacts by sharing an invite link or QR code directly.
+- **End-to-end encryption:** Noise handshake with X25519 and ChaCha20-Poly1305. No custom crypto.
+- **Metadata hardening:** Padded message sizes and blinded DHT rendezvous. Relays see only ciphertext (plus IPs and timing).
+- **Layered NAT traversal:** UPnP / NAT-PMP first, then hole punching, then opt-in volunteer relays that serve contacts only ([ADR 0005](docs/adr/0005-relay-policy-contacts-only.md)).
+- **Local and offline discovery:** blinded LAN beacons that only your contacts recognise, plus a Bluetooth RFCOMM nearby channel for when there is no network at all ([ADR 0006](docs/adr/0006-bluetooth-rfcomm-nearby-channel.md)).
+- **File exchange:** Chunked file transfer alongside chat.
+- **Two interoperable implementations:** Go for the production node, Python for a readable reference.
+
+Several of these are still in progress. See the [Roadmap](#roadmap).
+
+---
+
+## Installation
+
+### Prerequisites
+
+- [Go](https://go.dev/dl/) 1.26+ and `make`
+- [uv](https://docs.astral.sh/uv/), which installs Python 3.14 for you
+- Optional: [Podman](https://podman.io/) or Docker for the multi-node testbed
+
+```bash
+git clone https://github.com/marino/beluga.git
+cd beluga
+```
+
+### Go Node
+
+```bash
+cd beluga-go
+make build    # builds belugad (daemon) and beluga (CLI) into ./bin
+make test     # unit tests with the race detector
+make lint     # golangci-lint
+```
+
+### Python Prototype
+
+```bash
+cd beluga-py
+uv sync
+uv run pytest
+uv run beluga version
+```
+
+Always go through `uv run`. Don't call bare `python`, `pip` or `pytest`.
+
+### Multi-Node Testbed
+
+From the repository root:
+
+```bash
+podman compose -f testbed/compose.yaml up --build    # or: docker compose ...
+```
+
+## Usage
+
+Each implementation runs a **node** that holds your keys and talks to peers, and a `beluga` **CLI** that controls the
+node over a local socket ([`spec/local-api.md`](spec/local-api.md)). Both CLIs speak the same API, so either one
+works with either node.
+
+Start a node (it creates an identity on first run):
+
+```bash
+./beluga-go/bin/belugad                  # Go: TCP and QUIC on port 7401
+uv run --project beluga-py beluga run    # Python: TCP on port 7400
+```
+
+Then, from another terminal (Go CLI shown; the Python CLI takes the same commands):
+
+```bash
+beluga invite                     # prints a one-time beluga://invite/... link; share it out-of-band
+beluga add 'beluga://invite/...' --name alice    # on your friend's machine: redeem it
+beluga contacts                   # list contacts
+beluga send alice "hello"         # waits for the delivery ack
+beluga file alice ./photo.jpg     # BLAKE3-verified transfer into the peer's downloads folder
+beluga events                     # follow incoming messages and transfers
+```
+
+Use `--data DIR` to run more than one node on a machine, and `--json` for machine-readable output.
+Go and Python nodes share the message format and test vectors but not the transport (libp2p vs. raw sockets,
+[ADR 0004](docs/adr/0004-go-libp2p-python-raw-sockets.md)), so a Go node chats with Go nodes and a Python node with
+Python nodes.
+
+<br>
+
+## How it works (high-level)
+
+```
+               +------------- shared: spec/app-protocol.md -------------+
+               | identity (Ed25519) . invite format . CBOR envelope     |
+               | chat messages . filex manifest/chunks . padding        |
+               +--------------------------------------------------------+
+       beluga-py (prototype)                       beluga-go (production)
+   +------------------------------+         +------------------------------+
+   | chat . filex                 |         | chat . filex (libp2p streams)|
+   | Noise XX/IK on raw sockets   |         | libp2p Noise . LAN . DHT     |
+   | STUN + UDP hole punch (lab)  |         | AutoNAT . DCUtR . relay v2   |
+   +------------------------------+         +------------------------------+
+```
+
+Peers find each other in this order: **invite, then the LAN, then DHT**. When a direct connection fails, traffic falls
+back to a relay run by a volunteer peer. The relay cannot read the content, but it does see both IP addresses, the
+timing and the volume. The full design is in
+[`docs/architecture.md`](docs/architecture.md).
+
+## Roadmap
+
+- ~~P0: App protocol, identity, invites and shared test vectors.~~ Done.
+- ~~P1: Chat and file exchange over direct connections (Python: raw sockets + Noise XX/IK; Go: libp2p streams), with the local API and CLI.~~ Done.
+- P2: Discovery with mDNS and a DHT using blinded rendezvous.
+- P3: NAT traversal: AutoNAT, UPnP, DCUtR and relay v2 in Go; STUN and hole punching in Python.
+- P4: Metadata hardening and the contacts-only relay policy.
+- P4b: Bluetooth RFCOMM nearby channel.
+- Evaluation: benchmarks against a baseline ([ADR 0002](docs/adr/0002-tailcat-benchmark-baseline.md)).
+- ~~Documentation site under [`beluga-web/`](beluga-web/) (Astro + Starlight, light and dark themes).~~ Done; deployment pending.
+
+For the detailed phase breakdown check [architecture section 8](docs/architecture.md#8-roadmap).
+
+## Changelog
+
+All notable changes are tracked in [CHANGELOG](CHANGELOG.md).
+
+## Documentation
+
+| Topic | Document |
+|-------|----------|
+| Architecture overview | [`docs/architecture.md`](docs/architecture.md) |
+| Application protocol (shared) | [`spec/app-protocol.md`](spec/app-protocol.md) |
+| Python transport and Noise framing | [`spec/py-transport.md`](spec/py-transport.md) |
+| Golden test vectors | [`spec/vectors/`](spec/vectors/) |
+| Threat model | [`docs/threat-model.md`](docs/threat-model.md) |
+| Local control API (shared) | [`spec/local-api.md`](spec/local-api.md) |
+| Security standard | [`docs/standards/security.md`](docs/standards/security.md) |
+| Go and Python coding standards | [`docs/standards/go.md`](docs/standards/go.md), [`docs/standards/python.md`](docs/standards/python.md) |
+| Brand kit | [`assets/brand/palette.md`](assets/brand/palette.md) |
+| Privacy, in plain words | [`PRIVACY.md`](PRIVACY.md) |
+
+A user-facing documentation site (install, CLI usage, invites, concepts, and the spec, privacy page and threat model
+rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga-web && pnpm install && pnpm dev`.
+
+### Architecture Decision Records
+
+| ADR | Decision |
+|-----|----------|
+| [0001](docs/adr/0001-one-protocol-two-implementations.md) | One protocol, two implementations |
+| [0002](docs/adr/0002-tailcat-benchmark-baseline.md) | Benchmark baseline (evaluation only) |
+| [0003](docs/adr/0003-noise-handshake.md) | Noise handshake |
+| [0004](docs/adr/0004-go-libp2p-python-raw-sockets.md) | go-libp2p for Go, raw sockets for Python |
+| [0005](docs/adr/0005-relay-policy-contacts-only.md) | Relay policy: contacts only |
+| [0006](docs/adr/0006-bluetooth-rfcomm-nearby-channel.md) | Bluetooth RFCOMM nearby channel |
+| [0007](docs/adr/0007-local-api-first-gui-later.md) | Local API first, desktop GUI later |
+| [0008](docs/adr/0008-9p-model-for-shared-folders.md) | Shared folders modelled on 9P |
+| [0009](docs/adr/0009-rendezvous-pair-secret-from-static-dh.md) | Rendezvous pair secret from the two identities |
+| [0010](docs/adr/0010-python-nat-contact-relay.md) | Python gets past NATs with a contact relay |
+| [0011](docs/adr/0011-design-rules.md) | Beluga design rules |
+| [0012](docs/adr/0012-protocol-evolution.md) | Protocol evolution through versioned protocol IDs |
+| [0013](docs/adr/0013-encrypted-store-keyed-from-identity.md) | An encrypted SQLite store, keyed from the identity |
+
+## Repository Layout
+
+```
+beluga/
+├── spec/          # wire protocol + golden test vectors (source of truth)
+├── beluga-go/     # Go node: cmd/, internal/<layer>/
+├── beluga-py/     # Python prototype: src/beluga/<layer>/, tests/
+├── beluga-web/    # landing page + documentation site (Astro + Starlight)
+├── docs/          # architecture, ADRs, coding standards
+├── assets/        # brand kit: palette, emotes, icons, wordmark, Belu Hand font
+└── testbed/       # containerized multi-node evaluation
+```
+
+## Meet Balu
+
+Balu is the Beluga mascot (the name is a placeholder). Each emote maps to an app state:
+
+| <img src="assets/emotes/belu-signal.png" width="90" alt="Balu signal"> | <img src="assets/emotes/belu-searching.png" width="90" alt="Balu searching"> | <img src="assets/emotes/belu-singing.png" width="90" alt="Balu singing"> | <img src="assets/emotes/belu-thinking.png" width="90" alt="Balu thinking"> | <img src="assets/emotes/belu-sleeping.png" width="60" alt="Balu sleeping"> | <img src="assets/emotes/belu-sad.png" width="60" alt="Balu sad"> |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| connecting | discovering peers | new message | typing | offline | transfer failed |
+
+Palette, icons, wordmark and the hand-lettered **Belu Hand** font are described in
+[`assets/brand/palette.md`](assets/brand/palette.md).
+
+## Privacy
+
+Beluga has no central messaging server, account provider, or telemetry service. Communication is designed to happen
+directly between peers, with encrypted relay fallback when direct connections aren't possible. Network participants
+may still observe certain connection metadata, such as IP addresses, timing, and traffic volume.
+[`PRIVACY.md`](PRIVACY.md) documents these limitations and explains what each participant can see.
+[`docs/threat-model.md`](docs/threat-model.md) lists each adversary, what Beluga protects against, what is not
+guaranteed, and which protections are in place today versus planned.
+
+## Disclaimer
+
+Beluga is a research prototype. It has not been independently audited, and parts of the protocol are still drafts.
+It does not provide anonymity, and your data is encrypted at rest only when you set a passphrase. Do not rely on it
+where your safety depends on the confidentiality of your messages.
+
+## Contributing
+
+This is a thesis project, so the scope follows the research plan. Issues, bug reports and documentation improvements
+are welcome. If you plan a larger change, open an issue first.
+
+Ground rules:
+
+- **No dedicated infrastructure:** no servers and no default third-party relays.
+- **No custom crypto and no telemetry.**
+- **Never log** keys, plaintext, invites or peer IP addresses.
+- **Protocol changes are atomic:** update `spec/`, regenerate the vectors (`cd beluga-py && uv run scripts/gen_vectors.py`),
+  and change both implementations in the same change.
+
+Coding standards are in [`docs/standards/`](docs/standards/). Contributor and agent notes:
+[`AGENTS.md`](AGENTS.md), [`beluga-go/AGENTS.md`](beluga-go/AGENTS.md), [`beluga-py/AGENTS.md`](beluga-py/AGENTS.md).
+
+## Credits
+
+Beluga builds on these open-source projects and specifications:
+
+- **[libp2p](https://libp2p.io)** - the peer-to-peer networking stack behind the Go node: transports, NAT traversal, DHT and relays.
+- **[The Noise Protocol Framework](https://noiseprotocol.org)** - the handshake patterns used to encrypt every session.
+- **[pyca/cryptography](https://github.com/pyca/cryptography)** - the cryptographic primitives under the Python implementation.
+- **[cacophony](https://github.com/haskell-cryptography/cacophony)** - the public Noise test vectors the Python handshake is checked against.
+- **[BLAKE3](https://github.com/BLAKE3-team/BLAKE3)** ([blake3-py](https://github.com/oconnor663/blake3-py), [lukechampine.com/blake3](https://github.com/lukechampine/blake3)) - whole-file verification in file exchange.
+- **[fxamacker/cbor](https://github.com/fxamacker/cbor)** and **[cbor2](https://github.com/agronholm/cbor2)** - deterministic CBOR encoding in Go and Python.
+- **[uv](https://github.com/astral-sh/uv)** and **[Ruff](https://github.com/astral-sh/ruff)** - Python tooling.
+
+## License
+
+Distributed under the [MIT License](LICENSE). Copyright (c) 2026 Marino and the Beluga authors.

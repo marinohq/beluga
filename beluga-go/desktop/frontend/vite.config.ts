@@ -1,0 +1,23 @@
+import { defineConfig } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import wails from "@wailsio/runtime/plugins/vite";
+import { fileURLToPath } from "node:url";
+
+// Brand tokens, emotes and the Belu Hand font come from the repo's assets/ (generated, never copied here).
+const assets = fileURLToPath(new URL("../../../assets", import.meta.url));
+
+export default defineConfig({
+  server: {
+    host: "127.0.0.1",
+    port: Number(process.env.WAILS_VITE_PORT) || 9245,
+    strictPort: true,
+    fs: { allow: [".", assets] },
+  },
+  build: { assetsInlineLimit: 0 }, // emotes as files: the CSP allows 'self' images
+  plugins: [svelte(), wails("./bindings")],
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
+  test: {
+    include: ["src/**/*.test.ts"],
+    environment: "jsdom",
+  },
+});

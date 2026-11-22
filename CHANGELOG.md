@@ -1,0 +1,215 @@
+# Changelog
+
+All notable changes to Beluga are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/) once the first release is tagged.
+
+## [Unreleased]
+
+### Changed
+
+- **Testbed:** both nodes gain the evaluation knob `--auto-accept BYTES` (hidden from `--help`); the LAN pairs use
+  256 MiB, because since protocol 0.2.0 the 64 MiB bench files otherwise wait for a FILE_ACCEPT nobody sends.
+- **Blinded LAN beacons, on by default** (spec §7, both nodes, new vectors `lan.json`): a fresh nonce and one 8-byte
+  HMAC tag per contact from the pair secret, padded to 8/16/32/64 tags, so only contacts recognise a beacon and no field
+  repeats. The Go node drops libp2p mDNS for this beacon; Python's version 0 beacon (public key in the clear) is
+  retired. `--lan=false` / `--no-lan` turn it off; the testbed pins it off.
+- **Messages wait instead of failing** (both nodes, design rule 4): `chat.send` returns the message with `state`
+  `pending` when the contact can't be reached, and the node sends it when the contact shows up (a connection, a chat
+  stream from them, the LAN, or a retry with backoff up to 15 minutes), in order and under the same ID. New event
+  `chat.state`; `Message` gains `state` (`pending`, `delivered`, `received`). Python keeps pending messages in memory.
+- **Encrypted store for the Go node (ADR 0013):** contacts, invites, the profile and message history move into
+  `beluga.db` (pure-Go SQLite), every row sealed with ChaCha20-Poly1305 under a key derived from the identity; lookup
+  columns are HMACs. History now survives restarts. Existing JSON files are migrated and removed. Dedupe of incoming
+  messages uses the database, so it also survives restarts.
+- **Protocol 0.2.0** (spec §5, ADR 0012), in both nodes with new vectors: the contact protocol carries display names
+  (INVITE_REDEEM and INVITE_RESULT are now types 5 and 6; 3 and 4 are retired), chat streams start with HINTS (type
+  12) so contacts always have each other's current addresses, and a sender waits up to 10 minutes for FILE_ACCEPT.
+  0.1.0 never shipped, so it is replaced, not kept alongside.
+- **Defaults pass (ADR 0011):** the DHT and relaying for contacts are on by default (`--dht=false`, `--relay off` turn
+  them off), and Python attaches to contacts who relay without `--behind-nat`. Evaluation flags are left out of
+  `--help`, and the testbed pins the options it was measured with.
+- **Names, not keys, in both CLIs:** contacts, history, events and results show names; `info` shows your name and
+  Beluga ID (`--verbose` for keys and addresses); errors read "alice isn't reachable right now" instead of
+  "peer unreachable".
+
+### Added
+
+- **Desktop app `beluga-desktop`** (Wails v3 + Svelte 5, `beluga-go/desktop/`; milestones G1–G2 of the GUI plan): a
+  local-API client like the TUI, on the Go or the Python node. It attaches to the node running for the data directory
+  or starts `belugad` itself and stops it on exit (also on SIGTERM; on Linux the kernel stops it if the app dies).
+  Contacts with presence emotes, conversation, sending with "waiting for … to come online", live events; invite (link
+  + QR), add, verify (the 60-digit number with comparison guidance), remove. Small IPC surface (nine methods, each
+  checks its arguments), contact text cleaned and rendered as text only, strict CSP. Tests: Vitest, and Playwright
+  driving two apps on Go nodes and on Python nodes (`desktop/frontend/e2e/run.sh`, also in CI).
+- **`internal/client`** (Go): the local-API connections, JSON types and text cleaner shared by the TUI and the desktop
+  app.
+- **CI** runs `make lint` and a desktop job (bindings, svelte-check, Vitest, lint, Playwright end-to-end).
+
+- **TUI keys and layout** (milestone 4): keymap presets `default`, `vim`, `emacs` (Settings or `keymap` in `tui.toml`),
+  any action rebindable in `[keys]`, conflicts and fixed menu keys reported at start-up; Help lists the bindings in
+  effect. In the message box a printable key is always text. Contact list `normal`, `narrow` or `hidden` (ctrl+b or
+  Settings).
+- **TUI plain mode** (milestone 5): `beluga-tui --plain` (or `accessible = true`) for screen readers and minimal
+  terminals: one line per event, commands start with `/`, names accept any unique start, destructive commands need
+  `yes`, progress only at 25 % steps. The QR view explains when the node is older than the app (it ignored
+  `max_hints`). New guide: beluga-web "Use the terminal app".
+- **Presence** (local API, both nodes): `Contact.online` and event `contact.presence`. Go: a libp2p connection is open;
+  Python: a stream succeeded in the last 120 s. Local knowledge only, nothing announced. The TUI shows it.
+- **Shorter invites** (Go): invite and HINTS addresses are ranked best first (one per IP: public, LAN, Tailscale/carrier
+  NAT, IPv6, relays); loopback and link-local dropped when better exists; Docker/libvirt/Podman bridges last.
+  `invite.create` takes `max_hints` (both nodes). The TUI's QR view asks for 3, 2, then 1 address until the code fits
+  (one address: 255 characters, about 40 rows), and falls back to quarter blocks in narrow windows.
+- **TUI dialogs never trap you:** clicking outside a dialog closes it and does what was clicked; F1–F5 switch straight
+  to another dialog. A previewed theme stays for the session; a file offer you click away from keeps waiting.
+- **Terminal app `beluga-tui`** (Go, Bubble Tea v2; milestone 1 of `localspace/plans/tui-research-and-plan.md`): a
+  client of the local API, so it drives the Go and the Python node. Contacts with unread counts and verified marks,
+  conversations with day separators and "(waiting)" for pending messages, a composer (Enter sends, Alt+Enter or
+  Shift+Enter for a new line), live updates from the event stream. Text from contacts is stripped of escape
+  sequences, control and bidi characters before it is drawn. **21 built-in themes** (terminal, mono, high-contrast,
+  balu, balu-light, Catppuccin latte/frappé/macchiato/mocha, Nord, Gruvbox dark/light, Dracula, Tokyo Night,
+  Solarized dark/light, Rosé Pine and Dawn, Everforest, Kanagawa, One Dark), each held to WCAG contrast by a test;
+  **custom themes** as TOML files in `~/.config/beluga/themes/`, optionally inheriting a built-in. `tui.toml` picks the
+  theme; `NO_COLOR` selects `mono`. `--list-themes`, `--print-paths`.
+  **Mouse-first** (user request, for non-technical users): a clickable menu bar (`F1 Help · F2 Invite · F3 Add
+  contact · F4 Settings · F10 Quit`, same labels for keys), click a contact to open it, click the message box to type,
+  a **Send** button, wheel scrolling, hover highlights; clicks are resolved against the drawn layers, so they always
+  hit what is shown. Dialogs with buttons: **Settings** (theme picker with live preview, Cancel restores; clock
+  12/24 h; Save writes `tui.toml`), **Invite** (link + Copy via OSC 52), **Add contact** (paste a link), **Help**.
+  `--no-mouse` (or `mouse = false`) gives the terminal its normal text selection back.
+  Then (milestone 2 complete): chat-header buttons **Send file** (type a path or drag a file into the window),
+  **Verify** (safety number, "The numbers match") and **Remove** (confirm); **invite QR code** (half blocks, dark on
+  light, full screen when the window is big enough); **incoming file offers** as an Accept/Decline dialog, progress
+  in the status line; **All actions** palette (F5, ctrl+p, `:`), searchable and clickable. **Toasts** replace status
+  text for short messages (icon + word per level, auto-dismiss, click to dismiss or open the chat), placed so they
+  never cover a control. **Notifications** for new messages and file offers: in the window by default, optionally as
+  desktop notifications while the window is in the background (OSC 99/777/9, else the bell; message text only if
+  enabled). Long calls (`file.send`, `contact.add`) run on their own API connection so chat stays responsive.
+- **Remove a contact** (both nodes): local API `contact.remove` and event `contact.removed`, CLI `beluga remove CONTACT`.
+  Deletes the contact, its conversation (history and pending messages) and its share permission; its streams are
+  refused afterwards, and it can return only with a new invite.
+- **Backup and restore** (Go node, design rule: Python gets no product-only features): `beluga backup FILE`
+  (local API `backup.export`) writes the identity, profile, contacts and history, sealed under a generated recovery
+  code (160 bits, shown once) with the identity file v2 construction under version 101; `belugad --restore FILE`
+  fills an empty data directory, taking the code from a prompt or `$BELUGA_RECOVERY_CODE`. Received files and
+  share settings are not included.
+- **Verify a contact** (spec §1.2, both nodes, new vectors `safety.json`): a 60-digit safety number from the two public
+  keys (per-key halves from 5200 iterations of SHA-512, as in Signal), computed locally and never sent, so no wire
+  change. Local API `contact.safety` and `contact.verify`; `Contact` gains `verified`, kept across restarts and
+  re-redeemed invites. CLI: `beluga verify CONTACT [--yes|--undo]`, a reminder after `beluga add`, and "(verified)"
+  in `beluga contacts`.
+- **Python TCP hole punching** (ADR 0010, spec/py-transport.md "Hole punching"): a file stream that could only go
+  through a contact relay moves to a direct connection by TCP simultaneous open, timed over `/beluga/punch/0.1.0`
+  (types 106, 107). Nodes listen with `SO_REUSEPORT` and attach from their listen port, so the observed address is
+  punchable. `node.info` gains `punched`. Chapter 4 gets a `py-punch` subject in the nat2 benchmark (`py-q1`, `py-q2`).
+- **Passphrase in the OS keyring:** `belugad --remember-passphrase` / `--forget-passphrase`
+  (`github.com/zalando/go-keyring`); later starts read it from the keyring.
+- **Display names:** `beluga name NAME` (local API `profile.set`); `node.info` gains `name`. A new contact is named
+  the way they named themselves unless you choose a name; duplicates get a number.
+- **Asking before large files:** offers above 25 MiB raise a `file.offer` event and wait for `beluga accept|decline ID`
+  (local API `file.accept`), and are declined after 10 minutes.
+
+- **ADR 0011 (design rules)** and **ADR 0012 (protocol evolution):** new semantics ship as new protocol IDs with their
+  own vectors, and decoding stays strict within a version.
+- **Contact addresses kept current** (both nodes): Go stores the addresses a contact reports through libp2p identify
+  and the ones found in its rendezvous records. Python stores a hint once an authenticated dial over it works (for
+  example one heard on the LAN). A contact who changed IP or port stays reachable after a restart, with no DHT or LAN
+  discovery. First integration test: `beluga-go/test/integration` (`make integration`, now in CI).
+- **Peer limits** (both nodes): a repeated message ID from a contact is ACKed but recorded once (the last 4096 per
+  contact); at most 2 incoming transfers per contact and 8 in total, and an offer is declined unless 256 MiB stay free;
+  contact-protocol attempts from strangers share a budget of 30 a minute; Python also caps handshakes in progress at 64.
+- **Benchmark harness (Chapter 4):** `testbed/bench.sh` with a LAN scenario (Go, Python with the GIL, free-threaded
+  Python 3.14t) and a two-NAT scenario (Go hole punching, Go relay-only, Python relay, tailcat); `bench_report.py`
+  (CSV) and `bench_charts.py` (SVG). Both CLIs gain `beluga bench chat|file`; Go's `node.info` gains `links` and
+  `belugad` gains `--holepunch`.
+- **tailcat baseline (ADR 0002):** `tcbench`, its own Go module behind `-tags tailcat`, with the testbed's own DERP
+  relay.
+- **Bluetooth test kit:** `testbed/bluetooth/` (pre-flight checks, a run script for the four Go/Python pairs, runbook).
+- **P4b, Bluetooth nearby mode (ADR 0006):** RFCOMM in both nodes (`--nearby`, `--bt-channel`), never discoverable.
+  Go implements the Python transport profile with `flynn/noise` and matches new whole-session vectors
+  (`spec/vectors/py-transport.json`) byte for byte. `testbed/nearby.sh` shows the first Go <-> Python exchange: invite,
+  messages and 2 MiB files both ways, over the profile on TCP (`belugad --nearby-tcp`, evaluation only).
+- **P3, Python (ADR 0010):** contact relay that splices two Noise streams (`--relay contacts`, `--behind-nat`,
+  spec/py-transport.md "Contact relay"), address reflection by the relay, and a staggered dial race so an address the
+  NAT drops costs 0.5 s instead of a 10 s timeout. `testbed/p3.sh` now runs both implementations.
+- **P3, Go:** relay v2 client, DCUtR hole punching and UPnP/NAT-PMP on by default; opt-in relay service
+  (`--relay contacts|any`, contacts-only ACL with no data limit for contacts, ADR 0005); the node reserves slots only
+  with contacts and adds the relayed addresses to its hints (`--behind-nat` skips detection). Testbed P3 profile
+  (`testbed/p3.sh`): a public node reaches a node behind the router through a contact's relay, including an 8 MiB file.
+- Shared folders (spec §5.4, ADR 0008): a node shares one folder read-only with contacts it allows; others browse
+  it with SHARE_WALK/READDIR/READ (types 30–35) and download through the usual chunk pull. `share.*` local API
+  methods and `beluga share` commands in both implementations, with vectors in `spec/vectors/messages.json`.
+- Blinded DHT rendezvous (spec §6, ADR 0009): each Go node publishes its addresses for each contact under a per-pair,
+  per-day key, encrypted for that contact; lookups by peer ID are gone. Python implements the codec, with new vectors
+  in `spec/vectors/rendezvous.json`.
+- Landing page FAQ in four groups ("why this and not that", how it works, using it, trust).
+- Identity file v2: the identity key is encrypted at rest with a passphrase (Argon2id, ChaCha20-Poly1305), with new
+  vectors and an automatic upgrade from v1 (`spec/app-protocol.md` §1.1). `belugad` and both CLIs take
+  `--passphrase-file` or `$BELUGA_PASSPHRASE`.
+- **Go:** opt-in discovery, `--lan` (mDNS) and `--dht` (a private kad-dht seeded from contacts only), stopped with the
+  node.
+- **Python:** opt-in LAN beacon, UDP multicast answered by contacts only (`spec/py-transport.md`, "LAN beacon").
+- Testbed NAT profile (`testbed/nat.sh`, `testbed/router/`): one node of each implementation behind a masquerading
+  router, measuring reachability before hole punching.
+- Site type-checking (`pnpm check`, run in CI), and builds under a subpath for GitHub Pages (`BELUGA_BASE`).
+- Testbed demo (`testbed/demo.sh`): a Go pair and a Python pair on one container LAN run the same scenario (invite,
+  redeem, chat both ways, an 8 MiB file checked by SHA-256, one-time invite refused) and print a comparison table.
+- **P1, Python:** Noise XX/IK handshake (`crypto/noise.py`) checked against the public cacophony vectors; Ed25519 to
+  X25519 key mapping; TCP transport; Noise-secured sessions with a hello frame and identity binding
+  (`spec/py-transport.md`).
+- **P1, Go:** go-libp2p v0.52.0 host (TCP and QUIC); contact, chat and filex stream handlers with contact-only access.
+- **P1, both:** invite redemption (`/beluga/contact/0.1.0`), chat with acks, and receiver-pulled file exchange with
+  whole-file BLAKE3 verification (`spec/app-protocol.md` §5.1–5.3), with new vectors in `spec/vectors/messages.json`.
+- Local control API, JSON-RPC over a unix socket, shared by both nodes (`spec/local-api.md`), and a `beluga` CLI in
+  both implementations. Go adds the `belugad` daemon.
+- Threat model (`docs/threat-model.md`) with an in-place vs planned status for every protection.
+- ADR 0007 (local API first, GUI later) and ADR 0008 (9P-style shared folders), both proposed.
+- Documentation site in `beluga-web/` (Astro + Starlight, light and dark themes, local search), rendering the spec,
+  privacy page and threat model from the repository.
+- Continuous integration for Go, Python and the site (`.github/workflows/ci.yml`).
+- Shared application protocol v0 (`spec/app-protocol.md`): identity, CBOR envelope, framing, padding and invites.
+- Golden test vectors for identity, envelope, invite and padding (`spec/vectors/`).
+- Architecture sketch and ADRs 0001 to 0006 (`docs/`).
+- Brand kit: palette, Belu emotes, icons, wordmark and the Belu Hand font (`assets/`).
+- Containerized testbed draft (`testbed/`).
+
+### Changed
+
+- PRIVACY.md now says plainly which protections are not built yet (keys at rest, offline delivery) and that invites
+  are bearer tokens.
+- ADRs 0007 and 0008 are accepted; the desktop GUI is built only if the schedule leaves room.
+- The Go module path is `github.com/marino/beluga/beluga-go`.
+- The mascot is now called Balu in everything users see; asset file names keep their `belu-` prefix.
+- ADR 0003 notes that Go connections over QUIC use TLS 1.3, as go-libp2p requires.
+
+### Fixed
+
+- The TUI integration test no longer fails about half the time: it waited for "friend", which the empty-state hint
+  also contains, and typed before the contact had loaded.
+
+- **Concurrent file transfers were declined on slow receivers** (both nodes): the receiver freed a transfer slot only
+  after sending FILE_DONE, so a sender's next offer could find both of the contact's slots taken (9 of 12 transfers
+  failed between a laptop and a home server over Wi-Fi). An offer now waits up to 5 s for a slot; 0 failures since.
+- **Docs site warnings:** the `i18n` content collection is defined (Starlight's loader and schema, empty `en.json` to
+  override UI strings later), and Starlight's built-in 404 route is disabled so the site's own `404.md` is the 404
+  page. The sitemap warning stays until the site has a public URL (`site`).
+- **Invite redemption failed at once for some peers** (Go): with the DHT on, a node dials non-contacts it learns about
+  from shared contacts; their connection gate refuses, and libp2p's dial backoff then made a redemption to that peer
+  fail within a millisecond (13 of 420 in an 8-node circle). The node now clears the backoff before its own dials.
+  Regression test: `test/integration/circle_test.go`.
+- **Go chat throughput** (ADR 0013 update): the store's rollback journal fsynced every commit, capping a node at about
+  180 messages/s (median 6.3 ms on the testbed LAN). It now uses WAL with `synchronous=NORMAL`.
+- **Benchmark:** 64 MiB files waited for a FILE_ACCEPT nobody sent (new testbed knob `--auto-accept`), and the
+  concurrent-files run now sends 2 at once, the per-contact limit, instead of 4.
+- Redeeming a fresh invite no longer renames an existing contact to its short ID or resets when it was added (both
+  nodes).
+
+- Python nearby mode failed to listen on a real adapter (`EBADFD`): asyncio calls `listen()` itself, and RFCOMM refuses
+  a second call.
+- Go hole punching never started with few peers: libp2p wants four observers of a public address, so Go now accepts
+  one, from an authenticated contact.
+- Testbed routers now drop unsolicited packets to themselves, which had made every hole punch pick the wrong port, and
+  the testbed wan uses a public-looking range so libp2p treats its addresses as public.
+- `testbed/nat.sh` builds the node images itself instead of running whatever image the last demo left behind.
+- The Python container image runs from its built virtualenv instead of `uv run`, which failed as `nobody` (no
+  writable cache directory). Container builds no longer send local venvs and caches (`.containerignore`).

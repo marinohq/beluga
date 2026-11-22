@@ -1,0 +1,135 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import AddDialog from "./lib/AddDialog.svelte";
+  import ContactList from "./lib/ContactList.svelte";
+  import Conversation from "./lib/Conversation.svelte";
+  import InviteDialog from "./lib/InviteDialog.svelte";
+  import RemoveDialog from "./lib/RemoveDialog.svelte";
+  import VerifyDialog from "./lib/VerifyDialog.svelte";
+  import {
+    applyEvent,
+    emptyState,
+    mergeHistory,
+    removeContact,
+    select,
+    upsertContact,
+    upsertMessage,
+    type ChatState,
+    type Contact,
+  } from "./lib/chat";
+  import * as node from "./lib/node";
+
+  type DialogName = "invite" | "add" | "verify" | "remove" | null;
+
+  let st: ChatState = $state(emptyState());
+  let me = $state({ name: "", short: "" });
+  let error = $state("");
+  let dialog: DialogName = $state(null);
+
+  const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
+
+  onMount(() => {
+    const off = node.onEvent((e) => (st = applyEvent(st, e)));
+    Promise.all([node.info(), node.contacts()])
+      .then(([i, cs]) => {
+        me = i;
+        // Events may have added contacts while the list loaded; keep both.
+        const seen = new Set(cs.map((c) => c.short));
+        st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
+      })
+      .catch((e) => (error = node.errorText(e)));
+    return off;
+  });
+
+  async function open(short: string) {
+    st = select(st, short);
+    error = "";
+    if (st.loaded[short]) return;
+    try {
+      st = mergeHistory(st, short, await node.history(short));
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function send(text: string): Promise<boolean> {
+    const short = st.selected;
+    if (!short) return false;
+    try {
+      const m = await node.send(short, text);
+      st = { ...st, history: { ...st.history, [short]: upsertMessage(st.history[short] ?? [], m) } };
+      error = "";
+      return true;
+    } catch (e) {
+      error = node.errorText(e);
+      return false;
+    }
+  }
+
+  function added(c: Contact) {
+    st = upsertContact(st, c);
+    dialog = null;
+    open(c.short);
+  }
+
+  function removed(short: string) {
+    st = removeContact(st, short);
+    dialog = null;
+  }
+
+  const close = () => (dialog = null);
+</script>
+
+<div class="shell">
+  <ContactList
+    contacts={st.contacts}
+    selected={st.selected}
+    unread={st.unread}
+    {me}
+    onselect={open}
+    oninvite={() => (dialog = "invite")}
+    onadd={() => (dialog = "add")}
+  />
+  <main class="main">
+    {#if st.stopped}
+      <p class="banner" role="alert">The Beluga node stopped ({st.stopped}). Restart the app to reconnect.</p>
+    {/if}
+    {#if error}
+      <p class="banner" role="alert">{error}</p>
+    {/if}
+    {#if current}
+      <Conversation
+        contact={current}
+        messages={st.history[current.short] ?? []}
+        onsend={send}
+        onverify={() => (dialog = "verify")}
+        onremove={() => (dialog = "remove")}
+        disabled={!!st.stopped}
+      />
+    {:else}
+      <section class="empty" aria-label="No conversation open">
+        {#if st.contacts.length === 0}
+          <h1>No contacts yet</h1>
+          <p>Beluga has no accounts to search. You add people with an invite link: send yours, or use one a friend sent you.</p>
+          <div class="empty-actions">
+            <button type="button" class="primary" onclick={() => (dialog = "invite")}>Invite a friend</button>
+            <button type="button" onclick={() => (dialog = "add")}>Add a friend's link</button>
+          </div>
+        {:else}
+          <h1>Pick a contact</h1>
+          <p>Messages go straight to your contact. If they are offline, Beluga sends them when they come online.</p>
+        {/if}
+      </section>
+    {/if}
+  </main>
+</div>
+
+{#if dialog === "invite"}
+  <InviteDialog onclose={close} />
+{:else if dialog === "add"}
+  <AddDialog onclose={close} onadded={added} />
+{:else if dialog === "verify" && current}
+  <VerifyDialog contact={current} onclose={close} onchanged={(c) => (st = upsertContact(st, c))} />
+{:else if dialog === "remove" && current}
+  <RemoveDialog contact={current} onclose={close} onremoved={removed} />
+{/if}

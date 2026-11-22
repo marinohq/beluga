@@ -1,0 +1,259 @@
+package node
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/marino/beluga/beluga-go/internal/chat"
+	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marino/beluga/beluga-go/internal/wire"
+)
+
+// Outbox (design rule 4, "waiting is normal"): a message that can't go now is stored as pending and sent when the
+// contact shows up. "Shows up" means: it connects to us or we to it (libp2p identify), it opens a chat stream, it is
+// heard on the LAN, or a retry with backoff succeeds. Retries reuse the message ID, so the receiver records it once.
+
+const (
+	outboxTick   = 15 * time.Second
+	firstBackoff = 30 * time.Second
+	maxBackoff   = 15 * time.Minute
+	flushTimeout = 2 * streamTimeout
+	// sendTimeout bounds the first attempt in SendChat, so a user whose friend is offline hears "pending" quickly.
+	sendTimeout = 10 * time.Second
+)
+
+// outbox is the retry state per contact (hex public key), guarded by Node.mu.
+type outbox struct {
+	waiting map[string]time.Time     // contacts with pending messages -> next attempt
+	backoff map[string]time.Duration // current backoff per waiting contact
+	locks   map[string]*sync.Mutex   // one flush per contact at a time
+	kick    chan []byte              // a contact showed up
+}
+
+func newOutbox() outbox {
+	return outbox{
+		waiting: map[string]time.Time{}, backoff: map[string]time.Duration{}, locks: map[string]*sync.Mutex{},
+		kick: make(chan []byte, 64),
+	}
+}
+
+// SendChat stores the message and tries to deliver it now. If the contact can't be reached it stays pending
+// (State "pending") and goes out later; that is not an error. A contact that already has pending messages gets the
+// new one queued behind them, so order is kept.
+func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) {
+	c, err := n.find(ref)
+	if err != nil {
+		return Message{}, err
+	}
+	body := &wire.ChatMsg{Text: text, SentAtMS: uint64(time.Now().UnixMilli())} //nolint:gosec // after 1970
+	env, err := wire.NewEnvelope(body)
+	if err != nil {
+		return Message{}, userErr("message too long")
+	}
+	m := Message{store.Message{
+		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: text, SentAtMS: body.SentAtMS, State: store.StatePending,
+	}}
+	if _, err := n.store.AddMessage(ctx, m.Message); err != nil {
+		return Message{}, err
+	}
+	n.events.emit("chat.sent", Event{"message": m.Public()})
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	if n.isWaiting(c.Pub) {
+		_ = n.flush(ctx, c.Pub) // older messages first; the new one goes in the same round
+	} else if err := n.deliverOne(ctx, c, m); err != nil {
+		n.wait(c.Pub)
+	}
+	if hist, err := n.store.Pending(context.WithoutCancel(ctx), c.Pub); err == nil && !containsID(hist, m.ID) {
+		m.State = store.StateDelivered
+	}
+	return m, nil
+}
+
+func containsID(ms []store.Message, id []byte) bool {
+	for _, m := range ms {
+		if string(m.ID) == string(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliverOne sends a single message on its own stream (concurrent sends to one contact run in parallel).
+func (n *Node) deliverOne(ctx context.Context, c store.Contact, m Message) error {
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.Close() }()
+	if err := chat.SendHints(s, n.Hints()); err != nil {
+		return err
+	}
+	if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+		return err
+	}
+	n.delivered(m)
+	return nil
+}
+
+// delivered records an ACK. It uses the node's lifetime, not the caller's context: the contact has the message, so
+// a caller that gives up now must not leave it marked pending.
+func (n *Node) delivered(m Message) {
+	if err := n.store.SetState(n.life, m.Contact, m.ID, store.StateDelivered); err != nil {
+		slog.Warn("could not record a delivery", "err", err)
+		return
+	}
+	m.State = store.StateDelivered
+	n.events.emit("chat.state", Event{"message": m.Public()})
+}
+
+// flush sends a contact's pending messages, oldest first, on one stream. Only one flush per contact runs at a time.
+func (n *Node) flush(ctx context.Context, pub []byte) error {
+	lock := n.contactLock(pub)
+	lock.Lock()
+	defer lock.Unlock()
+	pending, err := n.store.Pending(ctx, pub)
+	if err != nil {
+		return err
+	}
+	if len(pending) == 0 {
+		n.done(pub)
+		return nil
+	}
+	c, ok := n.store.Get(pub) // fresh hints
+	if !ok {
+		return errors.New("node: contact removed")
+	}
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	if err != nil {
+		n.wait(pub)
+		return err
+	}
+	defer func() { _ = s.Close() }()
+	if err := chat.SendHints(s, n.Hints()); err != nil {
+		n.wait(pub)
+		return err
+	}
+	for _, m := range pending {
+		s.ExtendDeadline()
+		if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+			n.wait(pub)
+			return err
+		}
+		n.delivered(Message{m})
+	}
+	n.done(pub)
+	slog.Debug("pending messages delivered", "count", len(pending))
+	return nil
+}
+
+func (n *Node) contactLock(pub []byte) *sync.Mutex {
+	k := hex.EncodeToString(pub)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	l, ok := n.out.locks[k]
+	if !ok {
+		l = &sync.Mutex{}
+		n.out.locks[k] = l
+	}
+	return l
+}
+
+func (n *Node) isWaiting(pub []byte) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	_, ok := n.out.waiting[hex.EncodeToString(pub)]
+	return ok
+}
+
+// wait schedules the next attempt for pub, doubling the backoff up to maxBackoff.
+func (n *Node) wait(pub []byte) {
+	k := hex.EncodeToString(pub)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	b := n.out.backoff[k]
+	switch {
+	case b == 0:
+		b = firstBackoff
+	case b < maxBackoff:
+		b = min(2*b, maxBackoff)
+	}
+	n.out.backoff[k] = b
+	n.out.waiting[k] = time.Now().Add(b)
+}
+
+func (n *Node) done(pub []byte) {
+	k := hex.EncodeToString(pub)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.out.waiting, k)
+	delete(n.out.backoff, k)
+}
+
+// showedUp tells the outbox that a contact is reachable now: its pending messages go at once.
+func (n *Node) showedUp(pub []byte) {
+	if !n.isWaiting(pub) {
+		return
+	}
+	select {
+	case n.out.kick <- pub:
+	default: // the outbox is already busy; the next tick catches it
+	}
+}
+
+// runOutbox retries pending messages until ctx ends: on start, when a contact shows up, and on backoff.
+func (n *Node) runOutbox(ctx context.Context) {
+	if pending, err := n.store.Pending(ctx, nil); err == nil {
+		now := time.Now()
+		n.mu.Lock()
+		for _, m := range pending {
+			n.out.waiting[hex.EncodeToString(m.Contact)] = now
+		}
+		n.mu.Unlock()
+	}
+	tick := time.NewTicker(outboxTick)
+	defer tick.Stop()
+	n.retryDue(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case pub := <-n.out.kick:
+			n.mu.Lock()
+			k := hex.EncodeToString(pub)
+			if _, ok := n.out.waiting[k]; ok {
+				n.out.waiting[k] = time.Now()
+				n.out.backoff[k] = 0
+			}
+			n.mu.Unlock()
+			n.retryDue(ctx)
+		case <-tick.C:
+			n.retryDue(ctx)
+		}
+	}
+}
+
+// retryDue starts a flush for every waiting contact whose next attempt is due.
+func (n *Node) retryDue(ctx context.Context) {
+	now := time.Now()
+	var due [][]byte
+	n.mu.Lock()
+	for k, at := range n.out.waiting {
+		if !at.After(now) {
+			pub, _ := hex.DecodeString(k) //nolint:errcheck // keys are hex-encoded by this file
+			due = append(due, pub)
+			n.out.waiting[k] = now.Add(maxBackoff) // claimed; flush reschedules or clears it
+		}
+	}
+	n.mu.Unlock()
+	for _, pub := range due {
+		go func() { _ = n.flush(ctx, pub) }()
+	}
+}

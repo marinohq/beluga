@@ -1,0 +1,228 @@
+---
+// Starlight's Hero, but the image keeps its aspect ratio (Starlight forces a 400x400 box). Emotes are the
+// layered SVG traces from assets/tools/slice_sheet.py, so they stay crisp at any size and DPR. Balu swims in on load; off under reduced motion.
+import { Image } from "astro:assets";
+import { LinkButton } from "@astrojs/starlight/components";
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, image, actions = [] } = data.hero || {};
+const file = image && "file" in image ? image.file : undefined;
+// Relative action links resolve against the site base, so they also work from the 404 page at any depth.
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const resolve = (href: string) =>
+  /^([a-z]+:|\/|#)/i.test(href) ? href : base + href.replace(/^\.\/?/, "");
+// Error pages (404.md, 500.md, …) set errorCode: shown as a status chip and a large numeral behind Balu.
+const errorCode = (data as { errorCode?: number }).errorCode;
+const errorLabel = errorCode ? data.title.replace(String(errorCode), "").trim() : undefined;
+---
+
+<div class:list={["hero", { error: errorCode }]}>
+  {
+    file && (
+      <div class="belu">
+        {errorCode && <span class="numeral" aria-hidden="true">{errorCode}</span>}
+        <Image
+          src={file}
+          alt={image?.alt ?? ""}
+          loading="eager"
+          decoding="async"
+          fetchpriority="high"
+          {...(file.format === "svg"
+            ? {}
+            : { widths: [Math.round(file.width / 2), file.width], sizes: `(min-width: 50rem) ${file.width}px, 70vw` })}
+        />
+      </div>
+    )
+  }
+  <div class="sl-flex stack">
+    <div class="sl-flex copy">
+      {errorCode && (
+        <p class="status">
+          <span class="code">{errorCode}</span>
+          {errorLabel}
+        </p>
+      )}
+      <h1 id="_top" data-page-title set:html={title} />
+      {tagline && <div class="tagline" set:html={tagline} />}
+    </div>
+    {
+      actions.length > 0 && (
+        <div class="sl-flex actions">
+          {actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+            <LinkButton href={resolve(href)} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+              {text}
+              {icon?.html && <Fragment set:html={icon.html} />}
+            </LinkButton>
+          ))}
+        </div>
+      )
+    }
+  </div>
+</div>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: 100%;
+    align-items: center;
+    gap: 1rem;
+    padding-bottom: 1rem;
+  }
+  .belu {
+    margin-inline: auto;
+    width: min(70%, 20rem);
+  }
+  .belu {
+    position: relative;
+  }
+  .belu :global(img) {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: auto;
+    animation:
+      swim-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both,
+      bob 6s ease-in-out 900ms infinite;
+  }
+  .stack {
+    flex-direction: column;
+    gap: clamp(1.5rem, calc(1.5rem + 1vw), 2rem);
+    text-align: center;
+  }
+  .copy {
+    flex-direction: column;
+    gap: 1rem;
+    align-items: center;
+  }
+  .copy > * {
+    max-width: 50ch;
+  }
+  .copy > *,
+  .actions {
+    animation: rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  /* Error pages */
+  .numeral {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: "Belu Hand", "Nunito", system-ui, sans-serif;
+    font-size: clamp(4.5rem, 18vw, 8.5rem);
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--sl-color-accent);
+    opacity: 0.16;
+    user-select: none;
+    animation: numeral-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.2rem 0.75rem 0.2rem 0.25rem;
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+  .status .code {
+    padding: 0.1rem 0.55rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-variant-numeric: tabular-nums;
+  }
+  .tagline {
+    animation-delay: 120ms;
+  }
+  .actions {
+    animation-delay: 240ms;
+  }
+  h1 {
+    font-size: clamp(var(--sl-text-3xl), calc(0.25rem + 5vw), var(--sl-text-6xl));
+    line-height: var(--sl-line-height-headings);
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+  .tagline {
+    font-size: clamp(var(--sl-text-base), calc(0.0625rem + 2vw), var(--sl-text-xl));
+    color: var(--sl-color-gray-2);
+  }
+  .actions {
+    gap: 1rem 2rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  @media (min-width: 50rem) {
+    .hero {
+      grid-template-columns: 7fr 4fr;
+      gap: 3%;
+      padding-block: clamp(2.5rem, calc(1rem + 10vmin), 10rem);
+    }
+    .belu {
+      order: 2;
+      width: min(100%, 26rem);
+    }
+    .stack {
+      text-align: start;
+    }
+    .copy {
+      align-items: flex-start;
+    }
+    .actions {
+      justify-content: flex-start;
+    }
+  }
+
+  @keyframes swim-in {
+    from {
+      opacity: 0;
+      transform: translate(18%, 6%) rotate(8deg);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes bob {
+    0%,
+    100% {
+      transform: translateY(0) rotate(0);
+    }
+    50% {
+      transform: translateY(-8px) rotate(-1.5deg);
+    }
+  }
+  @keyframes numeral-in {
+    from {
+      opacity: 0;
+      scale: 0.8;
+    }
+    to {
+      opacity: 0.16;
+      scale: 1;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .belu :global(img),
+    .numeral,
+    .copy > *,
+    .actions {
+      animation: none;
+    }
+  }
+</style>

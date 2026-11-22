@@ -1,0 +1,4 @@
+stamp: 20261121-203058
+what: all, reps: 3, quick: 0
+host: Linux 7.3.3-200.fc44.x86_64 x86_64, 8 CPUs, 15.4 GiB
+engine: podman version 5.8.9

@@ -1,0 +1,13 @@
+{
+  "description": "Safety numbers (spec/app-protocol.md section 1.2): per-key 30-digit halves from 5200 iterations of SHA-512, sorted, shown as 12 groups of 5 digits.",
+  "iterations": 5200,
+  "vectors": [
+    {
+      "a_public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "b_public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "a_half": "119805593513285125319709694054",
+      "b_half": "711819522478111101842192450358",
+      "safety_number": "11980 55935 13285 12531 97096 94054 71181 95224 78111 10184 21924 50358"
+    }
+  ]
+}

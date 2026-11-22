@@ -1,0 +1,10 @@
+# Keep the image build context to what the Containerfile copies (pyproject, lock, src); the local venv and caches
+# would otherwise be sent too.
+.venv/
+**/__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+tests/

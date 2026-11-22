@@ -1,0 +1,471 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/marino/beluga/beluga-go/internal/config"
+	"github.com/marino/beluga/beluga-go/internal/node"
+)
+
+// MaxLine is the longest accepted JSON-RPC line (spec/local-api.md).
+const MaxLine = 1 << 20
+
+// JSON-RPC error codes (spec/local-api.md, Errors).
+const (
+	CodeParse          = -32700
+	CodeInvalidRequest = -32600
+	CodeMethodNotFound = -32601
+	CodeInvalidParams  = -32602
+	CodeNode           = 1
+)
+
+const ttlMin, ttlMax = 60, 30 * 86400
+
+// Error is a JSON-RPC error object.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+type request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
+}
+
+// Node is what the API needs from a node.
+type Node interface {
+	Info() map[string]any
+	CreateInvite(ttl time.Duration, maxHints int) (string, error)
+	AddContact(ctx context.Context, uri, name string) (contact, error)
+	Contacts() []map[string]any
+	Safety(ref string) (map[string]any, error)
+	RemoveContact(ctx context.Context, ref string) (map[string]any, error)
+	ExportBackup(ctx context.Context, path string) (map[string]any, error)
+	Verify(ctx context.Context, ref string, verified bool) (contact, error)
+	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
+	History(ref string) ([]map[string]any, error)
+	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
+	AcceptFile(transfer string, accept bool) (map[string]any, error)
+	SetName(name string) (string, error)
+	ShareSet(dir *string) (map[string]any, error)
+	ShareAllow(ref string, allow bool) (map[string]any, error)
+	ShareStatus() map[string]any
+	ShareStat(ctx context.Context, ref, path string) (any, error)
+	ShareList(ctx context.Context, ref, path string, offset uint64) (map[string]any, error)
+	ShareGet(ctx context.Context, ref, path string) (map[string]any, error)
+	Subscribe() (<-chan node.Event, func())
+}
+
+type contact = map[string]any
+
+// Adapt wraps *node.Node so it satisfies Node.
+func Adapt(n *node.Node) Node { return adapter{n} }
+
+type adapter struct{ n *node.Node }
+
+func (a adapter) Info() map[string]any { return a.n.Info() }
+func (a adapter) CreateInvite(ttl time.Duration, maxHints int) (string, error) {
+	return a.n.CreateInviteN(ttl, maxHints)
+}
+
+func (a adapter) AddContact(ctx context.Context, uri, name string) (contact, error) {
+	c, err := a.n.AddContact(ctx, uri, name)
+	if err != nil {
+		return nil, err
+	}
+	return a.n.View(c), nil
+}
+
+func (a adapter) Contacts() []map[string]any {
+	cs := a.n.Store().Contacts()
+	out := make([]map[string]any, 0, len(cs))
+	for i := range cs {
+		out = append(out, a.n.View(cs[i]))
+	}
+	return out
+}
+
+func (a adapter) Safety(ref string) (map[string]any, error) { return a.n.Safety(ref) }
+
+func (a adapter) RemoveContact(ctx context.Context, ref string) (map[string]any, error) {
+	return a.n.RemoveContact(ctx, ref)
+}
+
+func (a adapter) ExportBackup(ctx context.Context, path string) (map[string]any, error) {
+	return a.n.ExportBackup(ctx, path)
+}
+
+func (a adapter) Verify(ctx context.Context, ref string, verified bool) (contact, error) {
+	c, err := a.n.Verify(ctx, ref, verified)
+	if err != nil {
+		return nil, err
+	}
+	return a.n.View(c), nil
+}
+
+func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any, error) {
+	m, err := a.n.SendChat(ctx, ref, text)
+	if err != nil {
+		return nil, err
+	}
+	return m.Public(), nil
+}
+
+func (a adapter) History(ref string) ([]map[string]any, error) {
+	ms, err := a.n.History(ref)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, m.Public())
+	}
+	return out, nil
+}
+
+func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
+	return a.n.SendFile(ctx, ref, path)
+}
+
+func (a adapter) AcceptFile(transfer string, accept bool) (map[string]any, error) {
+	return a.n.AcceptFile(transfer, accept)
+}
+func (a adapter) SetName(name string) (string, error)          { return a.n.SetName(name) }
+func (a adapter) ShareSet(dir *string) (map[string]any, error) { return a.n.ShareSet(dir) }
+func (a adapter) ShareAllow(ref string, allow bool) (map[string]any, error) {
+	return a.n.ShareAllow(ref, allow)
+}
+func (a adapter) ShareStatus() map[string]any { return a.n.ShareStatus() }
+func (a adapter) ShareStat(ctx context.Context, ref, path string) (any, error) {
+	return a.n.ShareStat(ctx, ref, path)
+}
+
+func (a adapter) ShareList(ctx context.Context, ref, path string, offset uint64) (map[string]any, error) {
+	return a.n.ShareList(ctx, ref, path, offset)
+}
+
+func (a adapter) ShareGet(ctx context.Context, ref, path string) (map[string]any, error) {
+	return a.n.ShareGet(ctx, ref, path)
+}
+
+func (a adapter) Subscribe() (<-chan node.Event, func()) { return a.n.Subscribe() }
+
+// Server serves the local API on a unix socket.
+type Server struct {
+	n  Node
+	ln net.Listener
+	wg sync.WaitGroup
+}
+
+// Listen creates the socket at path with mode 0600, replacing a stale one.
+func Listen(ctx context.Context, n Node, path string) (*Server, error) {
+	if len(path) > config.MaxSocketPath {
+		return nil, fmt.Errorf("api: socket path longer than %d bytes; use a shorter --data", config.MaxSocketPath)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("api: %w", err)
+	}
+	old := syscall.Umask(0o177)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
+	syscall.Umask(old)
+	if err != nil {
+		return nil, fmt.Errorf("api: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = ln.Close()
+		return nil, fmt.Errorf("api: %w", err)
+	}
+	return &Server{n: n, ln: ln}, nil
+}
+
+// Serve accepts clients until ctx is done. Each client runs in a goroutine owned by Serve,
+// which waits for all of them before returning.
+func (s *Server) Serve(ctx context.Context) error {
+	go func() {
+		<-ctx.Done()
+		_ = s.ln.Close()
+	}()
+	defer s.wg.Wait()
+	for {
+		conn, err := s.ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("api: accept: %w", err)
+		}
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.handle(ctx, conn)
+		}()
+	}
+}
+
+// Path is the socket path.
+func (s *Server) Path() string { return filepath.Clean(s.ln.Addr().String()) }
+
+func (s *Server) handle(ctx context.Context, conn net.Conn) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		<-ctx.Done()
+		_ = conn.Close()
+	}()
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64*1024), MaxLine)
+	enc := json.NewEncoder(conn)
+	for sc.Scan() {
+		var req request
+		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+			_ = enc.Encode(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
+			continue
+		}
+		id := req.ID
+		if len(id) == 0 {
+			id = json.RawMessage("null")
+		}
+		if req.JSONRPC != "2.0" || req.Method == "" {
+			_ = enc.Encode(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
+			continue
+		}
+		if req.Method == "events.subscribe" {
+			if err := enc.Encode(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
+				return
+			}
+			s.stream(ctx, enc)
+			return
+		}
+		result, err := s.call(ctx, req.Method, req.Params)
+		resp := response{JSONRPC: "2.0", ID: id, Result: result}
+		if err != nil {
+			var rpcErr *Error
+			if !errors.As(err, &rpcErr) {
+				rpcErr = nodeError(err)
+			}
+			resp.Result, resp.Error = nil, rpcErr
+		}
+		if err := enc.Encode(resp); err != nil {
+			return
+		}
+	}
+}
+
+func (s *Server) stream(ctx context.Context, enc *json.Encoder) {
+	events, cancel := s.n.Subscribe()
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-events:
+			if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "event", "params": ev}); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// nodeError maps node failures to code 1. Only ErrUser messages are shown; anything else may
+// carry addresses, so it is logged at debug level and replaced by a generic message.
+func nodeError(err error) *Error {
+	if errors.Is(err, node.ErrUser) {
+		msg := err.Error()
+		if len(msg) > len("node: ") {
+			msg = msg[len("node: "):]
+		}
+		return &Error{CodeNode, msg}
+	}
+	slog.Debug("api: internal error", "err", err)
+	return &Error{CodeNode, "internal error"}
+}
+
+type params struct {
+	TTL      *int   `json:"ttl_s"`
+	MaxHints *int   `json:"max_hints"`
+	URI      string `json:"uri"`
+	Name     string `json:"name"`
+	Contact  string `json:"contact"`
+	Text     string `json:"text"`
+	Path     string `json:"path"`
+	Allow    *bool  `json:"allow"`
+	// contact.verify
+	Verified *bool  `json:"verified"`
+	Offset   *int64 `json:"offset"`
+	// file.accept
+	Transfer string `json:"transfer"`
+	Accept   *bool  `json:"accept"`
+}
+
+func need(field, v string) error {
+	if v == "" {
+		return &Error{CodeInvalidParams, field + ": expected a non-empty string"}
+	}
+	return nil
+}
+
+func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	var p params
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, &Error{CodeInvalidParams, "invalid params"}
+		}
+	}
+	switch method {
+	case "node.info":
+		return s.n.Info(), nil
+	case "invite.create":
+		ttl := 86400
+		if p.TTL != nil {
+			ttl = *p.TTL
+		}
+		if ttl < ttlMin || ttl > ttlMax {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("ttl_s: expected %d..%d", ttlMin, ttlMax)}
+		}
+		maxHints := 0
+		if p.MaxHints != nil {
+			if *p.MaxHints < 1 || *p.MaxHints > 16 {
+				return nil, &Error{CodeInvalidParams, "max_hints: expected 1..16"}
+			}
+			maxHints = *p.MaxHints
+		}
+		uri, err := s.n.CreateInvite(time.Duration(ttl)*time.Second, maxHints)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"uri": uri}, nil
+	case "contact.add":
+		if err := need("uri", p.URI); err != nil {
+			return nil, err
+		}
+		return s.n.AddContact(ctx, p.URI, p.Name)
+	case "contact.list":
+		return map[string]any{"contacts": s.n.Contacts()}, nil
+	case "contact.safety":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		return s.n.Safety(p.Contact)
+	case "contact.remove":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		return s.n.RemoveContact(ctx, p.Contact)
+	case "contact.verify":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		if p.Verified == nil {
+			return nil, &Error{CodeInvalidParams, "verified: expected a boolean"}
+		}
+		return s.n.Verify(ctx, p.Contact, *p.Verified)
+	case "backup.export":
+		if err := need("path", p.Path); err != nil {
+			return nil, err
+		}
+		return s.n.ExportBackup(ctx, p.Path)
+	case "chat.send":
+		if err := errors.Join(need("contact", p.Contact), need("text", p.Text)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.SendChat(ctx, p.Contact, p.Text)
+	case "chat.history":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		ms, err := s.n.History(p.Contact)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"messages": ms}, nil
+	case "file.send":
+		if err := errors.Join(need("contact", p.Contact), need("path", p.Path)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.SendFile(ctx, p.Contact, p.Path)
+	case "file.accept":
+		if err := need("transfer", p.Transfer); err != nil {
+			return nil, err
+		}
+		if p.Accept == nil {
+			return nil, &Error{CodeInvalidParams, "accept: expected a boolean"}
+		}
+		return s.n.AcceptFile(p.Transfer, *p.Accept)
+	case "profile.set":
+		var pp struct {
+			Name *string `json:"name"`
+		}
+		_ = json.Unmarshal(raw, &pp) //nolint:errcheck // raw already parsed as params above
+		if pp.Name == nil {
+			return nil, &Error{CodeInvalidParams, "name: expected a string"}
+		}
+		name, err := s.n.SetName(*pp.Name)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"name": name}, nil
+	case "share.set":
+		var sp struct {
+			Path *string `json:"path"`
+		}
+		_ = json.Unmarshal(raw, &sp) //nolint:errcheck // raw already parsed as params above
+		if sp.Path != nil && *sp.Path == "" {
+			return nil, &Error{CodeInvalidParams, "path: expected a non-empty string or null"}
+		}
+		return s.n.ShareSet(sp.Path)
+	case "share.allow":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		if p.Allow == nil {
+			return nil, &Error{CodeInvalidParams, "allow: expected a boolean"}
+		}
+		return s.n.ShareAllow(p.Contact, *p.Allow)
+	case "share.status":
+		return s.n.ShareStatus(), nil
+	case "share.stat", "share.list", "share.get":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		if method == "share.get" {
+			if err := need("path", p.Path); err != nil {
+				return nil, err
+			}
+			return s.n.ShareGet(ctx, p.Contact, p.Path)
+		}
+		if method == "share.stat" {
+			return s.n.ShareStat(ctx, p.Contact, p.Path)
+		}
+		var off uint64
+		if p.Offset != nil {
+			if *p.Offset < 0 {
+				return nil, &Error{CodeInvalidParams, "offset: expected a non-negative integer"}
+			}
+			off = uint64(*p.Offset)
+		}
+		return s.n.ShareList(ctx, p.Contact, p.Path, off)
+	}
+	return nil, &Error{CodeMethodNotFound, "unknown method " + method}
+}

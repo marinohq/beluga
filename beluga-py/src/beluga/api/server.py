@@ -1,0 +1,246 @@
+"""Local JSON-RPC 2.0 API over a unix socket (spec/local-api.md)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+from beluga.node import Node, NodeError
+
+log = logging.getLogger(__name__)
+
+MAX_LINE = 1 << 20
+MAX_SOCKET_PATH = 104  # sun_path is 104 bytes on BSD/macOS, 108 on Linux (with NUL)
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR = (
+    -32700,
+    -32600,
+    -32601,
+    -32602,
+    1,
+)
+TTL_MIN, TTL_MAX = 60, 30 * 86_400
+
+
+class RpcError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _str(params: dict[str, Any], key: str, *, required: bool = True) -> str:
+    v = params.get(key)
+    if v is None and not required:
+        return ""
+    if not isinstance(v, str) or (required and not v):
+        raise RpcError(INVALID_PARAMS, f"{key}: expected a non-empty string")
+    return v
+
+
+Handler = Callable[[Node, dict[str, Any]], Awaitable[Any]]
+
+
+async def _info(node: Node, _: dict[str, Any]) -> Any:
+    return node.info()
+
+
+async def _invite(node: Node, p: dict[str, Any]) -> Any:
+    ttl = p.get("ttl_s", 86_400)
+    if not isinstance(ttl, int) or isinstance(ttl, bool) or not TTL_MIN <= ttl <= TTL_MAX:
+        raise RpcError(INVALID_PARAMS, f"ttl_s: expected {TTL_MIN}..{TTL_MAX}")
+    max_hints = p.get("max_hints", 0)
+    if p.get("max_hints") is not None and (
+        not isinstance(max_hints, int) or isinstance(max_hints, bool) or not 1 <= max_hints <= 16
+    ):
+        raise RpcError(INVALID_PARAMS, "max_hints: expected 1..16")
+    return {"uri": node.create_invite(ttl, max_hints or 0)}
+
+
+async def _contact_add(node: Node, p: dict[str, Any]) -> Any:
+    c = await node.add_contact(_str(p, "uri"), _str(p, "name", required=False))
+    return node.view(c)
+
+
+async def _contact_list(node: Node, _: dict[str, Any]) -> Any:
+    return {"contacts": [node.view(c) for c in node.store.contacts()]}
+
+
+async def _contact_safety(node: Node, p: dict[str, Any]) -> Any:
+    return node.safety(_str(p, "contact"))
+
+
+async def _contact_remove(node: Node, p: dict[str, Any]) -> Any:
+    return node.remove_contact(_str(p, "contact"))
+
+
+async def _contact_verify(node: Node, p: dict[str, Any]) -> Any:
+    verified = p.get("verified")
+    if not isinstance(verified, bool):
+        raise RpcError(INVALID_PARAMS, "verified: expected a boolean")
+    return node.view(node.verify(_str(p, "contact"), verified))
+
+
+async def _chat_send(node: Node, p: dict[str, Any]) -> Any:
+    return (await node.send_chat(_str(p, "contact"), _str(p, "text"))).public()
+
+
+async def _chat_history(node: Node, p: dict[str, Any]) -> Any:
+    return {"messages": [m.public() for m in node.history(_str(p, "contact"))]}
+
+
+async def _file_send(node: Node, p: dict[str, Any]) -> Any:
+    path = await asyncio.to_thread(Path(_str(p, "path")).expanduser)
+    return await node.send_file(_str(p, "contact"), path)
+
+
+async def _profile_set(node: Node, p: dict[str, Any]) -> Any:
+    name = p.get("name")
+    if not isinstance(name, str):
+        raise RpcError(INVALID_PARAMS, "name: expected a string")
+    return {"name": node.set_name(name)}
+
+
+async def _file_accept(node: Node, p: dict[str, Any]) -> Any:
+    accept = p.get("accept")
+    if not isinstance(accept, bool):
+        raise RpcError(INVALID_PARAMS, "accept: expected a bool")
+    return node.accept_file(_str(p, "transfer"), accept)
+
+
+async def _share_set(node: Node, p: dict[str, Any]) -> Any:
+    path = p.get("path")
+    if path is not None and (not isinstance(path, str) or not path):
+        raise RpcError(INVALID_PARAMS, "path: expected a non-empty string or null")
+    return await asyncio.to_thread(node.share_set, path)
+
+
+async def _share_allow(node: Node, p: dict[str, Any]) -> Any:
+    allow = p.get("allow")
+    if not isinstance(allow, bool):
+        raise RpcError(INVALID_PARAMS, "allow: expected a boolean")
+    return node.share_allow(_str(p, "contact"), allow)
+
+
+async def _share_status(node: Node, _: dict[str, Any]) -> Any:
+    return node.share_status()
+
+
+def _offset(p: dict[str, Any]) -> int:
+    off = p.get("offset", 0)
+    if not isinstance(off, int) or isinstance(off, bool) or off < 0:
+        raise RpcError(INVALID_PARAMS, "offset: expected a non-negative integer")
+    return off
+
+
+async def _share_stat(node: Node, p: dict[str, Any]) -> Any:
+    return await node.share_stat(_str(p, "contact"), _str(p, "path", required=False))
+
+
+async def _share_list(node: Node, p: dict[str, Any]) -> Any:
+    return await node.share_list(_str(p, "contact"), _str(p, "path", required=False), _offset(p))
+
+
+async def _share_get(node: Node, p: dict[str, Any]) -> Any:
+    return await node.share_get(_str(p, "contact"), _str(p, "path"))
+
+
+METHODS: dict[str, Handler] = {
+    "node.info": _info,
+    "invite.create": _invite,
+    "contact.add": _contact_add,
+    "contact.list": _contact_list,
+    "contact.safety": _contact_safety,
+    "contact.verify": _contact_verify,
+    "contact.remove": _contact_remove,
+    "chat.send": _chat_send,
+    "chat.history": _chat_history,
+    "file.send": _file_send,
+    "file.accept": _file_accept,
+    "profile.set": _profile_set,
+    "share.set": _share_set,
+    "share.allow": _share_allow,
+    "share.status": _share_status,
+    "share.stat": _share_stat,
+    "share.list": _share_list,
+    "share.get": _share_get,
+}
+
+
+def _reply(rid: Any, result: Any = None, error: RpcError | None = None) -> bytes:
+    msg: dict[str, Any] = {"jsonrpc": "2.0", "id": rid}
+    if error is None:
+        msg["result"] = result
+    else:
+        msg["error"] = {"code": error.code, "message": str(error)}
+    return json.dumps(msg, separators=(",", ":")).encode() + b"\n"
+
+
+async def _write(writer: asyncio.StreamWriter, data: bytes) -> None:
+    writer.write(data)
+    await writer.drain()
+
+
+async def _stream_events(node: Node, writer: asyncio.StreamWriter) -> None:
+    async with node.subscribe() as q:
+        while not writer.is_closing():
+            ev = await q.get()
+            note = {"jsonrpc": "2.0", "method": "event", "params": ev}
+            await _write(writer, json.dumps(note, separators=(",", ":")).encode() + b"\n")
+
+
+async def handle(node: Node, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while line := await reader.readline():
+            rid: Any = None
+            try:
+                try:
+                    req = json.loads(line)
+                except ValueError as e:
+                    raise RpcError(PARSE_ERROR, "parse error") from e
+                if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
+                    raise RpcError(INVALID_REQUEST, "invalid request")
+                rid = req.get("id")
+                method, params = req.get("method"), req.get("params", {})
+                if not isinstance(method, str) or not isinstance(params, dict):
+                    raise RpcError(INVALID_REQUEST, "invalid request")
+                if method == "events.subscribe":
+                    await _write(writer, _reply(rid, {}))
+                    await _stream_events(node, writer)
+                    return
+                fn = METHODS.get(method)
+                if fn is None:
+                    raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
+                try:
+                    result = await fn(node, params)
+                except NodeError as e:
+                    raise RpcError(NODE_ERROR, str(e)) from e
+                await _write(writer, _reply(rid, result))
+            except RpcError as e:
+                await _write(writer, _reply(rid, error=e))
+    except ValueError, ConnectionError, asyncio.LimitOverrunError:  # line over MAX_LINE
+        log.debug("api client dropped")
+    finally:
+        writer.close()
+        with contextlib.suppress(ConnectionError, OSError):
+            await writer.wait_closed()
+
+
+async def serve(node: Node, path: Path) -> asyncio.Server:
+    """Listen on `path` with mode 0600. Removes a stale socket file first."""
+    if len(os.fsencode(path)) > MAX_SOCKET_PATH:
+        raise NodeError(f"socket path longer than {MAX_SOCKET_PATH} bytes; use a shorter --data")
+    await asyncio.to_thread(path.unlink, missing_ok=True)
+    old = os.umask(0o177)
+    try:
+        server = await asyncio.start_unix_server(
+            lambda r, w: handle(node, r, w), path=str(path), limit=MAX_LINE
+        )
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    return server

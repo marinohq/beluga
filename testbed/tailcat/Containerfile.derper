@@ -1,0 +1,9 @@
+# Self-hosted DERP relay for the tailcat baseline (ADR 0002). Testbed only: nothing here talks to Tailscale's servers.
+# Same tailscale.com version as beluga-go/internal/bench/tailcat/go.mod.
+FROM docker.io/library/golang:1.27 AS build
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+RUN go install tailscale.com/cmd/derper@v1.103.0-pre.0.20260916030321-a2263542f260
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /go/bin/derper /usr/local/bin/derper
+# -hostname <IP> with -certmode manual makes derper create its own self-signed IP certificate.
+ENTRYPOINT ["/usr/local/bin/derper", "-c", "/tmp/derper.json", "-certmode", "manual", "-certdir", "/tmp/certs", "-http-port", "-1"]

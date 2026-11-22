@@ -1,0 +1,41 @@
+---
+// A callout with a Balu emote beside it (landing page "research project" note).
+import thinking from "../assets/belu-thinking.svg";
+---
+
+<aside class="belu-note not-content">
+  <img src={thinking.src} width="88" height={Math.round((thinking.height / thinking.width) * 88)} alt="" />
+  <div><slot /></div>
+</aside>
+
+<style>
+  .belu-note {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin-block: 2rem 1rem;
+    padding: 1rem 1.5rem;
+    border: 1px dashed var(--sl-color-gray-5);
+    border-radius: 1rem;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    line-height: 1.6;
+  }
+  .belu-note img {
+    flex: none;
+    width: 88px;
+    height: auto;
+  }
+  .belu-note :global(p) {
+    margin: 0;
+  }
+  .belu-note :global(strong) {
+    color: var(--sl-color-white);
+  }
+  @media (max-width: 30rem) {
+    .belu-note {
+      flex-direction: column;
+      text-align: center;
+    }
+  }
+</style>

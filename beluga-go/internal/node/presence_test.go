@@ -1,0 +1,72 @@
+package node
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestPresenceFollowsConnections(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b) // b knows a as "alice"
+	ca, err := b.find("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.View(ca)["online"] != true {
+		t.Fatal("alice not online right after redeeming her invite")
+	}
+	events, cancel := a.Subscribe()
+	defer cancel()
+	short := identityShort(b)
+	_ = b.Close()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev["type"] == "contact.presence" && ev["contact"] == short && ev["online"] == false {
+				cb, _ := a.find(short)
+				if a.View(cb)["online"] != false {
+					t.Fatal("view still says online")
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("no offline presence event")
+		}
+	}
+}
+
+func TestPresenceOnlineEventOnReconnect(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	pid := b.host.ID()
+	_ = a.host.Network().ClosePeer(pid)
+	time.Sleep(200 * time.Millisecond)
+	events, cancel := a.Subscribe()
+	defer cancel()
+	if _, err := b.SendChat(ctx, "alice", "back again"); err != nil {
+		t.Fatal(err)
+	}
+	waitEventMatch(t, events, func(ev Event) bool {
+		return ev["type"] == "contact.presence" && ev["online"] == true
+	})
+}
+
+func waitEventMatch(t *testing.T, ch <-chan Event, ok func(Event) bool) {
+	t.Helper()
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case ev := <-ch:
+			if ok(ev) {
+				return
+			}
+		case <-timeout:
+			t.Fatal("event never came")
+		}
+	}
+}

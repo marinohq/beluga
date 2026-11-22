@@ -1,0 +1,5 @@
+# Build context for deploy/Containerfile: sources only, no local build output.
+bin/
+dist/
+*.test
+*.out

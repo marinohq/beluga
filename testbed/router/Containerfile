@@ -1,0 +1,5 @@
+# A home router for the testbed NAT profile: iptables masquerading, plus iproute2 for the hosts' default routes.
+FROM docker.io/library/alpine:3.22
+RUN apk add --no-cache iptables iproute2
+COPY router.sh host.sh /usr/local/bin/
+ENTRYPOINT ["/bin/sh"]

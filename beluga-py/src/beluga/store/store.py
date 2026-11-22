@@ -1,0 +1,207 @@
+"""Local state: contacts and pending invites, as JSON files with mode 0600 in the data directory.
+
+This is local storage, not part of the wire protocol. Encryption at rest arrives with identity file
+version 2 (spec/app-protocol.md §1). Writers hold the asyncio lock; files are replaced atomically.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from beluga.discovery.invite import Invite
+from beluga.identity import node_id, short
+from beluga.wire.bodies import MAX_HINTS
+
+
+@dataclass(slots=True)
+class Contact:
+    pub: bytes
+    name: str
+    hints: tuple[str, ...] = ()
+    added_at: int = field(default_factory=lambda: int(time.time()))
+    verified: bool = False  # the user compared the safety number (spec §1.2)
+
+    @property
+    def node_id(self) -> bytes:
+        return node_id(self.pub)
+
+    @property
+    def short(self) -> str:
+        return short(self.node_id)
+
+    def to_json(self) -> dict[str, Any]:
+        d = asdict(self)
+        d["pub"] = self.pub.hex()
+        d["hints"] = list(self.hints)
+        return d
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> Contact:
+        return cls(
+            bytes.fromhex(d["pub"]),
+            d["name"],
+            tuple(d["hints"]),
+            int(d["added_at"]),
+            bool(d.get("verified", False)),
+        )
+
+    def public(self) -> dict[str, Any]:
+        """API view (hints are peer addresses, so they stay out of it)."""
+        return {
+            "node_id": self.node_id.hex(),
+            "short": self.short,
+            "name": self.name,
+            "verified": self.verified,
+        }
+
+
+def write_private(path: Path, data: bytes) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+class Store:
+    """In-memory view backed by contacts.json and invites.json. Not thread-safe; one event loop."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.dir = data_dir
+        self._contacts: dict[bytes, Contact] = {}
+        self._invites: list[Invite] = []
+        cf, inf = self.dir / "contacts.json", self.dir / "invites.json"
+        if cf.exists():
+            for d in json.loads(cf.read_text()):
+                c = Contact.from_json(d)
+                self._contacts[c.pub] = c
+        if inf.exists():
+            self._invites = [Invite.from_uri(u) for u in json.loads(inf.read_text())]
+        pf = self.dir / "profile.json"
+        self._profile_name: str = json.loads(pf.read_text())["name"] if pf.exists() else ""
+
+    # profile: this node's own display name, sent to contacts on first contact
+    @property
+    def profile_name(self) -> str:
+        return self._profile_name
+
+    def set_profile_name(self, name: str) -> None:
+        self._profile_name = name
+        write_private(self.dir / "profile.json", json.dumps({"name": name}).encode())
+
+    def _save_contacts(self) -> None:
+        data = [c.to_json() for c in self._contacts.values()]
+        write_private(self.dir / "contacts.json", json.dumps(data, indent=1).encode())
+
+    def _save_invites(self) -> None:
+        now = int(time.time())
+        self._invites = [i for i in self._invites if not i.expired(now)]
+        data = [i.to_uri() for i in self._invites]
+        write_private(self.dir / "invites.json", json.dumps(data).encode())
+
+    # contacts
+    def contacts(self) -> list[Contact]:
+        return sorted(self._contacts.values(), key=lambda c: c.added_at)
+
+    def contact(self, pub: bytes) -> Contact | None:
+        return self._contacts.get(pub)
+
+    def is_contact(self, pub: bytes) -> bool:
+        return pub in self._contacts
+
+    def put_contact(self, c: Contact) -> None:
+        """Insert or update. An update keeps the existing name when `c.name` is empty and always
+        keeps `added_at` and `verified`, so redeeming a fresh invite never renames or unverifies a
+        contact. A new contact
+        without a name is named by its short ID."""
+        old = self._contacts.get(c.pub)
+        if old is not None:
+            c.name = c.name or old.name
+            c.added_at = old.added_at
+            c.verified = c.verified or old.verified
+        c.name = c.name or c.short
+        self._contacts[c.pub] = c
+        self._save_contacts()
+
+    def remove_contact(self, pub: bytes) -> Contact:
+        c = self._contacts.pop(pub)
+        self._save_contacts()
+        return c
+
+    def set_verified(self, pub: bytes, verified: bool) -> Contact:
+        c = self._contacts[pub]
+        c.verified = verified
+        self._save_contacts()
+        return c
+
+    def unique_name(self, name: str, pub: bytes) -> str:
+        """`name`, or `name 2`, `name 3`... if another contact already has it, so names stay
+        usable as references. Empty stays empty."""
+        if not name:
+            return ""
+        taken = {c.name for c in self._contacts.values() if c.pub != pub}
+        out, i = name, 2
+        while out in taken:
+            out, i = f"{name} {i}", i + 1
+        return out
+
+    def set_hints(self, pub: bytes, hints: tuple[str, ...]) -> bool:
+        """Replace a contact's hints with the set it sent about itself (HINTS, §5.2). Writes only
+        when they changed."""
+        c = self._contacts.get(pub)
+        if c is None or not hints or c.hints == hints[:MAX_HINTS]:
+            return False
+        c.hints = hints[:MAX_HINTS]
+        self._save_contacts()
+        return True
+
+    def remember_hint(self, pub: bytes, hint: str) -> bool:
+        """Put a hint that just worked for a contact first in its stored hints (at most 16), so
+        the contact stays reachable after its address changes. Writes only when the hint is new."""
+        c = self._contacts.get(pub)
+        if c is None or hint in c.hints:
+            return False
+        c.hints = (hint, *c.hints)[:MAX_HINTS]
+        self._save_contacts()
+        return True
+
+    def find(self, ref: str) -> Contact:
+        """Look a contact up by name, or by a hex prefix of its NodeID (at least 4 characters)."""
+        ref_l = ref.lower()
+        by_name = [c for c in self._contacts.values() if c.name == ref]
+        if len(by_name) == 1:
+            return by_name[0]
+        if len(ref_l) >= 4:
+            by_id = [c for c in self._contacts.values() if c.node_id.hex().startswith(ref_l)]
+            if len(by_id) == 1:
+                return by_id[0]
+            if len(by_id) > 1:
+                raise LookupError(f"ambiguous contact {ref!r}")
+        raise LookupError(f"no contact {ref!r}")
+
+    # invites
+    def add_invite(self, inv: Invite) -> None:
+        self._invites.append(inv)
+        self._save_invites()
+
+    def redeem(self, secret: bytes, now: int | None = None) -> bool:
+        """Consume a matching, unexpired invite. Compares every secret in constant time."""
+        now = int(time.time()) if now is None else now
+        match = None
+        for inv in self._invites:
+            if hmac.compare_digest(inv.secret, secret) and not inv.expired(now):
+                match = inv
+        if match is None:
+            return False
+        self._invites.remove(match)
+        self._save_invites()
+        return True

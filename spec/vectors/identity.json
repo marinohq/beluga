@@ -1,0 +1,71 @@
+{
+  "description": "seed -> Ed25519 public key -> NodeID=SHA-256(pub) -> short; identity file = CBOR {0:1, 1:seed}",
+  "vectors": [
+    {
+      "name": "rfc8032_test1",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "node_id_hex": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "short": "21fe31dfa154a261",
+      "file_hex": "a200010158209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+    }
+  ],
+  "encrypted": {
+    "description": "identity file version 2: Argon2id(passphrase UTF-8, salt) -> 32-byte key; ChaCha20-Poly1305(key, nonce, seed, aad = CBOR {0:2, 1:kdf, 2:nonce}); error 'passphrase' = missing/wrong passphrase or altered file, 'invalid' = rejected before decrypting",
+    "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "valid": [
+      {
+        "name": "one_lane",
+        "passphrase": "correct horse battery staple",
+        "salt_hex": "000102030405060708090a0b0c0d0e0f",
+        "nonce_hex": "6465666768696a6b6c6d6e6f",
+        "memory_kib": 1024,
+        "passes": 1,
+        "lanes": 1,
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f0119040002010301024c6465666768696a6b6c6d6e6f0358300beff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea"
+      },
+      {
+        "name": "four_lanes_utf8",
+        "passphrase": "ballena-🐋",
+        "salt_hex": "000102030405060708090a0b0c0d0e0f",
+        "nonce_hex": "6465666768696a6b6c6d6e6f",
+        "memory_kib": 64,
+        "passes": 2,
+        "lanes": 4,
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f01184002020304024c6465666768696a6b6c6d6e6f0358307c9aa304f2faab6e1d778bdd45b3d2620a1d6a3fe946e8c3bec5f94b8af961708bddffea025e67bc7d12a512ad4e6e07"
+      }
+    ],
+    "reject": [
+      {
+        "name": "wrong_passphrase",
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f0119040002010301024c6465666768696a6b6c6d6e6f0358300beff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea",
+        "passphrase": "correct horse battery stapler",
+        "error": "passphrase"
+      },
+      {
+        "name": "no_passphrase",
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f0119040002010301024c6465666768696a6b6c6d6e6f0358300beff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea",
+        "passphrase": "",
+        "error": "passphrase"
+      },
+      {
+        "name": "tampered_cost",
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f0119040802010301024c6465666768696a6b6c6d6e6f0358300beff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea",
+        "passphrase": "correct horse battery staple",
+        "error": "passphrase"
+      },
+      {
+        "name": "flipped_ciphertext_bit",
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f0119040002010301024c6465666768696a6b6c6d6e6f0358300aeff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea",
+        "passphrase": "correct horse battery staple",
+        "error": "passphrase"
+      },
+      {
+        "name": "memory_out_of_range",
+        "file_hex": "a4000201a40050000102030405060708090a0b0c0d0e0f011a0040000002010301024c6465666768696a6b6c6d6e6f0358300beff1597864ab4aa83402a06bf09efcae75fe017b58fd5123216e091f2a229b6dbb8f931cdfa98cf800676b25a860ea",
+        "passphrase": "correct horse battery staple",
+        "error": "invalid"
+      }
+    ]
+  }
+}

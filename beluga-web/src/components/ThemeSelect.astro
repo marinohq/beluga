@@ -1,0 +1,204 @@
+---
+// Branded replacement for Starlight's native <select> theme picker (its popup can't be styled in Firefox).
+// A single button cycles auto → dark → light. Same localStorage key as Starlight's ThemeProvider
+// ("starlight-theme"), so the inline head script still applies the stored choice before first paint.
+import { Icon } from "@astrojs/starlight/components";
+// Outside Starlight (the landing page) there is no Astro.locals.t: fall back to English labels.
+const fallback: Record<string, string> = {
+  "themeSelect.accessibleLabel": "Select theme",
+  "themeSelect.auto": "Auto",
+  "themeSelect.dark": "Dark",
+  "themeSelect.light": "Light",
+};
+const t = (key: string): string => (Astro.locals.t ? Astro.locals.t(key as never) : (fallback[key] ?? key));
+const labels = {
+  auto: t("themeSelect.auto"),
+  dark: t("themeSelect.dark"),
+  light: t("themeSelect.light"),
+};
+---
+
+<beluga-theme-toggle
+  data-label={t("themeSelect.accessibleLabel")}
+  data-auto={labels.auto}
+  data-dark={labels.dark}
+  data-light={labels.light}
+>
+  <button type="button" class="theme-toggle" aria-label={`${t("themeSelect.accessibleLabel")}: ${labels.auto}`}>
+    <span class="icons" aria-hidden="true">
+      <Icon name="laptop" class="i-auto" />
+      <Icon name="moon" class="i-dark" />
+      <Icon name="sun" class="i-light" />
+    </span>
+    <span class="name" aria-hidden="true">{labels.auto}</span>
+  </button>
+</beluga-theme-toggle>
+
+<script is:inline>
+  // Sync the label before first paint so the button never shows "Auto" for a stored choice.
+  (() => {
+    const v = (typeof localStorage !== "undefined" && localStorage.getItem("starlight-theme")) || "auto";
+    document.querySelectorAll("beluga-theme-toggle").forEach((el) => el.setAttribute("data-value", v));
+  })();
+</script>
+
+<style>
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.65rem 0.35rem 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    font: inherit;
+    font-size: var(--sl-text-sm);
+    cursor: pointer;
+    transition:
+      color 150ms ease,
+      border-color 150ms ease,
+      background-color 150ms ease,
+      transform 120ms ease;
+  }
+  .theme-toggle:hover {
+    color: var(--sl-color-white);
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+  .theme-toggle:active {
+    transform: scale(0.94);
+  }
+  .icons {
+    position: relative;
+    display: inline-grid;
+    width: 1rem;
+    height: 1rem;
+  }
+  .icons :global(svg) {
+    grid-area: 1 / 1;
+    width: 1rem;
+    height: 1rem;
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.4);
+    transition:
+      opacity 200ms ease,
+      transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  beluga-theme-toggle:not([data-value]) :global(.i-auto),
+  beluga-theme-toggle[data-value="auto"] :global(.i-auto),
+  beluga-theme-toggle[data-value=""] :global(.i-auto),
+  beluga-theme-toggle[data-value="dark"] :global(.i-dark),
+  beluga-theme-toggle[data-value="light"] :global(.i-light) {
+    opacity: 1;
+    transform: none;
+  }
+  .name {
+    min-width: 2.6em;
+    text-align: start;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .theme-toggle,
+    .icons :global(svg) {
+      transition: none;
+    }
+  }
+</style>
+
+<style is:global>
+  /* Theme ripple: the new theme is revealed by a growing circle from the toggle (see apply()). */
+  .theme-ripple::view-transition-old(root),
+  .theme-ripple::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  .theme-ripple::view-transition-new(root) {
+    animation: theme-ripple 650ms cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  /* Docs give the header and sidebar their own transition names; during the ripple they belong to the page. */
+  .theme-ripple header.header,
+  .theme-ripple #starlight__sidebar {
+    view-transition-name: none !important;
+  }
+  @keyframes theme-ripple {
+    from {
+      clip-path: circle(0 at var(--ripple-x) var(--ripple-y));
+    }
+    to {
+      clip-path: circle(var(--ripple-r) at var(--ripple-x) var(--ripple-y));
+    }
+  }
+</style>
+
+<script>
+  type Theme = "auto" | "dark" | "light";
+  const storageKey = "starlight-theme";
+  const order: Theme[] = ["auto", "dark", "light"];
+
+  const parse = (v: unknown): Theme => (v === "dark" || v === "light" ? v : "auto");
+  const load = (): Theme => {
+    try {
+      return parse(localStorage.getItem(storageKey));
+    } catch {
+      return "auto";
+    }
+  };
+  const store = (theme: Theme) => {
+    try {
+      localStorage.setItem(storageKey, theme === "auto" ? "" : theme);
+    } catch {
+      /* storage blocked: the choice lasts for this page only */
+    }
+  };
+  const system = (): "dark" | "light" => (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function render(theme: Theme) {
+    document.querySelectorAll<HTMLElement>("beluga-theme-toggle").forEach((el) => {
+      el.dataset.value = theme;
+      const label = el.dataset[theme] ?? theme;
+      el.querySelector(".name")!.textContent = label;
+      el.querySelector("button")!.setAttribute("aria-label", `${el.dataset.label}: ${label}`);
+    });
+  }
+
+  /** Switch the theme. From a click, the new theme spreads as a circle from the button (a sonar ping) where the
+   *  View Transition API exists; otherwise, and under reduced motion, it switches instantly. */
+  function apply(theme: Theme, from?: HTMLElement) {
+    const root = document.documentElement;
+    const set = () => {
+      root.dataset.theme = theme === "auto" ? system() : theme;
+      render(theme);
+    };
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+    if (!from || reduced() || !doc.startViewTransition) {
+      set();
+      return;
+    }
+    const r = from.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    root.style.setProperty("--ripple-x", `${x}px`);
+    root.style.setProperty("--ripple-y", `${y}px`);
+    root.style.setProperty("--ripple-r", `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`);
+    root.classList.add("theme-ripple");
+    doc.startViewTransition(set).finished.finally(() => root.classList.remove("theme-ripple"));
+  }
+
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+    if (load() === "auto") apply("auto");
+  });
+
+  class BelugaThemeToggle extends HTMLElement {
+    connectedCallback() {
+      render(load());
+      const button = this.querySelector("button");
+      button?.addEventListener("click", () => {
+        const next = order[(order.indexOf(load()) + 1) % order.length]!;
+        store(next);
+        apply(next, button);
+      });
+    }
+  }
+  customElements.define("beluga-theme-toggle", BelugaThemeToggle);
+</script>

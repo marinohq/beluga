@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" viewBox="0 0 720 420" font-family="Noto Sans, DejaVu Sans, Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#1f1f1d" text-anchor="start" font-weight="600">Chat messages per second as senders are added</text>
+<text x="24.0" y="54.0" font-size="12.5" fill="#5f5e58" text-anchor="start" font-weight="400">One sender node, concurrent API connections; log scale, each line is one implementation</text>
+<line x1="80.0" y1="330.0" x2="520.0" y2="330.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="70.0" y="334.0" font-size="11" fill="#5f5e58" text-anchor="end" font-weight="400">100</text>
+<line x1="80.0" y1="250.0" x2="520.0" y2="250.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="70.0" y="254.0" font-size="11" fill="#5f5e58" text-anchor="end" font-weight="400">1,000</text>
+<line x1="80.0" y1="170.0" x2="520.0" y2="170.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="70.0" y="174.0" font-size="11" fill="#5f5e58" text-anchor="end" font-weight="400">10,000</text>
+<line x1="80.0" y1="90.0" x2="520.0" y2="90.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="70.0" y="94.0" font-size="11" fill="#5f5e58" text-anchor="end" font-weight="400">100,000</text>
+<text x="80.0" y="350.0" font-size="11" fill="#5f5e58" text-anchor="middle" font-weight="400">1</text>
+<text x="226.7" y="350.0" font-size="11" fill="#5f5e58" text-anchor="middle" font-weight="400">4</text>
+<text x="373.3" y="350.0" font-size="11" fill="#5f5e58" text-anchor="middle" font-weight="400">16</text>
+<text x="520.0" y="350.0" font-size="11" fill="#5f5e58" text-anchor="middle" font-weight="400">64</text>
+<text x="300.0" y="370.0" font-size="11.5" fill="#5f5e58" text-anchor="middle" font-weight="400">concurrent senders</text>
+<rect x="24.0" y="391.0" width="10" height="10" rx="2" fill="#2a78d6"/>
+<text x="39.0" y="400.0" font-size="12" fill="#5f5e58" text-anchor="start" font-weight="400">Go (libp2p)</text>
+<rect x="126.6" y="391.0" width="10" height="10" rx="2" fill="#eb6834"/>
+<text x="141.6" y="400.0" font-size="12" fill="#5f5e58" text-anchor="start" font-weight="400">Python 3.14 (GIL)</text>
+<rect x="268.8" y="391.0" width="10" height="10" rx="2" fill="#1baf7a"/>
+<text x="283.8" y="400.0" font-size="12" fill="#5f5e58" text-anchor="start" font-weight="400">Python 3.14t (free-threaded)</text>
+<path d="M80.0,211.1 L226.7,177.3 L373.3,162.3 L520.0,155.6" fill="none" stroke="#2a78d6" stroke-width="2"/>
+<circle cx="80.0" cy="211.1" r="4" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="226.7" cy="177.3" r="4" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="373.3" cy="162.3" r="4" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="520.0" cy="155.6" r="4" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+<path d="M80.0,270.4 L226.7,247.8 L373.3,261.5 L520.0,248.0" fill="none" stroke="#eb6834" stroke-width="2"/>
+<circle cx="80.0" cy="270.4" r="4" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+<circle cx="226.7" cy="247.8" r="4" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+<circle cx="373.3" cy="261.5" r="4" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+<circle cx="520.0" cy="248.0" r="4" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+<path d="M80.0,268.2 L226.7,243.6 L373.3,245.1 L520.0,241.9" fill="none" stroke="#1baf7a" stroke-width="2"/>
+<circle cx="80.0" cy="268.2" r="4" fill="#1baf7a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="226.7" cy="243.6" r="4" fill="#1baf7a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="373.3" cy="245.1" r="4" fill="#1baf7a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="520.0" cy="241.9" r="4" fill="#1baf7a" stroke="#ffffff" stroke-width="2"/>
+<text x="532.0" y="159.6" font-size="11.5" fill="#1f1f1d" text-anchor="start" font-weight="400">Go: 15,118/s</text>
+<text x="532.0" y="245.9" font-size="11.5" fill="#1f1f1d" text-anchor="start" font-weight="400">Python 3.14t: 1,261/s</text>
+<text x="532.0" y="260.9" font-size="11.5" fill="#1f1f1d" text-anchor="start" font-weight="400">Python (GIL): 1,060/s</text>
+</svg>

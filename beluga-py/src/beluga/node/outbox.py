@@ -1,0 +1,74 @@
+"""Retry state for pending messages (design rule 4, "waiting is normal"). Mirrors
+beluga-go/internal/node/outbox.go. The messages themselves live in the node's history; the prototype
+keeps them in memory, so a restart forgets them."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections.abc import Callable, Coroutine
+from typing import Any
+
+TICK = 15.0
+FIRST_BACKOFF = 30.0
+MAX_BACKOFF = 900.0
+
+
+class Outbox:
+    """Which contacts have pending messages, and when to try each again."""
+
+    def __init__(self, flush: Callable[[bytes], Coroutine[Any, Any, None]]) -> None:
+        self._flush = flush
+        self._waiting: dict[bytes, float] = {}  # contact -> next attempt (monotonic)
+        self._backoff: dict[bytes, float] = {}
+        self._locks: dict[bytes, asyncio.Lock] = {}
+        self._kick = asyncio.Event()
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def lock(self, pub: bytes) -> asyncio.Lock:
+        """One flush per contact at a time."""
+        return self._locks.setdefault(pub, asyncio.Lock())
+
+    def is_waiting(self, pub: bytes) -> bool:
+        return pub in self._waiting
+
+    def wait(self, pub: bytes) -> None:
+        """Schedule the next attempt, doubling the backoff up to MAX_BACKOFF."""
+        b = self._backoff.get(pub, 0.0)
+        b = FIRST_BACKOFF if b == 0 else min(2 * b, MAX_BACKOFF)
+        self._backoff[pub] = b
+        self._waiting[pub] = time.monotonic() + b
+
+    def done(self, pub: bytes) -> None:
+        self._waiting.pop(pub, None)
+        self._backoff.pop(pub, None)
+
+    def showed_up(self, pub: bytes) -> None:
+        """The contact is reachable right now: try its pending messages at once."""
+        if pub in self._waiting:
+            self._waiting[pub] = 0.0
+            self._backoff[pub] = 0.0
+            self._kick.set()
+
+    async def run(self) -> None:
+        while True:
+            now = time.monotonic()
+            for pub, at in list(self._waiting.items()):
+                if at <= now:
+                    # Claimed: the flush reschedules or clears it.
+                    self._waiting[pub] = now + MAX_BACKOFF
+                    t = asyncio.create_task(self._flush(pub))
+                    self._tasks.add(t)
+                    t.add_done_callback(self._tasks.discard)
+            self._kick.clear()
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(TICK):
+                    await self._kick.wait()
+
+    async def close(self) -> None:
+        for t in list(self._tasks):
+            t.cancel()
+        for t in list(self._tasks):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t

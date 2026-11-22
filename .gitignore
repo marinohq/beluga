@@ -1,0 +1,19 @@
+.DS_Store
+*.swp
+.env
+.env.*
+node_modules/
+
+# Caches and tool leftovers anywhere in the tree (per-project ones live in beluga-*/.gitignore)
+__pycache__/
+*.pyc
+*.bak
+*.orig
+*.rej
+*~
+assets/tools/_contact.png
+.idea/
+.vscode/
+
+# Private thesis drafts and raw brand sources (local only)
+localspace/

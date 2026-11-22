@@ -1,0 +1,2793 @@
+/* Landing page "the dive" (src/pages/index.astro). Plan: localspace notes (landing-v2-design).
+   Scroll = depth. The surface follows the light/dark theme; below the waterline the water is always deep, so text
+   there is always light. Motion: one load sequence, scroll-linked depth, Balu's emote swap, the diagram draw.
+   Only opacity and transforms animate. Everything moving sits under prefers-reduced-motion: no-preference. */
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Belu Hand";
+  src: url("../assets/BeluHand-Regular.woff") format("woff");
+  font-display: swap;
+}
+
+@property --depth {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  --display: "Belu Hand", "Nunito", system-ui, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --gutter: max(1.25rem, calc((100vw - 74rem) / 2));
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* below the waterline (both themes) */
+  --water: #12304a;
+  --abyss: #060b14;
+  --on-water: #e8f6ff;
+  --on-water-muted: #a9c3d8;
+  --water-line: rgb(167 228 253 / 0.18);
+  --outline: #1f2a3c; /* Balu's own outline: every drawn thing on the page shares it */
+  --sand: #3a3630;
+  --sand-far: #272a30;
+  --kelp: #2f6e5c;
+  --kelp-far: #1f4a44;
+
+  /* surface: dark theme = night sea */
+  --sky-top: #0b1a2c;
+  --sky-bottom: #16324f;
+  --ink: #eef8ff;
+  --ink-muted: #b3c9dc;
+  --wave-back: #1a3b5c;
+
+  /* names the shared ThemeSelect component reads */
+  --sl-color-hairline: rgb(167 228 253 / 0.25);
+  --sl-color-gray-2: var(--ink-muted);
+  --sl-color-white: var(--ink);
+  --sl-color-accent: var(--belu-sky);
+  --sl-color-accent-low: rgb(57 130 245 / 0.18);
+  --sl-text-sm: 0.875rem;
+}
+:root[data-theme="light"] {
+  --sky-top: #e9f8ff;
+  --sky-bottom: #7ed3fc;
+  --ink: var(--belu-abyss);
+  --ink-muted: #3b4d63;
+  --wave-back: #5fb7e6;
+  --sl-color-hairline: rgb(31 42 60 / 0.2);
+  --sl-color-accent: var(--belu-deep);
+  --sl-color-accent-low: rgb(255 255 255 / 0.6);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+/* The canvas only shows when you overscroll past either end (body paints everything in between), so it continues
+   the scene: sky above the surface, sand below the seabed. [data-theme] outranks the inline pre-paint style. */
+html,
+html[data-theme] {
+  background: var(--sky-top);
+  accent-color: var(--belu-signal);
+  scrollbar-color: rgb(167 228 253 / 0.3) var(--water);
+}
+@supports (animation-timeline: scroll()) {
+  html,
+  html[data-theme] {
+    animation: canvas-ends linear both;
+  }
+  :root,
+  :root[data-theme] {
+    animation-timeline: scroll(root); /* must outrank html[data-theme], whose shorthand resets the timeline */
+  }
+}
+@keyframes canvas-ends {
+  0%,
+  49.9% {
+    background-color: var(--sky-top);
+  }
+  50%,
+  100% {
+    background-color: var(--sand);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+body.landing {
+  /* The water is painted here, and body is the stacking context for the .sea and .snow layers (z-index -1), which
+     cover the page itself. Nothing down here is position: fixed, because Firefox's overscroll moves the page but not
+     fixed layers, which then spill into the gap that should show the sky or sand canvas. */
+  position: relative;
+  z-index: 0;
+  margin: 0;
+  background: var(--water);
+  color: var(--on-water);
+  font-family: var(--body);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  overflow-x: clip;
+}
+/* Selection reads like light through water: a translucent sky tint that keeps the text's own colour, instead of a
+   hard block. On the daytime surface (light sky) it's a soft signal blue so dark ink stays readable. */
+::selection {
+  background: #35647f; /* sky over deep water, solid so overlapping lines don't stack; no color: text keeps its own */
+}
+:root[data-theme="light"] .surface ::selection {
+  background: #a3d3fb; /* signal blue over the day sky */
+}
+/* Drawn scenery and Balu are decoration: selecting the page selects words, not pictures. */
+.sky,
+.surface-art,
+.stage .e img,
+.bed,
+.fossil,
+.sleeper,
+.menu-belu,
+.school,
+.rays,
+.jelly,
+.angler,
+.brand img {
+  user-select: none;
+  -webkit-user-select: none;
+}
+:focus-visible {
+  outline: 2px solid var(--belu-sky);
+  outline-offset: 3px;
+  border-radius: 0.3rem;
+}
+img {
+  max-width: 100%;
+  height: auto;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 400;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+a {
+  color: var(--belu-sky);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+  top: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: 0.4rem;
+  background: var(--belu-white);
+  color: var(--belu-abyss);
+}
+.skip:focus {
+  left: 0.5rem;
+}
+
+/* ---------- The water: darker the deeper it is on the page ---------- */
+/* Timelines elsewhere live in their own :root rules: the CSS minifier folds a timeline written next to the
+   animation shorthand into it, which browsers reject. */
+.sea {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    to bottom,
+    rgb(6 11 20 / 0) 0%,
+    rgb(6 11 20 / 0.45) 35%,
+    rgb(6 11 20 / 0.8) 70%,
+    rgb(6 11 20 / 0.92) 100%
+  );
+  pointer-events: none;
+}
+
+/* ---------- Depth gauge: counts 0 → 1,000 m with the scroll position ---------- */
+.gauge {
+  display: none;
+}
+@supports (animation-timeline: scroll()) {
+  .gauge {
+    position: fixed;
+    right: 1rem;
+    top: 50%;
+    z-index: 40;
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    translate: 0 -50%;
+    pointer-events: none;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--on-water-muted);
+  }
+  .gauge-track {
+    position: relative;
+    width: 2px;
+    height: 30vh;
+    background: repeating-linear-gradient(to bottom, var(--water-line) 0 1px, transparent 1px 10%);
+  }
+  .gauge-mark {
+    position: absolute;
+    left: -5px;
+    top: 0;
+    width: 12px;
+    height: 2px;
+    background: var(--belu-sky);
+    animation: gauge-move linear both;
+  }
+  :root .gauge-mark,
+  :root .gauge-depth {
+    animation-timeline: scroll(root);
+  }
+  .gauge-depth {
+    min-width: 4.5ch;
+    text-align: center;
+    animation: depth linear both;
+    counter-reset: depth var(--depth);
+  }
+  .gauge-depth::after {
+    content: counter(depth) " m";
+  }
+}
+@keyframes gauge-move {
+  to {
+    translate: 0 30vh;
+  }
+}
+@keyframes depth {
+  to {
+    --depth: 1000;
+  }
+}
+@media (max-width: 50rem) {
+  .gauge {
+    top: auto;
+    bottom: 0.75rem;
+    right: 0.75rem;
+    translate: none;
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.3rem;
+    background: rgb(6 11 20 / 0.7);
+  }
+  .gauge-track {
+    display: none;
+  }
+}
+
+/* ---------- Nav ---------- */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem var(--gutter);
+  color: var(--ink);
+  background: var(--sky-top);
+}
+@supports (animation-timeline: scroll()) {
+  /* Transparent over the surface; picks up a background once you leave it. */
+  .nav {
+    background: transparent;
+    animation: nav-solid linear both;
+  }
+  :root .nav {
+    animation-timeline: scroll(root);
+    animation-range: 0 40vh;
+  }
+}
+@keyframes nav-solid {
+  to {
+    background: rgb(6 11 20 / 0.82);
+    color: var(--on-water);
+  }
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-inline-end: auto;
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--display);
+  font-size: 1.5rem;
+}
+.brand img {
+  height: 2.1rem;
+  width: auto;
+}
+.nav .links {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.nav .links a {
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.4rem;
+  color: inherit;
+  opacity: 0.8;
+  text-decoration: none;
+  font-size: 0.95rem;
+  transition: opacity 120ms ease;
+}
+.nav .links a:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+.icon-link {
+  display: inline-grid;
+  place-items: center;
+}
+.nav beluga-theme-toggle .theme-toggle {
+  color: inherit;
+}
+@media (max-width: 40rem) {
+  .nav .links {
+    display: none;
+  }
+  .nav beluga-theme-toggle .name {
+    display: none;
+  }
+}
+
+/* ---------- Surface (hero) ---------- */
+.surface {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: end;
+  gap: 2rem;
+  min-height: min(88vh, 54rem);
+  margin-top: calc(-1 * 3.6rem); /* run under the transparent nav */
+  padding: 7rem var(--gutter) 0;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bottom) 100%);
+}
+.surface-copy {
+  align-self: center;
+  padding-bottom: 6rem;
+}
+.surface h1 {
+  max-width: 11ch;
+  font-size: clamp(3rem, 7.5vw, 6rem);
+  line-height: 1;
+  margin-bottom: 1.5rem;
+}
+.lead {
+  max-width: 34rem;
+  margin: 0 0 2rem;
+  color: var(--ink-muted);
+  font-size: clamp(1.1rem, 1.6vw, 1.3rem);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+}
+.fine {
+  max-width: 30rem;
+  margin: 2rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+/* Primary button: the blob fill answers the hover, nothing moves on its own. */
+.btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  isolation: isolate;
+  padding: 0.85rem 1.6rem;
+  border-radius: 0.6rem 1.4rem 1.4rem 1.4rem; /* a speech-bubble corner: it's a messenger */
+  background: var(--belu-signal);
+  color: #fff;
+  font-weight: 650;
+  text-decoration: none;
+  transition: color 300ms ease;
+}
+.btn .label {
+  position: relative;
+  z-index: 2;
+}
+.btn .blob {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 50%;
+  background: var(--belu-white);
+  transform: translateY(60%) scale(0);
+  transition: transform 350ms var(--ease);
+}
+.btn:hover,
+.btn:focus-visible {
+  color: var(--belu-abyss);
+  text-decoration: none;
+}
+.btn:hover .blob,
+.btn:focus-visible .blob {
+  transform: translateY(40%) scale(1.6, 2.4);
+}
+/* One button system (Kiro's single shape + blob fill, Charm's key press), in Beluga's speech-bubble shape:
+   - .btn          filled signal blue; a white blob floods it on hover
+   - .btn.ghost    outlined in foam; a foam blob floods it on hover
+   - .btn.ghost[aria-expanded="true"] / [aria-pressed="true"]   "on": filled foam
+   - .btn.small    same, smaller (utility actions like Copy)
+   Every variant rests on a short shadow and sinks onto it when pressed. */
+.btn {
+  border: 0;
+  font-family: var(--body);
+  font-size: 1rem;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 0 0 rgb(6 11 20 / 0.55);
+  transition:
+    color 300ms ease,
+    translate 120ms ease,
+    box-shadow 120ms ease,
+    border-color 300ms ease;
+}
+.btn:active {
+  translate: 0 3px;
+  box-shadow: 0 0 0 0 rgb(6 11 20 / 0.55);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--belu-sky);
+  outline-offset: 3px;
+}
+.btn.ghost {
+  background: transparent;
+  color: var(--on-water);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(167 228 253 / 0.55),
+    0 3px 0 0 rgb(6 11 20 / 0.55);
+}
+.btn.ghost .blob {
+  background: var(--belu-foam);
+}
+.btn.ghost:hover,
+.btn.ghost:focus-visible {
+  color: var(--belu-abyss);
+}
+.btn.ghost:active {
+  box-shadow:
+    inset 0 0 0 1.5px rgb(167 228 253 / 0.55),
+    0 0 0 0 rgb(6 11 20 / 0.55);
+}
+.btn.ghost[aria-expanded="true"],
+.btn.ghost[aria-pressed="true"] {
+  background: var(--belu-foam);
+  color: var(--belu-abyss);
+}
+.btn.ghost[aria-expanded="true"] .blob,
+.btn.ghost[aria-pressed="true"] .blob {
+  background: var(--belu-white);
+}
+.btn.small {
+  padding: 0.5rem 1rem;
+  border-radius: 0.45rem 1rem 1rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.text-link {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Balu floats on the water: only the belly dips behind the front wave, nothing hangs below the section. */
+.surface-art {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  align-self: end;
+  margin-bottom: clamp(18px, 3.2vw, 46px);
+}
+.surface-art .belu {
+  width: min(100%, 34rem);
+}
+.ping {
+  position: absolute;
+  left: 18%;
+  top: 46%;
+  width: 7rem;
+  height: 7rem;
+  margin: -3.5rem 0 0 -3.5rem;
+  border: 2px solid var(--belu-signal);
+  border-radius: 50%;
+  opacity: 0;
+}
+.waterline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  z-index: 2;
+  width: 100%;
+  height: clamp(70px, 11vw, 160px);
+  pointer-events: none;
+}
+.waterline .back {
+  fill: var(--wave-back);
+  opacity: 0.7;
+}
+.waterline .front {
+  fill: var(--water);
+}
+
+/* The one load sequence: Balu surfaces, then sends three pings and goes quiet. */
+@media (prefers-reduced-motion: no-preference) {
+  .surface-copy > * {
+    animation: settle 700ms var(--ease) both;
+  }
+  .surface-copy > :nth-child(2) {
+    animation-delay: 90ms;
+  }
+  .surface-copy > :nth-child(3) {
+    animation-delay: 180ms;
+  }
+  .surface-copy > :nth-child(4) {
+    animation-delay: 270ms;
+  }
+  .surface-art .belu {
+    animation: surface 1.3s var(--ease) 150ms both;
+  }
+  .ping {
+    animation: ping 1.6s ease-out both;
+  }
+  .p1 {
+    animation-delay: 1.3s;
+  }
+  .p2 {
+    animation-delay: 1.8s;
+  }
+  .p3 {
+    animation-delay: 2.3s;
+  }
+  .waterline .back {
+    animation: drift 1.6s var(--ease) both;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes surface {
+  from {
+    opacity: 0;
+    translate: 6% 38%;
+    rotate: 8deg;
+  }
+}
+@keyframes ping {
+  0% {
+    opacity: 0.8;
+    scale: 0.3;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.6;
+  }
+}
+@keyframes drift {
+  from {
+    translate: -4% 0;
+  }
+}
+
+/* ---------- Below the waterline: shared section rhythm ---------- */
+main > section:not(.surface) {
+  position: relative;
+  padding-inline: var(--gutter);
+}
+main h2 {
+  font-size: clamp(2.1rem, 4.5vw, 3.25rem);
+  margin-bottom: 1rem;
+}
+
+/* The problem */
+.problem {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+  padding-block: clamp(4rem, 9vw, 7rem) clamp(3rem, 6vw, 5rem);
+}
+.problem-copy p {
+  max-width: 32rem;
+  margin: 0;
+  color: var(--on-water-muted);
+  font-size: 1.125rem;
+}
+.diagram {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.diagram text {
+  fill: var(--on-water);
+  font-family: var(--body);
+  font-size: 15px;
+  text-anchor: middle;
+}
+.diagram .dev rect {
+  fill: rgb(6 11 20 / 0.45);
+  stroke: var(--belu-sky);
+  stroke-width: 2;
+}
+.diagram .server rect {
+  fill: rgb(6 11 20 / 0.45);
+  stroke: var(--on-water-muted);
+  stroke-width: 1.5;
+}
+.diagram .server text {
+  fill: var(--on-water-muted);
+  font-size: 13px;
+}
+.diagram .via {
+  fill: none;
+  stroke: var(--on-water-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 6;
+}
+.diagram .cross {
+  fill: none;
+  stroke: #ff8a7a;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.diagram .direct {
+  fill: none;
+  stroke: var(--belu-sky);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.diagram .direct-label {
+  fill: var(--belu-sky);
+  font-weight: 600;
+  font-size: 14px;
+}
+/* Drawn by scrolling: cross out the server, then draw the direct line. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .diagram {
+      view-timeline-name: --diagram;
+    }
+    .diagram .cross,
+    .diagram .direct {
+      stroke-dasharray: 1;
+      animation: draw linear both;
+    }
+    .diagram .direct-label {
+      animation: settle linear both;
+    }
+    :root .diagram .cross {
+      animation-timeline: --diagram;
+      animation-range: entry 60% cover 40%;
+    }
+    :root .diagram .direct {
+      animation-timeline: --diagram;
+      animation-range: cover 35% cover 60%;
+    }
+    :root .diagram .direct-label {
+      animation-timeline: --diagram;
+      animation-range: cover 55% cover 65%;
+    }
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- The dive: pinned Balu, chapters scroll past ---------- */
+.dive {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: clamp(2rem, 6vw, 6rem);
+  padding-block: clamp(3rem, 6vw, 5rem) 4rem;
+}
+.dive-title {
+  grid-column: 1 / -1;
+}
+.stage {
+  position: sticky;
+  top: 18vh;
+  align-self: start;
+  display: grid;
+  height: 60vh;
+  place-items: center;
+}
+.e {
+  --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  grid-area: 1 / 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 22rem);
+  margin: 0;
+  /* waiting below (later chapters) */
+  opacity: 0;
+  translate: 0 70px;
+  rotate: 8deg;
+  scale: 0.82;
+  filter: blur(6px);
+  pointer-events: none;
+  /* leaving: quick and eased in, so the next Balu has room */
+  transition:
+    opacity 380ms ease-in,
+    translate 520ms cubic-bezier(0.5, 0, 0.75, 0),
+    rotate 520ms cubic-bezier(0.5, 0, 0.75, 0),
+    scale 520ms ease-in,
+    filter 380ms ease-in;
+}
+/* already passed: swam off upwards */
+.e.is-past {
+  translate: 0 -80px;
+  rotate: -10deg;
+}
+/* arriving: waits for the old one to clear, then springs into place */
+.e.is-active {
+  opacity: 1;
+  translate: 0 0;
+  rotate: 0deg;
+  scale: 1;
+  filter: none;
+  pointer-events: auto;
+  transition:
+    opacity 450ms ease-out 220ms,
+    translate 900ms var(--spring) 180ms,
+    rotate 1000ms var(--spring) 180ms,
+    scale 900ms var(--spring) 180ms,
+    filter 450ms ease-out 220ms;
+}
+.e img {
+  width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  transform-origin: 50% 85%;
+}
+.e figcaption {
+  transition: opacity 250ms ease;
+}
+.e:not(.is-active) figcaption {
+  opacity: 0;
+}
+.e.is-active figcaption {
+  transition-delay: 600ms;
+}
+.sonar {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(85%, 19rem);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 2px solid var(--belu-sky);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Bubbles burst up from behind Balu at every swap. */
+.bubbles {
+  grid-area: 1 / 1;
+  align-self: end;
+  position: relative;
+  width: min(70%, 16rem);
+  height: 60%;
+  pointer-events: none;
+}
+.bubbles i {
+  position: absolute;
+  bottom: 10%;
+  width: 0.7rem;
+  aspect-ratio: 1;
+  border: 1.5px solid var(--belu-foam);
+  border-radius: 50%;
+  opacity: 0;
+}
+.bubbles i:nth-child(1) { left: 18%; width: 0.6rem; --d: 0ms; --x: -10px; }
+.bubbles i:nth-child(2) { left: 34%; width: 0.9rem; --d: 90ms; --x: 8px; }
+.bubbles i:nth-child(3) { left: 55%; width: 0.5rem; --d: 40ms; --x: -6px; }
+.bubbles i:nth-child(4) { left: 70%; width: 0.75rem; --d: 160ms; --x: 12px; }
+.bubbles i:nth-child(5) { left: 84%; width: 0.45rem; --d: 120ms; --x: -4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Arrival: a squash-and-stretch as the spring lands, then a slow idle bob. */
+  .e.is-active img {
+    animation:
+      belu-land 1100ms ease-out 180ms both,
+      belu-idle 5s ease-in-out 1.4s 2; /* two bobs, then still (WCAG 2.2.2) */
+  }
+  .e.is-active .sonar {
+    animation: sonar 1300ms ease-out 450ms both;
+  }
+  .bubbles.rise i {
+    animation: bubble 1400ms cubic-bezier(0.3, 0.6, 0.4, 1) var(--d) both;
+  }
+}
+@keyframes belu-land {
+  0% { scale: 0.92 1.1; }
+  35% { scale: 1.06 0.94; }
+  60% { scale: 0.98 1.02; }
+  100% { scale: 1 1; }
+}
+@keyframes belu-idle {
+  50% { translate: 0 -8px; rotate: -1.5deg; }
+}
+@keyframes sonar {
+  0% {
+    opacity: 0;
+    scale: 0.5;
+  }
+  15% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.35;
+  }
+}
+@keyframes bubble {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+    scale: 0.4;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    translate: var(--x) -14rem;
+    scale: 1.1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .e,
+  .e.is-past,
+  .e.is-active {
+    translate: none;
+    rotate: none;
+    scale: none;
+    filter: none;
+    transition: opacity 300ms ease;
+  }
+  .sonar,
+  .bubbles {
+    display: none;
+  }
+}
+
+.chapters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chapter {
+  display: grid;
+  align-content: center;
+  min-height: 72vh;
+  max-width: 30rem;
+}
+.chapter .n {
+  font-family: var(--display);
+  font-size: 1.1rem;
+  color: var(--on-water-muted);
+}
+.chapter h3 {
+  margin: 0.25rem 0 0.6rem;
+  font-size: clamp(2rem, 3.6vw, 2.75rem);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+  color: var(--belu-sky);
+}
+.state.planned {
+  color: var(--on-water-muted);
+  font-weight: 500;
+  font-style: italic;
+}
+.chapter p:not(.state) {
+  margin: 0 0 1rem;
+  color: var(--on-water-muted);
+  font-size: 1.1rem;
+}
+
+/* ---------- Deep: the ledger ---------- */
+.deep {
+  padding-block: clamp(4rem, 9vw, 7rem);
+}
+.deep-head {
+  max-width: 40rem;
+  margin-bottom: 2.5rem;
+}
+.deep-head p {
+  margin: 0;
+  color: var(--on-water-muted);
+  font-size: 1.1rem;
+}
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+.ledger thead th {
+  padding: 0 1rem 0.75rem 0;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--on-water-muted);
+  border-bottom: 1px solid var(--water-line);
+}
+.ledger tbody th,
+.ledger td {
+  padding: 1.1rem 1.5rem 1.1rem 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--water-line);
+}
+.ledger tbody th {
+  width: 26%;
+  font-weight: 650;
+}
+.ledger tbody th em {
+  display: block;
+  font-weight: 400;
+  color: var(--on-water-muted);
+}
+.ledger td {
+  color: var(--on-water-muted);
+}
+.ledger tbody tr {
+  transition: background-color 150ms ease;
+}
+.ledger tbody tr:hover {
+  background: rgb(167 228 253 / 0.05);
+}
+.limits {
+  max-width: 44rem;
+  margin: 2.5rem 0 0;
+  color: var(--on-water-muted);
+}
+@media (max-width: 44rem) {
+  .ledger thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ledger,
+  .ledger tbody,
+  .ledger tr,
+  .ledger th,
+  .ledger td {
+    display: block;
+    width: auto;
+  }
+  .ledger tr {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--water-line);
+  }
+  .ledger tbody th,
+  .ledger td {
+    width: auto;
+    padding: 0.2rem 0;
+    border: 0;
+  }
+  .ledger td:nth-of-type(1)::before {
+    content: "Can see: ";
+    font-weight: 600;
+    color: var(--on-water);
+  }
+  .ledger td:nth-of-type(2)::before {
+    content: "Can't see: ";
+    font-weight: 600;
+    color: var(--on-water);
+  }
+}
+
+/* ---------- Seabed ---------- */
+.seabed {
+  padding-block: clamp(3rem, 7vw, 6rem) clamp(4rem, 8vw, 6rem);
+}
+.hood {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+.hood p {
+  max-width: 32rem;
+  color: var(--on-water-muted);
+}
+.install {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0 2rem;
+  padding: 0.6rem 0.6rem 0.6rem 1rem;
+  border: 1px solid var(--water-line);
+  border-radius: 0.5rem;
+  background: rgb(6 11 20 / 0.5);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+.install code {
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.copy {
+  flex: none;
+}
+.toast {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.5rem);
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.35rem;
+  background: var(--belu-white);
+  color: var(--belu-abyss);
+  font: 0.8rem var(--body);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+.toast.show {
+  opacity: 1;
+}
+.impls {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+}
+.impls dt {
+  font-weight: 650;
+}
+.impls dd {
+  margin: 0.15rem 0 0;
+  color: var(--on-water-muted);
+}
+.terminal {
+  margin: 0;
+  border-left: 3px solid var(--belu-signal);
+  background: rgb(6 11 20 / 0.6);
+}
+.terminal pre {
+  margin: 0;
+  padding: 1.5rem;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  line-height: 1.75;
+  color: var(--on-water);
+}
+.terminal .p {
+  color: var(--belu-sky);
+}
+.terminal .c {
+  color: #7c93ab;
+}
+
+/* ---------- Footer: the seabed ---------- */
+.foot {
+  position: relative;
+  color: var(--on-water-muted);
+}
+.foot-inner {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 1.75rem;
+  padding: 0 var(--gutter) 3rem;
+  /* sand, with a scatter of grains */
+  background:
+    radial-gradient(1.5px 1.5px at 23px 17px, rgb(255 240 210 / 0.12), transparent),
+    radial-gradient(1px 1px at 71px 43px, rgb(255 240 210 / 0.1), transparent),
+    radial-gradient(2px 1.5px at 120px 9px, rgb(0 0 0 / 0.18), transparent),
+    var(--sand);
+  background-size: 137px 61px, 89px 73px, 151px 53px, auto;
+}
+.sleeper {
+  flex: none;
+  margin-top: -4.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 1rem;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 90%;
+}
+.sleeper img {
+  display: block;
+  width: 6rem;
+}
+.rest-line code {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  color: #a8e0a0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sleeper.mumble {
+    animation: mumble 520ms ease-in-out;
+  }
+}
+@keyframes mumble {
+  25% { rotate: -4deg; }
+  60% { rotate: 3deg; }
+}
+.rest {
+  max-width: 36rem;
+  margin: 0 0 0.75rem;
+  font-family: var(--display);
+  font-size: 1.4rem;
+  line-height: 1.3;
+  color: var(--on-water);
+}
+.foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+.foot nav a {
+  color: var(--on-water-muted);
+}
+.foot nav a:hover {
+  color: var(--belu-sky);
+}
+.foot .fine {
+  color: var(--on-water-muted);
+  margin-top: 1rem;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 56rem) {
+  .problem,
+  .hood {
+    grid-template-columns: 100%;
+  }
+}
+@media (max-width: 48rem) {
+  .surface {
+    grid-template-columns: 100%;
+    min-height: auto;
+    padding-top: 5.5rem;
+  }
+  .surface-copy {
+    padding-bottom: 0;
+  }
+  .surface-art {
+    max-width: 19rem;
+    margin: 0 auto 1.25rem;
+  }
+  /* Dive on phones: Balu pinned small at the top, chapters scroll underneath. */
+  .dive {
+    grid-template-columns: 100%;
+  }
+  .stage {
+    top: 3.75rem;
+    z-index: 5;
+    height: 24vh;
+    margin-inline: calc(-1 * var(--gutter));
+  }
+  /* A frosted pane, not a solid colour: it hides the chapter text sliding underneath but takes on the water's own
+     shade at every depth (the sea darkens down the page), so there's no band. Faded out at the bottom edge. */
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgb(12 30 49 / 0.86); /* close to the water's shade through the dive, so no band either way */
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  }
+  .e img {
+    max-height: 20vh;
+  }
+  .chapter {
+    min-height: 62vh;
+  }
+  .foot-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ---------- Shared bits ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+/* ---------- Mobile menu: a full-screen sheet that ripples out of the menu button ---------- */
+.menu-btn {
+  display: none;
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    scale 150ms ease;
+}
+.menu-btn:active {
+  scale: 0.9;
+}
+.menu-btn span {
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  top: calc(50% - 1px);
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition:
+    translate 350ms var(--ease),
+    rotate 350ms var(--ease),
+    right 350ms var(--ease);
+}
+.menu-btn span:first-child {
+  translate: 0 -4px;
+}
+.menu-btn span:last-child {
+  translate: 0 4px;
+  right: 42%; /* uneven bars: a little less generic than three equal lines */
+}
+.menu-btn:hover span:last-child {
+  right: 30%;
+}
+
+/* The sheet. It lives in the top layer, above the nav, so it repeats the nav's brand and button row. */
+.menu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0 var(--gutter) max(1.5rem, env(safe-area-inset-bottom));
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex-direction: column;
+  color: var(--on-water);
+  background:
+    radial-gradient(120% 60% at 100% 0%, rgb(57 130 245 / 0.28), transparent 60%),
+    linear-gradient(to bottom, var(--water), var(--abyss));
+}
+.menu:popover-open {
+  display: flex;
+}
+.menu::backdrop {
+  background: transparent;
+}
+/* The page behind stays put while the sheet is open. */
+html:has(.menu:popover-open) {
+  overflow: hidden;
+}
+.menu-top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.7rem; /* same row as .nav so the brand and the button don't jump */
+}
+.menu .menu-btn {
+  display: inline-block;
+  border-color: rgb(167 228 253 / 0.35);
+  background: rgb(167 228 253 / 0.08);
+  color: var(--on-water);
+}
+.menu .menu-btn span {
+  right: 30%;
+  translate: 0 0;
+}
+.menu .menu-btn span:first-child {
+  rotate: 45deg;
+}
+.menu .menu-btn span:last-child {
+  rotate: -45deg;
+}
+.menu .menu-btn:hover {
+  background: rgb(167 228 253 / 0.18);
+}
+
+.menu ol {
+  margin: clamp(1rem, 6vh, 3rem) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: menu;
+}
+.menu li {
+  counter-increment: menu;
+  border-bottom: 1px solid var(--water-line);
+}
+.menu li a {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  padding: 0.8rem 0;
+  color: var(--on-water);
+  font-family: var(--display);
+  font-size: clamp(1.75rem, 8vw, 2.4rem);
+  line-height: 1.1;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 200ms ease,
+    translate 300ms var(--ease);
+}
+.menu li a::before {
+  content: counter(menu, decimal-leading-zero);
+  min-width: 1.6rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--on-water-muted);
+  translate: 0 -0.2em;
+}
+.menu li a::after {
+  content: "→";
+  margin-inline-start: auto;
+  font-family: var(--body);
+  font-size: 1.2rem;
+  opacity: 0;
+  translate: -0.6rem 0;
+  transition:
+    opacity 200ms ease,
+    translate 300ms var(--ease);
+}
+.menu li a.out::after {
+  content: none;
+}
+.menu li a.out svg {
+  align-self: center;
+  color: var(--on-water-muted);
+}
+.menu li a:hover,
+.menu li a:focus-visible,
+.menu li a:active {
+  color: var(--belu-sky);
+  translate: 0.35rem 0;
+}
+.menu li a:hover::after,
+.menu li a:focus-visible::after,
+.menu li a:active::after {
+  opacity: 1;
+  translate: 0 0;
+}
+.menu li a:focus-visible {
+  outline: 2px solid var(--belu-sky);
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+.menu-foot {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding-top: 2rem;
+}
+.menu-foot p {
+  margin: 0;
+  max-width: 14rem;
+  color: var(--on-water-muted);
+  font-size: 0.95rem;
+}
+.menu-belu {
+  position: absolute;
+  right: -0.5rem;
+  bottom: -0.5rem;
+  width: min(7.5rem, 28vw);
+  height: auto;
+  opacity: 0.9;
+  pointer-events: none;
+}
+@media (max-height: 34rem) {
+  .menu-belu {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .nav > .menu-btn {
+    display: inline-block;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu {
+    --ripple-at: calc(100% - var(--gutter) - 1.25rem) 1.95rem;
+    clip-path: circle(0 at var(--ripple-at));
+    transition:
+      clip-path 600ms cubic-bezier(0.65, 0, 0.35, 1), /* closing: drains back into the button */
+      overlay 600ms allow-discrete,
+      display 600ms allow-discrete;
+  }
+  .menu:popover-open {
+    clip-path: circle(150vmax at var(--ripple-at));
+    transition:
+      clip-path 850ms cubic-bezier(0.65, 0, 0.35, 1),
+      overlay 850ms allow-discrete,
+      display 850ms allow-discrete;
+  }
+  @starting-style {
+    .menu:popover-open {
+      clip-path: circle(0 at var(--ripple-at));
+    }
+  }
+
+  /* Closing (set by src/scripts/menu-close.ts): the items fade first, then the ripple drains into the button. */
+  .menu.closing.closing:popover-open {
+    clip-path: circle(0 at var(--ripple-at));
+    transition: clip-path 650ms cubic-bezier(0.65, 0, 0.35, 1) 120ms;
+  }
+  .menu.closing.closing:popover-open li,
+  .menu.closing.closing:popover-open .menu-foot > *,
+  .menu.closing.closing:popover-open .menu-top {
+    opacity: 0;
+    translate: 0 -10px;
+    transition:
+      opacity 220ms ease,
+      translate 300ms ease-in;
+  }
+  .menu.closing.closing:popover-open .menu-btn span {
+    transition:
+      translate 300ms var(--ease),
+      rotate 300ms var(--ease);
+  }
+  .menu.closing.closing:popover-open .menu-btn span:first-child {
+    translate: 0 -4px;
+    rotate: 0deg;
+  }
+  .menu.closing.closing:popover-open .menu-btn span:last-child {
+    translate: 0 4px;
+    rotate: 0deg;
+  }
+
+  /* The close button arrives as bars and folds into a cross, picking up where the nav's button left off. */
+  .menu .menu-btn span {
+    transition:
+      translate 600ms var(--ease) 200ms,
+      rotate 600ms var(--ease) 200ms;
+  }
+  @starting-style {
+    .menu:popover-open .menu-btn span:first-child {
+      translate: 0 -4px;
+      rotate: 0deg;
+    }
+    .menu:popover-open .menu-btn span:last-child {
+      translate: 0 4px;
+      rotate: 0deg;
+    }
+  }
+
+  /* Items: rise in one by one on open, all fade together (fast) on close. */
+  .menu li,
+  .menu-foot > :not(.menu-belu) {
+    transition:
+      opacity 220ms ease,
+      translate 220ms ease;
+  }
+  .menu:not(:popover-open) li,
+  .menu:not(:popover-open) .menu-foot > :not(.menu-belu) {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  .menu:popover-open li,
+  .menu:popover-open .menu-foot > :not(.menu-belu) {
+    transition:
+      opacity 500ms ease calc(300ms + var(--i, 0) * 80ms),
+      translate 800ms var(--ease) calc(300ms + var(--i, 0) * 80ms);
+  }
+  .menu li:nth-child(2) { --i: 1; }
+  .menu li:nth-child(3) { --i: 2; }
+  .menu li:nth-child(4) { --i: 3; }
+  .menu li:nth-child(5) { --i: 4; }
+  .menu li:nth-child(6) { --i: 5; }
+  .menu-foot > .btn { --i: 6; }
+  .menu-foot > p { --i: 7; }
+  @starting-style {
+    .menu:popover-open li,
+    .menu:popover-open .menu-foot > :not(.menu-belu) {
+      opacity: 0;
+      translate: 0 28px;
+    }
+  }
+
+  /* Balu swims up from the deep, then idles. */
+  .menu-belu {
+    transition:
+      opacity 200ms ease,
+      translate 200ms ease;
+  }
+  .menu:not(:popover-open) .menu-belu {
+    opacity: 0;
+    translate: 2rem 2rem;
+  }
+  .menu:popover-open .menu-belu {
+    transition:
+      opacity 700ms ease 650ms,
+      translate 1200ms var(--ease) 650ms;
+    animation: menu-belu-bob 4.5s ease-in-out 1.9s 2; /* a couple of bobs, then still (WCAG 2.2.2) */
+  }
+  @starting-style {
+    .menu:popover-open .menu-belu {
+      opacity: 0;
+      translate: 3rem 4rem;
+    }
+  }
+}
+@keyframes menu-belu-bob {
+  50% {
+    transform: translateY(-6px) rotate(-2deg);
+  }
+}
+
+/* ---------- What's inside an invite ---------- */
+.invite {
+  padding-block: clamp(4rem, 9vw, 7rem) 2rem;
+}
+.invite-head {
+  max-width: 40rem;
+  margin-bottom: 2rem;
+}
+.invite-head p,
+.status-head p {
+  margin: 0;
+  color: var(--on-water-muted);
+  font-size: 1.1rem;
+}
+.invite-box {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 62rem;
+}
+.uri {
+  display: block;
+  padding: 1.25rem 1.5rem;
+  border-left: 3px solid var(--belu-sky);
+  background: rgb(6 11 20 / 0.5);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.7;
+  word-break: break-all;
+  color: var(--on-water);
+}
+.decode {
+  justify-self: start;
+}
+[data-open="true"] .when-closed,
+[data-open="false"] .when-open {
+  display: none;
+}
+.fields {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.fields > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--water-line);
+}
+.fields dt {
+  font-weight: 650;
+}
+.fields dd {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  color: var(--on-water-muted);
+}
+.fields code {
+  justify-self: start;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  color: var(--belu-sky);
+  word-break: break-all;
+}
+[data-open="false"] .fields {
+  display: none;
+}
+/* Taking the link apart: the URI dims and the fields arrive one by one (user-triggered). */
+@media (prefers-reduced-motion: no-preference) {
+  .uri {
+    transition: opacity 300ms ease;
+  }
+  [data-open="true"] .fields > div {
+    transition:
+      opacity 350ms ease,
+      translate 450ms var(--ease);
+    transition-delay: calc(var(--i) * 70ms);
+  }
+  @starting-style {
+    [data-open="true"] .fields > div {
+      opacity: 0;
+      translate: -16px 0;
+    }
+  }
+}
+[data-open="true"] .uri {
+  opacity: 0.55;
+}
+@media (max-width: 40rem) {
+  .fields > div {
+    grid-template-columns: 100%;
+    gap: 0.35rem;
+  }
+}
+
+/* ---------- Trade-offs ---------- */
+.tradeoffs {
+  padding-block: clamp(3rem, 7vw, 5rem);
+}
+.compare {
+  width: 100%;
+  max-width: 62rem;
+  margin-top: 2rem;
+  border-collapse: collapse;
+}
+.compare thead th {
+  padding: 0 1.25rem 0.75rem 0;
+  text-align: left;
+  font-weight: 650;
+  color: var(--on-water-muted);
+  border-bottom: 1px solid var(--water-line);
+}
+.compare thead th:last-child {
+  color: var(--belu-sky);
+}
+.compare tbody th,
+.compare td {
+  padding: 1rem 1.25rem 1rem 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--water-line);
+}
+.compare tbody th {
+  width: 28%;
+  font-weight: 600;
+  color: var(--on-water);
+}
+.compare td {
+  color: var(--on-water-muted);
+}
+.compare td:last-child {
+  color: var(--on-water);
+}
+.compare tr.worse td:last-child {
+  color: var(--on-water-muted);
+  font-style: italic;
+}
+@media (max-width: 44rem) {
+  .compare thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .compare,
+  .compare tbody,
+  .compare tr,
+  .compare th,
+  .compare td {
+    display: block;
+    width: auto;
+  }
+  .compare tr {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--water-line);
+  }
+  .compare tbody th,
+  .compare td {
+    width: auto;
+    padding: 0.15rem 0;
+    border: 0;
+  }
+  .compare td:nth-of-type(1)::before {
+    content: "Server-based: ";
+    font-weight: 600;
+    color: var(--on-water);
+  }
+  .compare td:nth-of-type(2)::before {
+    content: "Beluga: ";
+    font-weight: 600;
+    color: var(--belu-sky);
+  }
+}
+
+/* ---------- Project status: a real sequence, so it gets a line and nodes ---------- */
+.status {
+  padding-block: clamp(4rem, 9vw, 7rem) 2rem;
+}
+.status-head {
+  max-width: 40rem;
+  margin-bottom: 2.5rem;
+}
+.roadmap {
+  position: relative;
+  display: grid;
+  gap: 2rem;
+  max-width: 44rem;
+  margin: 0;
+  padding: 0 0 0 2.25rem;
+  list-style: none;
+}
+.roadmap::before {
+  content: "";
+  position: absolute;
+  left: 0.55rem;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  width: 2px;
+  background: linear-gradient(to bottom, var(--belu-sky) 0 30%, var(--water-line) 30%);
+}
+.roadmap li {
+  position: relative;
+}
+.node {
+  position: absolute;
+  left: -2.25rem;
+  top: 0.3rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 2px solid var(--water-line);
+  border-radius: 50%;
+  background: var(--water);
+}
+.roadmap .done .node {
+  border-color: var(--belu-sky);
+  background: var(--belu-sky);
+}
+.roadmap .next .node {
+  border-color: var(--belu-sky);
+}
+.roadmap .next .node::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--belu-sky);
+  opacity: 0.6;
+}
+.roadmap h3 {
+  font-family: var(--body);
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.roadmap .when {
+  margin: 0.1rem 0 0.35rem;
+  font-size: 0.9rem;
+  color: var(--belu-sky);
+}
+.roadmap .planned .when,
+.roadmap .later .when {
+  color: var(--on-water-muted);
+  font-style: italic;
+}
+.roadmap p {
+  margin: 0;
+  color: var(--on-water-muted);
+}
+/* The line fills in as you scroll past it. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .roadmap::before {
+      background: var(--water-line);
+    }
+    .roadmap::after {
+      content: "";
+      position: absolute;
+      left: 0.55rem;
+      top: 0.4rem;
+      width: 2px;
+      height: 30%;
+      background: var(--belu-sky);
+      transform-origin: top;
+      animation: fill-line linear both;
+    }
+    :root .roadmap::after {
+      animation-timeline: view();
+      animation-range: entry 40% cover 45%;
+    }
+  }
+}
+@keyframes fill-line {
+  from {
+    scale: 1 0;
+  }
+}
+
+/* ---------- Questions ---------- */
+.faq {
+  padding-block: clamp(3rem, 7vw, 5rem);
+}
+.faq-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 2.5rem 3rem;
+  margin-top: 1.5rem;
+}
+.qs {
+  max-width: 48rem;
+  align-self: start;
+}
+.qs h3 {
+  margin: 0;
+  padding-bottom: 0.6rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--belu-sky);
+  border-bottom: 1px solid var(--water-line);
+}
+.qs details {
+  border-bottom: 1px solid var(--water-line);
+}
+.qs summary {
+  position: relative;
+  padding: 1.15rem 2.5rem 1.15rem 0;
+  font-weight: 600;
+  font-size: 1.1rem;
+  cursor: pointer;
+  list-style: none;
+}
+.qs summary::-webkit-details-marker {
+  display: none;
+}
+/* plus that turns into a minus */
+.qs summary::before,
+.qs summary::after {
+  content: "";
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  width: 14px;
+  height: 2px;
+  background: var(--belu-sky);
+  transition: rotate 250ms var(--ease);
+}
+.qs summary::after {
+  rotate: 90deg;
+}
+.qs details[open] summary::after {
+  rotate: 0deg;
+}
+.qs summary:hover {
+  color: var(--belu-sky);
+}
+.qs details p {
+  max-width: 40rem;
+  margin: 0;
+  padding: 0 0 1.25rem;
+  color: var(--on-water-muted);
+}
+/* Opening animates the height where the browser can (::details-content); instant elsewhere. */
+@media (prefers-reduced-motion: no-preference) {
+  .qs {
+    interpolate-size: allow-keywords;
+  }
+  .qs details::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 350ms var(--ease),
+      content-visibility 350ms allow-discrete;
+  }
+  .qs details[open]::details-content {
+    height: auto;
+  }
+}
+
+
+/* ---------- Balu's mood caption in the dive (Charm's mascot key/value cards) ---------- */
+.e figcaption {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--on-water);
+}
+.e figcaption span {
+  color: var(--on-water-muted);
+}
+@media (max-width: 48rem) {
+  .e figcaption {
+    display: none;
+  }
+}
+
+/* ---------- Terminal playback ---------- */
+.terminal.playing .ln:not(.shown) {
+  visibility: hidden;
+}
+.cursor {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.1em;
+  margin-left: 0.25em;
+  vertical-align: text-bottom;
+  background: var(--belu-sky);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cursor {
+    animation: blink 1.1s steps(1) 6;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Easter egg: up up down down left right left right b a ---------- */
+.surface-art .belu-sings {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.surface-art.sings .belu:not(.belu-sings) {
+  opacity: 0;
+}
+.surface-art.sings .belu-sings {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .surface-art .belu-sings {
+    animation: none;
+    transition: opacity 250ms ease;
+  }
+  .surface-art.sings .belu-sings {
+    animation: sing 0.6s ease-in-out 6 alternate;
+  }
+}
+@keyframes sing {
+  to {
+    rotate: -4deg;
+    translate: 0 -8px;
+  }
+}
+.terminal.playing .cursor {
+  visibility: hidden;
+}
+
+/* ---------- Habitat: scenery that says how deep you are. Hand-drawn in Balu's outline, always behind the text,
+   moved only by scrolling (no loops), and gone or still under reduced motion. ---------- */
+
+/* Surface sky: moon and stars at night, sun, clouds and gulls by day. */
+.sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.surface-copy {
+  position: relative;
+  z-index: 1;
+}
+.sky svg {
+  position: absolute;
+  overflow: visible;
+}
+.stars {
+  top: 0;
+  left: 50%;
+  width: 47%;
+  height: 62%;
+  fill: var(--belu-white);
+}
+.stars circle {
+  opacity: 0.55;
+}
+.orb {
+  top: clamp(5.5rem, 15vh, 9rem);
+  right: calc(var(--gutter) + 8%);
+  width: clamp(3.5rem, 7vw, 7rem);
+  stroke: var(--outline);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.moon path {
+  fill: var(--belu-white);
+}
+.moon .crater {
+  fill: none;
+  stroke: rgb(31 42 60 / 0.35);
+  stroke-width: 2;
+}
+.sun circle {
+  fill: #ffe39a;
+}
+.sun .rays-sun {
+  fill: none;
+}
+.cloud {
+  stroke: var(--outline);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  fill: #1c3a5b;
+}
+.cloud.c1 {
+  top: calc(clamp(5.5rem, 15vh, 9rem) + clamp(2rem, 4vw, 4rem));
+  right: calc(var(--gutter) + 2%);
+  width: clamp(6rem, 11vw, 11rem);
+}
+.cloud.c2 {
+  top: clamp(4.5rem, 10vh, 6.5rem);
+  left: 54%;
+  width: clamp(5rem, 8vw, 8rem);
+  opacity: 0.8;
+}
+.gulls {
+  top: clamp(9rem, 26vh, 15rem);
+  left: 60%;
+  width: clamp(3rem, 4.5vw, 4.5rem);
+  fill: none;
+  stroke: var(--outline);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.sun,
+.gulls {
+  display: none;
+}
+:root[data-theme="light"] .sun,
+:root[data-theme="light"] .gulls {
+  display: block;
+}
+:root[data-theme="light"] .moon,
+:root[data-theme="light"] .stars {
+  display: none;
+}
+:root[data-theme="light"] .cloud {
+  fill: #ffffff;
+}
+@media (max-width: 48rem) {
+  .orb {
+    top: 4.75rem;
+    right: var(--gutter);
+    width: 3rem;
+  }
+  .cloud.c1 {
+    top: 6.6rem;
+    right: calc(var(--gutter) - 0.9rem);
+    width: 4.5rem;
+  }
+  .cloud.c2,
+  .gulls {
+    display: none !important;
+  }
+  .stars {
+    top: 0.5rem;
+    left: 38%;
+    width: 30%;
+    height: 3.5rem;
+  }
+}
+
+/* Bubbles that pop at the waterline as Balu surfaces (part of the one load sequence). */
+.pop {
+  position: absolute;
+  bottom: 4%;
+  width: 0.8rem;
+  aspect-ratio: 1;
+  border: 2px solid var(--belu-white);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.pop.b1 { left: 30%; width: 0.6rem; }
+.pop.b2 { left: 38%; width: 0.95rem; }
+.pop.b3 { left: 58%; width: 0.55rem; }
+.pop.b4 { left: 66%; width: 0.8rem; }
+.pop.b5 { left: 74%; width: 0.5rem; }
+
+/* Light from the surface reaches the first stretch of water. */
+/* The hero's front wave is z-index 2 and its solid lower strip would cut the light off in a straight line, so
+   the light and the fish sit above it and the section's own content above them. */
+.problem > :not(.rays, .school) {
+  position: relative;
+  z-index: 4;
+}
+.rays {
+  position: absolute;
+  inset: -6rem 0 0; /* start just under the hero's waves */
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, transparent 88%);
+}
+.rays i {
+  position: absolute;
+  top: -10%;
+  height: 120%;
+  background: linear-gradient(to bottom, rgb(167 228 253 / 0), rgb(167 228 253 / 0.15) 22%, rgb(167 228 253 / 0) 90%);
+  mask-image: linear-gradient(to right, transparent, #000 35%, #000 65%, transparent);
+  transform: skewX(-16deg);
+  transform-origin: top;
+}
+.rays i:nth-child(1) { left: 8%; width: 9vw; }
+.rays i:nth-child(2) { left: 30%; width: 4vw; opacity: 0.7; }
+.rays i:nth-child(3) { left: 52%; width: 12vw; }
+.rays i:nth-child(4) { left: 80%; width: 6vw; opacity: 0.8; }
+
+/* A small school of fish. */
+.school {
+  position: absolute;
+  top: clamp(-3rem, -2vw, -1rem); /* in the open water above the diagram */
+  right: 12%;
+  width: clamp(8rem, 15vw, 14rem);
+  fill: rgb(167 228 253 / 0.3);
+  stroke: rgb(167 228 253 / 0.45);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  pointer-events: none;
+  z-index: 3;
+}
+/* Each fish turns on the spot; .back is set by the script when you scroll up, so the school faces the way it moves. */
+.school use {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: scale 450ms cubic-bezier(0.45, 0, 0.25, 1);
+}
+.school.back use {
+  scale: -1 1;
+}
+.school use:nth-of-type(3n + 1) { transition-delay: 0ms; }
+.school use:nth-of-type(3n + 2) { transition-delay: 70ms; }
+.school use:nth-of-type(3n) { transition-delay: 140ms; }
+
+/* Marine snow: covers the page below the surface (faded in under the waves). Two layers drift at different
+   speeds as you scroll, for depth. */
+.snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, transparent 0, transparent 7%, #000 18%);
+}
+.snow i {
+  position: absolute;
+  inset: 0 0 -60vh;
+}
+.snow .far {
+  background:
+    radial-gradient(1px 1px at 17px 29px, rgb(232 246 255 / 0.55), transparent),
+    radial-gradient(1px 1px at 103px 151px, rgb(232 246 255 / 0.45), transparent),
+    radial-gradient(1.2px 1.2px at 61px 97px, rgb(232 246 255 / 0.5), transparent);
+  background-size: 131px 173px, 197px 211px, 157px 239px;
+}
+.snow .near {
+  background:
+    radial-gradient(1.8px 1.8px at 40px 60px, rgb(232 246 255 / 0.5), transparent),
+    radial-gradient(2.2px 2px at 190px 260px, rgb(232 246 255 / 0.4), transparent);
+  background-size: 293px 337px, 389px 421px;
+}
+
+/* The seabed. */
+.bed {
+  position: relative;
+  height: clamp(4rem, 8vw, 7rem);
+  pointer-events: none;
+}
+.bed svg {
+  position: absolute;
+  overflow: visible;
+  stroke: var(--outline);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.dunes {
+  inset: auto 0 -1px 0;
+  width: 100%;
+  height: 100%;
+  stroke: none !important;
+}
+.dunes .far {
+  fill: var(--sand-far);
+}
+.dunes .near {
+  fill: var(--sand);
+}
+.kelp {
+  bottom: 30%;
+  height: clamp(10rem, 22vw, 19rem);
+  transform-origin: 50% 100%;
+}
+.kelp path {
+  fill: var(--kelp);
+}
+.kelp .back {
+  fill: var(--kelp-far);
+}
+.kelp.k1 {
+  left: max(0.25rem, calc(var(--gutter) - 6.5rem));
+}
+.kelp.k2 {
+  right: max(0.5rem, calc(var(--gutter) - 2rem));
+}
+.rock {
+  fill: #2c3340;
+}
+.rock.r1 {
+  bottom: 40%;
+  right: calc(var(--gutter) + 8rem);
+  width: clamp(4.5rem, 8vw, 8rem);
+}
+.rock.r2 {
+  bottom: 52%;
+  left: 38%;
+  width: clamp(3rem, 4.5vw, 4.5rem);
+}
+.shell {
+  bottom: 8%;
+  left: 58%;
+  width: 2.2rem;
+  fill: #b9a68a;
+}
+.starfish {
+  bottom: 4%;
+  right: calc(var(--gutter) + 2rem);
+  width: 2.4rem;
+  fill: #c27a62;
+  rotate: -14deg;
+}
+@media (max-width: 40rem) {
+  .rock.r1 {
+    right: 4.5rem;
+  }
+  .rock.r2,
+  .shell {
+    display: none;
+  }
+  .kelp {
+    height: 9rem;
+  }
+}
+
+/* Motion: everything here is driven by scroll position, so nothing moves while you read. */
+@media (prefers-reduced-motion: no-preference) {
+  .pop {
+    animation: pop 1.1s ease-out both;
+  }
+  .pop.b1 { animation-delay: 1.05s; }
+  .pop.b2 { animation-delay: 1.2s; }
+  .pop.b3 { animation-delay: 1.15s; }
+  .pop.b4 { animation-delay: 1.35s; }
+  .pop.b5 { animation-delay: 1.5s; }
+
+  @supports (animation-timeline: scroll()) {
+    .orb { animation: orb-sink linear both; }
+    .cloud.c1 { animation: cloud-a linear both; }
+    .cloud.c2,
+    .gulls { animation: cloud-b linear both; }
+    .stars { animation: stars-fade linear both; }
+    .snow .far { animation: snow-far linear both; }
+    .snow .near { animation: snow-near linear both; }
+    :root .orb,
+    :root .cloud,
+    :root .gulls,
+    :root .stars {
+      animation-timeline: scroll(root);
+      animation-range: 0 100vh;
+    }
+    :root .snow i {
+      animation-timeline: scroll(root);
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .rays i { animation: rays-shift linear both; }
+    .school { animation: school-swim linear both; }
+    .foot { view-timeline-name: --bed; }
+    .kelp { animation: kelp-sway linear both; }
+    .kelp.k2 { animation-name: kelp-sway-b; }
+    :root .rays i,
+    :root .school {
+      animation-timeline: view();
+    }
+    :root .school {
+      animation-range: entry 0% exit 60%;
+    }
+    :root .kelp {
+      animation-timeline: --bed;
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow i {
+    inset: 0;
+  }
+}
+@keyframes pop {
+  0% { opacity: 0; translate: 0 0; scale: 0.4; }
+  25% { opacity: 0.9; }
+  80% { opacity: 0.9; translate: 0 -2.2rem; scale: 1; }
+  100% { opacity: 0; translate: 0 -2.6rem; scale: 1.5; }
+}
+@keyframes orb-sink { to { translate: 0 18vh; } }
+@keyframes cloud-a { to { translate: -6vw 8vh; } }
+@keyframes cloud-b { to { translate: 5vw 4vh; } }
+@keyframes stars-fade { to { opacity: 0; translate: 0 6vh; } }
+@keyframes snow-far { to { translate: 0 -20vh; } }
+@keyframes snow-near { to { translate: 0 -55vh; } }
+@keyframes rays-shift {
+  from { transform: skewX(-22deg) translateX(-3vw); }
+  to { transform: skewX(-10deg) translateX(3vw); }
+}
+@keyframes school-swim {
+  from { translate: 30vw 1rem; }
+  to { translate: -55vw -1rem; }
+}
+@keyframes kelp-sway {
+  0% { rotate: -7deg; }
+  55% { rotate: 4deg; }
+  100% { rotate: -1deg; }
+}
+@keyframes kelp-sway-b {
+  0% { rotate: 6deg; }
+  50% { rotate: -4deg; }
+  100% { rotate: 1deg; }
+}
+
+/* ---------- More life, by depth: jellyfish (~300 m), an anglerfish (~800 m), and what the sand keeps ---------- */
+.invite,
+.tradeoffs,
+.status {
+  isolation: isolate;
+}
+.jelly,
+.angler {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  overflow: visible;
+}
+.jelly .bell {
+  fill: rgb(167 228 253 / 0.14);
+  stroke: rgb(167 228 253 / 0.55);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.jelly .tent {
+  fill: none;
+  stroke: rgb(167 228 253 / 0.4);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+/* Click to make one glow. Only the drawn jelly takes the click (the svg box itself stays click-through), and it
+   sits above the section so the text column never covers it. */
+.jelly {
+  z-index: 1;
+}
+.jelly .jb {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: 50% 20%;
+}
+.jelly .tent {
+  pointer-events: stroke;
+  stroke-width: 1.6;
+}
+/* The halo is a gradient circle, not a CSS filter: a filter on an element inside an svg gets clipped to a box. */
+.jelly .aura {
+  opacity: 0;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.jelly.glow .aura {
+  animation: jelly-glow 2.2s ease-out;
+}
+.jelly.glow .bell {
+  animation: jelly-bell 2.2s ease-out;
+}
+.jelly.glow .tent {
+  animation: jelly-tent 2.2s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jelly.glow .jb {
+    animation: jelly-pulse 700ms cubic-bezier(0.3, 0.7, 0.4, 1);
+  }
+}
+@keyframes jelly-glow {
+  0% { opacity: 0; scale: 0.6; }
+  12% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1.15; }
+}
+@keyframes jelly-bell {
+  12% { fill: rgb(200 255 240 / 0.6); stroke: #e6fff8; }
+}
+@keyframes jelly-tent {
+  12% { stroke: rgb(200 255 240 / 0.95); }
+}
+@keyframes jelly-pulse {
+  25% { scale: 1.08 0.86; translate: 0 2px; }
+  55% { scale: 0.96 1.06; translate: 0 -9px; }
+  100% { scale: 1 1; translate: 0 0; }
+}
+.jelly.j1 {
+  top: 18%;
+  right: max(1rem, calc(var(--gutter) - 3rem));
+  width: clamp(3.5rem, 6vw, 5.5rem);
+}
+.jelly.j2 {
+  top: 8%;
+  right: calc(var(--gutter) + 4rem);
+  width: clamp(2.5rem, 3.5vw, 3.5rem);
+  opacity: 0.7;
+  rotate: 12deg;
+}
+.angler {
+  top: 34%;
+  right: max(1rem, calc(var(--gutter) + 2rem));
+  width: clamp(9rem, 15vw, 14rem);
+}
+.angler .body {
+  fill: #13202f;
+  stroke: rgb(167 228 253 / 0.3);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.angler .stalk {
+  fill: none;
+  stroke: rgb(167 228 253 / 0.35);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.angler .teeth {
+  fill: none;
+  stroke: #e3d8bf;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.angler .eye {
+  fill: #e8f6ff;
+  opacity: 0.85;
+}
+.angler .pupil {
+  fill: var(--abyss);
+  translate: calc(var(--px, -2) * 1px) calc(var(--py, 0) * 1px); /* set by the cursor script; rests looking ahead */
+  transition: translate 200ms ease-out;
+}
+/* While the school faces backwards each fish is mirrored, so its pupils need the x offset mirrored back. */
+.school.back {
+  --fx: -1;
+}
+.angler .bulb {
+  fill: #eaffb0;
+}
+@media (max-width: 56rem) {
+  .jelly.j2,
+  .angler {
+    display: none;
+  }
+  .jelly.j1 {
+    top: 0.5rem;
+    width: 3rem;
+    opacity: 0.6;
+  }
+}
+
+/* What the sand keeps. Bone, wood and gold share Balu's outline like everything else down here. */
+.skull .bone {
+  fill: #e3d8bf;
+}
+.skull .hole {
+  fill: var(--outline);
+  stroke: none;
+}
+.skull .line {
+  fill: none;
+  stroke-width: 2;
+}
+.skull {
+  bottom: 24%; /* between the two dunes: the near one covers the lower part */
+  left: 27%;
+  width: clamp(4rem, 6.5vw, 6.5rem);
+  rotate: 8deg;
+}
+.chest {
+  bottom: 22%;
+  left: 66%;
+  width: clamp(4.5rem, 7vw, 7rem);
+}
+.chest .lid {
+  fill: #6e4526;
+}
+.chest .box {
+  fill: #8a5a32;
+}
+.chest .band {
+  fill: none;
+  stroke-width: 2.5;
+}
+.chest .gold,
+.chest .lock,
+.coins {
+  fill: #f2c14e;
+}
+.chest .glint {
+  fill: #fff3c4;
+  stroke: none;
+}
+.coins {
+  bottom: 4%;
+  left: calc(66% + clamp(4rem, 6.5vw, 6.5rem));
+  width: 2.6rem;
+  stroke-width: 2 !important;
+}
+.bottle {
+  bottom: 7%;
+  left: 45%;
+  width: clamp(3.5rem, 5vw, 5rem);
+  rotate: -8deg;
+}
+.bottle .glass {
+  fill: rgb(167 228 253 / 0.3);
+}
+.bottle .note {
+  fill: #efe6cf;
+  stroke-width: 1.5;
+}
+.bottle .cork {
+  fill: #b98a5a;
+}
+
+/* A fossil in the sand, under the footer's words. */
+.foot-inner > :not(.fossil) {
+  position: relative;
+  z-index: 1;
+}
+.fossil {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 1.25rem;
+  width: min(26rem, 34vw);
+  overflow: visible;
+  opacity: 0.45;
+  pointer-events: none;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fossil .spine {
+  stroke: var(--outline);
+  stroke-width: 11;
+}
+.fossil .spine-bone {
+  stroke: #e3d8bf;
+  stroke-width: 6;
+  stroke-dasharray: 9 4;
+}
+.fossil .ribs,
+.fossil .legs {
+  stroke: #e3d8bf;
+  stroke-width: 4;
+}
+.fossil .head {
+  fill: #e3d8bf;
+  stroke: var(--outline);
+  stroke-width: 3;
+}
+.fossil .socket {
+  fill: var(--outline);
+}
+@media (max-width: 48rem) {
+  .fossil {
+    display: none;
+  }
+}
+@media (max-width: 40rem) {
+  .skull {
+    left: auto;
+    right: 1.5rem;
+    width: 3.75rem;
+  }
+  .bottle,
+  .coins,
+  .rock.r1 {
+    display: none;
+  }
+  .chest {
+    left: 52%;
+    width: 4.25rem;
+  }
+  .starfish {
+    right: auto;
+    left: 34%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .jelly { animation: jelly-drift linear both; }
+    .angler { animation: angler-drift linear both; }
+    .chest .glint { animation: glint linear both; transform-box: fill-box; transform-origin: center; }
+    :root .jelly,
+    :root .angler {
+      animation-timeline: view();
+    }
+    :root .chest .glint {
+      animation-timeline: --bed;
+      animation-range: entry 40% entry 100%;
+    }
+  }
+}
+@keyframes jelly-drift {
+  from { translate: 0 60px; }
+  to { translate: 0 -80px; }
+}
+@keyframes angler-drift {
+  from { translate: 40px 10px; }
+  to { translate: -50px -10px; }
+}
+@keyframes glint {
+  from { scale: 0; opacity: 0; }
+  70% { scale: 1.3; opacity: 1; }
+  to { scale: 1; opacity: 1; }
+}
+
+/* Kelp: an outlined stem with alternating leaves and an air bladder at each leaf's base (that's how giant kelp
+   floats). Seagrass: tufts of tapered blades planted between the two dunes. */
+.kelp .stem-o {
+  fill: none;
+  stroke: var(--outline);
+  stroke-width: 5;
+}
+.kelp .stem {
+  fill: none;
+  stroke: #3c7a5e;
+  stroke-width: 2.4;
+}
+.kelp .leaf {
+  fill: var(--kelp);
+  stroke-width: 2;
+}
+.kelp .back .leaf {
+  fill: var(--kelp-far);
+}
+.kelp .back .stem {
+  stroke: #2a5a4c;
+}
+.kelp .bladder {
+  fill: #7aa860;
+  stroke-width: 1.6;
+}
+.kelp .back .bladder {
+  fill: #577d48;
+}
+.grass {
+  bottom: 33%; /* rooted just under the near dune's crest */
+  width: clamp(3.25rem, 5.5vw, 5.5rem);
+  transform-origin: 50% 100%;
+}
+.grass.g1 { left: 7%; }
+.grass.g2 { left: 19%; width: clamp(2.5rem, 4vw, 4rem); }
+.grass.g3 { left: 36%; }
+.grass.g4 { left: 56%; width: clamp(2.5rem, 3.5vw, 3.5rem); }
+.grass.g5 { left: 77%; }
+.grass.g6 { left: 90%; width: clamp(2.5rem, 4vw, 4rem); }
+@media (max-width: 40rem) {
+  .grass.g2,
+  .grass.g4,
+  .grass.g6 {
+    display: none;
+  }
+  .grass.g3 { left: 40%; }
+  .grass.g5 { left: 74%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .grass { animation: grass-sway linear both; }
+    .grass:nth-of-type(even) { animation-name: grass-sway-b; }
+    :root .grass {
+      animation-timeline: --bed;
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+@keyframes grass-sway {
+  0% { transform: skewX(14deg); }
+  60% { transform: skewX(-8deg); }
+  100% { transform: skewX(-2deg); }
+}
+@keyframes grass-sway-b {
+  0% { transform: skewX(-12deg); }
+  55% { transform: skewX(9deg); }
+  100% { transform: skewX(3deg); }
+}
+
+/* ---------- New Balu poses placed in the page (decorative) ---------- */
+.deep {
+  isolation: isolate;
+}
+.deep-belu {
+  position: absolute;
+  top: clamp(3rem, 7vw, 5rem);
+  right: var(--gutter);
+  z-index: -1;
+  width: clamp(8rem, 14vw, 12rem);
+  height: auto;
+  opacity: 0.95;
+  pointer-events: none;
+  user-select: none;
+}
+.hood-side {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.dev-belu {
+  justify-self: center;
+  width: clamp(8rem, 15vw, 12rem);
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+@media (max-width: 56rem) {
+  .deep-belu,
+  .dev-belu {
+    display: none;
+  }
+}

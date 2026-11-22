@@ -1,0 +1,360 @@
+/* Beluga brand on top of Starlight. Palette: assets/brand/tokens.css (copied by scripts/sync-docs.mjs). */
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Belu Hand";
+  src: url("../assets/BeluHand-Regular.woff") format("woff");
+  font-display: swap;
+}
+
+/* Dark theme. Starlight follows the system setting and offers a dark/light/auto switch in the header;
+   it sets data-theme on <html>, so dark-only values must not leak into the light selector. */
+:root:not([data-theme="light"]) {
+  --sl-color-accent-low: #12233f;
+  --sl-color-accent: var(--belu-signal);
+  --sl-color-accent-high: var(--belu-foam);
+  --sl-color-white: #ffffff;
+  --sl-color-black: #121a26;
+  --sl-color-gray-6: var(--belu-abyss);
+}
+
+/* Light theme */
+:root[data-theme="light"] {
+  --sl-color-accent-low: var(--belu-foam);
+  --sl-color-accent: var(--belu-deep);
+  --sl-color-accent-high: var(--belu-abyss);
+  --sl-color-white: var(--belu-abyss);
+  --sl-color-black: #ffffff;
+}
+
+/* Belu Hand only for display text: it lacks some punctuation (assets/brand/palette.md). */
+.site-title,
+.hero h1,
+.sl-markdown-content h1 {
+  font-family: "Belu Hand", "Nunito", system-ui, sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.emote-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  justify-content: center;
+  align-items: flex-end;
+}
+.emote-row figure {
+  margin: 0;
+  text-align: center;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+.emote-row img {
+  height: 96px;
+  width: auto;
+}
+
+/* ---------- Browser chrome: every native element in brand colors ---------- */
+:root {
+  accent-color: var(--sl-color-accent);
+  caret-color: var(--sl-color-accent);
+  scrollbar-color: var(--sl-color-gray-5) transparent;
+}
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+/* Same selection as the landing page: a translucent tint that keeps the text colour, not a hard block. */
+::selection {
+  background: #2f5878; /* solid, so overlapping line boxes don't stack; no color: text keeps its own */
+}
+:root[data-theme="light"] ::selection {
+  background: #c4dcfc;
+}
+.hero img,
+.site-title img {
+  user-select: none;
+  -webkit-user-select: none;
+}
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+kbd {
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  padding: 0.05em 0.4em;
+  font-size: 0.85em;
+  background: var(--sl-color-gray-6);
+}
+/* Pagefind search modal */
+site-search {
+  --pagefind-ui-primary: var(--sl-color-accent);
+  --pagefind-ui-tag: var(--sl-color-accent-low);
+}
+site-search mark {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-text-accent);
+  border-radius: 0.2em;
+}
+
+/* ---------- Buttons: one bubble-shaped primary, everything else a text link ---------- */
+.sl-link-button {
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+/* Kiro-style blob fill: on hover a white blob floods the button from the bottom and the label turns dark. */
+.sl-link-button.primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0.6rem 1.4rem 1.4rem 1.4rem; /* speech-bubble corner, same as the landing page */
+  background: var(--belu-signal);
+  color: #ffffff;
+  font-weight: 650;
+  transition: color 300ms ease;
+}
+.sl-link-button.primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--belu-white);
+  transform: translateY(60%) scale(0);
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sl-link-button.primary:hover,
+.sl-link-button.primary:focus-visible {
+  color: var(--belu-abyss);
+}
+.sl-link-button.primary:hover::before,
+.sl-link-button.primary:focus-visible::before {
+  transform: translateY(40%) scale(1.6, 2.4);
+}
+/* Same key press as the landing page's buttons: rests on a short shadow, sinks onto it when pressed. */
+.sl-link-button.primary {
+  box-shadow: 0 3px 0 0 rgb(6 11 20 / 0.35);
+  transition:
+    color 300ms ease,
+    translate 120ms ease,
+    box-shadow 120ms ease;
+}
+.sl-link-button.primary:active {
+  translate: 0 3px;
+  box-shadow: 0 0 0 0 rgb(6 11 20 / 0.35);
+}
+.sl-link-button.secondary,
+.sl-link-button.minimal {
+  padding-inline: 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--sl-color-white);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  text-decoration-thickness: 1px;
+}
+.sl-link-button.secondary:hover,
+.sl-link-button.minimal:hover {
+  color: var(--sl-color-text-accent);
+  text-decoration-thickness: 2px;
+}
+
+/* ---------- Motion ---------- */
+
+/* Full-page navigations cross-fade where cross-document View Transitions exist. The theme switch has its own
+   ripple transition (src/components/ThemeSelect.astro). */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+header.header {
+  view-transition-name: site-header;
+}
+#starlight__sidebar {
+  view-transition-name: site-sidebar;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+
+/* Content links: the underline thickens on hover. */
+.sl-markdown-content a:not(.sl-link-button, .sl-anchor-link) {
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-thickness 150ms ease;
+}
+.sl-markdown-content a:not(.sl-link-button, .sl-anchor-link):hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Sidebar: the current page gets a signal-blue edge. */
+.sidebar-content a[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--belu-sky);
+}
+
+/* ---------- Mobile menu: opens as a ripple from the menu button ---------- */
+@media (max-width: 49.99rem) {
+  /* Bars turn into a cross instead of swapping icons. */
+  .sl-menu-button {
+    display: grid !important;
+    place-items: center;
+  }
+  .sl-menu-button svg {
+    grid-area: 1 / 1;
+    display: block !important;
+    transition:
+      opacity 200ms ease,
+      rotate 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      scale 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .sl-menu-button .close-menu {
+    opacity: 0;
+    rotate: -90deg;
+    scale: 0.5;
+  }
+  .sl-menu-button:has(~ :popover-open) .open-menu {
+    opacity: 0;
+    rotate: 90deg;
+    scale: 0.5;
+  }
+  .sl-menu-button:has(~ :popover-open) .close-menu {
+    opacity: 1;
+    rotate: 0deg;
+    scale: 1;
+  }
+  /* While the sheet drains away (.closing), the cross already turns back into bars. */
+  .sl-menu-button:has(~ .closing.closing) .open-menu {
+    opacity: 1;
+    rotate: 0deg;
+    scale: 1;
+  }
+  .sl-menu-button:has(~ .closing.closing) .close-menu {
+    opacity: 0;
+    rotate: -90deg;
+    scale: 0.5;
+  }
+  /* Brand colours instead of Starlight's grey "open" state, and a small press. */
+  .sl-menu-button {
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 200ms ease,
+      color 200ms ease,
+      box-shadow 200ms ease,
+      scale 150ms ease;
+  }
+  .sl-menu-button:active {
+    scale: 0.9;
+  }
+  .sl-menu-button:has(~ :popover-open),
+  :root[data-theme="light"] .sl-menu-button:has(~ :popover-open) {
+    background-color: var(--belu-signal);
+    color: #ffffff;
+    box-shadow: 0 0 0 4px rgb(57 130 245 / 0.25);
+  }
+  /* GitHub link and theme picker sit at the bottom of the sheet, within thumb reach. */
+  #starlight__sidebar .sidebar-content > :has(> .mobile-preferences) {
+    margin-top: auto;
+  }
+  #starlight__sidebar .mobile-preferences {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  #starlight__sidebar {
+    overscroll-behavior: contain;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #starlight__sidebar {
+      --ripple-at: calc(100% - var(--sl-nav-pad-x) - var(--sl-menu-button-size) / 2)
+        calc((var(--sl-menu-button-size) - var(--sl-nav-height)) / 2);
+      clip-path: circle(0 at var(--ripple-at));
+      transition:
+        clip-path 650ms cubic-bezier(0.65, 0, 0.35, 1),
+        overlay 650ms allow-discrete,
+        display 650ms allow-discrete;
+    }
+    #starlight__sidebar:popover-open {
+      clip-path: circle(150vmax at var(--ripple-at));
+    }
+    @starting-style {
+      #starlight__sidebar:popover-open {
+        clip-path: circle(0 at var(--ripple-at));
+      }
+    }
+    /* Closing (set by src/scripts/menu-close.ts): groups fade, then the ripple drains into the button. */
+    #starlight__sidebar.closing.closing:popover-open {
+      clip-path: circle(0 at var(--ripple-at));
+      transition: clip-path 600ms cubic-bezier(0.65, 0, 0.35, 1) 100ms;
+    }
+    #starlight__sidebar.closing.closing:popover-open .sidebar-content > *,
+    #starlight__sidebar.closing.closing:popover-open .top-level > li,
+    #starlight__sidebar.closing.closing:popover-open .mobile-preferences {
+      opacity: 0;
+      translate: 0 -8px;
+      transition:
+        opacity 200ms ease,
+        translate 260ms ease-in;
+      transition-delay: 0ms;
+    }
+    /* Groups slide in one after another once the ripple has spread. */
+    #starlight__sidebar:popover-open .sidebar-content > * {
+      transition:
+        opacity 450ms ease,
+        translate 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #starlight__sidebar:popover-open .top-level > li {
+      transition:
+        opacity 450ms ease,
+        translate 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(1) { transition-delay: 200ms; }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(2) { transition-delay: 270ms; }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(3) { transition-delay: 340ms; }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(4) { transition-delay: 410ms; }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(5) { transition-delay: 480ms; }
+    #starlight__sidebar:popover-open .top-level > li:nth-child(n + 6) { transition-delay: 550ms; }
+    #starlight__sidebar:popover-open .mobile-preferences { transition-delay: 620ms; }
+    /* Closing: everything fades at once, quickly, while the ripple drains back into the button. */
+    #starlight__sidebar:not(:popover-open) .top-level > li,
+    #starlight__sidebar:not(:popover-open) .sidebar-content > * {
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+    @starting-style {
+      #starlight__sidebar:popover-open .top-level > li,
+      #starlight__sidebar:popover-open .sidebar-content > :not(:has(.top-level)),
+      #starlight__sidebar:popover-open .mobile-preferences {
+        opacity: 0;
+        translate: 0 14px;
+      }
+    }
+  }
+}
+
+/* Balu poses inside docs pages (Markdown images of src/assets/belu-*.svg): a small figure beside the text, not a
+   full-width picture. On narrow screens it sits centred above the paragraph instead. */
+.sl-markdown-content img[src*="/belu-"] {
+  float: right;
+  width: clamp(7rem, 20vw, 10.5rem);
+  height: auto;
+  margin: 0 0 0.75rem 1.5rem;
+  user-select: none;
+}
+.sl-markdown-content p:has(> img[src*="/belu-"]) {
+  margin-top: 0;
+}
+@media (max-width: 40rem) {
+  .sl-markdown-content img[src*="/belu-"] {
+    float: none;
+    display: block;
+    margin: 0 auto 1rem;
+  }
+}

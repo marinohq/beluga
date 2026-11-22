@@ -1,0 +1,487 @@
+"""Typed message bodies (spec/app-protocol.md §5). Decoders enforce exact keys, types and limits."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, ClassVar, Self
+
+from beluga.wire.envelope import Envelope, WireError
+from beluga.wire.types import MsgType
+
+ID_LEN = 16
+MAX_HINTS = 16
+MAX_HINT_LEN = 256
+MAX_TEXT = 16384
+MAX_NAME = 255
+MAX_CHUNK = 262144
+DEFAULT_CHUNK = 61440
+MAX_PATH = 1024
+MAX_ENTRIES = 64
+MAX_DISPLAY_NAME = 64
+# Bidirectional formatting characters: they can make a name display as something else.
+_BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def _uint(v: Any, what: str) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        raise WireError(f"{what}: expected uint")
+    return v
+
+
+def _bool(v: Any, what: str) -> bool:
+    if not isinstance(v, bool):
+        raise WireError(f"{what}: expected bool")
+    return v
+
+
+def _bytes(v: Any, what: str, n: int | None = None, max_len: int | None = None) -> bytes:
+    if not isinstance(v, bytes):
+        raise WireError(f"{what}: expected bytes")
+    if n is not None and len(v) != n:
+        raise WireError(f"{what}: expected {n} bytes")
+    if max_len is not None and len(v) > max_len:
+        raise WireError(f"{what}: longer than {max_len} bytes")
+    return v
+
+
+def _text(v: Any, what: str, lo: int, hi: int) -> str:
+    if not isinstance(v, str):
+        raise WireError(f"{what}: expected text")
+    n = len(v.encode())
+    if not lo <= n <= hi:
+        raise WireError(f"{what}: length {n} outside {lo}..{hi}")
+    return v
+
+
+def valid_display_name(name: str) -> bool:
+    """§5: 0-64 UTF-8 bytes, no control characters (C0, DEL, C1) and no bidi formatting."""
+    return len(name.encode()) <= MAX_DISPLAY_NAME and not any(
+        ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F or c in _BIDI for c in name
+    )
+
+
+def _display_name(v: Any) -> str:
+    name = _text(v, "name", 0, MAX_DISPLAY_NAME)
+    if not valid_display_name(name):
+        raise WireError("name: control or bidi formatting character")
+    return name
+
+
+def _hints(v: Any, lo: int = 0) -> tuple[str, ...]:
+    if not isinstance(v, list) or not lo <= len(v) <= MAX_HINTS:
+        raise WireError(f"hints: expected {lo} to {MAX_HINTS} entries")
+    return tuple(_text(h, "hint", 1, MAX_HINT_LEN) for h in v)
+
+
+def _keys(body: dict[int, Any], n: int, what: str) -> None:
+    if set(body) != set(range(n)):
+        raise WireError(f"{what}: expected keys 0..{n - 1}")
+
+
+def valid_file_name(name: str) -> bool:
+    return name not in {".", ".."} and not any(c in name for c in "/\\\x00")
+
+
+def valid_share_path(path: str) -> bool:
+    """§5.4: empty (the root) or `/`-joined valid base names, at most 1024 UTF-8 bytes."""
+    if len(path.encode()) > MAX_PATH:
+        return False
+    if path == "":
+        return True
+    parts = path.split("/")
+    return all(p and len(p.encode()) <= MAX_NAME and valid_file_name(p) for p in parts)
+
+
+def _path(v: Any) -> str:
+    path = _text(v, "path", 0, MAX_PATH)
+    if not valid_share_path(path):
+        raise WireError("path: must be empty or /-joined base names")
+    return path
+
+
+def _entry_name(v: Any, what: str) -> str:
+    name = _text(v, what, 1, MAX_NAME)
+    if not valid_file_name(name):
+        raise WireError(f"{what}: must be a plain base name")
+    return name
+
+
+class Body:
+    TYPE: ClassVar[MsgType]
+
+    def to_body(self) -> dict[int, Any]:
+        raise NotImplementedError
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        raise NotImplementedError
+
+    def envelope(self, mid: bytes | None = None) -> Envelope:
+        if mid is None:
+            return Envelope(t=self.TYPE, body=self.to_body())
+        return Envelope(t=self.TYPE, body=self.to_body(), id=mid)
+
+
+@dataclass(frozen=True, slots=True)
+class Ping(Body):
+    TYPE: ClassVar[MsgType] = MsgType.PING
+    nonce: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.nonce}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "PING")
+        return cls(_uint(body[0], "nonce"))
+
+
+@dataclass(frozen=True, slots=True)
+class Pong(Ping):
+    TYPE: ClassVar[MsgType] = MsgType.PONG
+
+
+@dataclass(frozen=True, slots=True)
+class InviteRedeem(Body):
+    TYPE: ClassVar[MsgType] = MsgType.INVITE_REDEEM
+    secret: bytes
+    hints: tuple[str, ...]
+    name: str = ""  # the invitee's display name, a suggestion for the inviter
+
+    def __repr__(self) -> str:  # the secret must not reach logs
+        return f"InviteRedeem(hints={len(self.hints)})"
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.secret, 1: list(self.hints), 2: self.name}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 3, "INVITE_REDEEM")
+        return cls(_bytes(body[0], "secret", 16), _hints(body[1]), _display_name(body[2]))
+
+
+@dataclass(frozen=True, slots=True)
+class InviteResult(Body):
+    TYPE: ClassVar[MsgType] = MsgType.INVITE_RESULT
+    ok: bool
+    name: str = ""  # the inviter's display name, a suggestion for the invitee
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.ok, 1: self.name}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "INVITE_RESULT")
+        return cls(_bool(body[0], "ok"), _display_name(body[1]))
+
+
+@dataclass(frozen=True, slots=True)
+class Hints(Body):
+    """The sender's current addresses, first on every chat stream it opens (§5.2)."""
+
+    TYPE: ClassVar[MsgType] = MsgType.HINTS
+    hints: tuple[str, ...]
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: list(self.hints)}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "HINTS")
+        return cls(_hints(body[0], lo=1))
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMsg(Body):
+    TYPE: ClassVar[MsgType] = MsgType.CHAT_MSG
+    text: str
+    sent_at_ms: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.text, 1: self.sent_at_ms}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "CHAT_MSG")
+        return cls(_text(body[0], "text", 1, MAX_TEXT), _uint(body[1], "sent_at_ms"))
+
+
+@dataclass(frozen=True, slots=True)
+class ChatAck(Body):
+    TYPE: ClassVar[MsgType] = MsgType.CHAT_ACK
+    acked_id: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.acked_id}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "CHAT_ACK")
+        return cls(_bytes(body[0], "acked_id", ID_LEN))
+
+
+@dataclass(frozen=True, slots=True)
+class FileOffer(Body):
+    TYPE: ClassVar[MsgType] = MsgType.FILE_OFFER
+    file_id: bytes
+    name: str
+    size: int
+    chunk_size: int
+    blake3: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.file_id, 1: self.name, 2: self.size, 3: self.chunk_size, 4: self.blake3}
+
+    @property
+    def chunks(self) -> int:
+        return -(-self.size // self.chunk_size)
+
+    def chunk_len(self, index: int) -> int:
+        return min(self.chunk_size, self.size - index * self.chunk_size)
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 5, "FILE_OFFER")
+        name = _text(body[1], "name", 1, MAX_NAME)
+        if not valid_file_name(name):
+            raise WireError("name: must be a plain base name")
+        chunk = _uint(body[3], "chunk_size")
+        if not 1 <= chunk <= MAX_CHUNK:
+            raise WireError(f"chunk_size: outside 1..{MAX_CHUNK}")
+        return cls(
+            _bytes(body[0], "file_id", ID_LEN),
+            name,
+            _uint(body[2], "size"),
+            chunk,
+            _bytes(body[4], "blake3", 32),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FileAccept(Body):
+    TYPE: ClassVar[MsgType] = MsgType.FILE_ACCEPT
+    file_id: bytes
+    accept: bool
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.file_id, 1: self.accept}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "FILE_ACCEPT")
+        return cls(_bytes(body[0], "file_id", ID_LEN), _bool(body[1], "accept"))
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkReq(Body):
+    TYPE: ClassVar[MsgType] = MsgType.CHUNK_REQ
+    file_id: bytes
+    index: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.file_id, 1: self.index}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "CHUNK_REQ")
+        return cls(_bytes(body[0], "file_id", ID_LEN), _uint(body[1], "index"))
+
+
+@dataclass(frozen=True, slots=True)
+class Chunk(Body):
+    TYPE: ClassVar[MsgType] = MsgType.CHUNK
+    file_id: bytes
+    index: int
+    data: bytes
+
+    def __repr__(self) -> str:  # file contents must not reach logs
+        return f"Chunk(index={self.index}, len={len(self.data)})"
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.file_id, 1: self.index, 2: self.data}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 3, "CHUNK")
+        return cls(
+            _bytes(body[0], "file_id", ID_LEN),
+            _uint(body[1], "index"),
+            _bytes(body[2], "data", max_len=MAX_CHUNK),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FileDone(Body):
+    TYPE: ClassVar[MsgType] = MsgType.FILE_DONE
+    file_id: bytes
+    ok: bool
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.file_id, 1: self.ok}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "FILE_DONE")
+        return cls(_bytes(body[0], "file_id", ID_LEN), _bool(body[1], "ok"))
+
+
+@dataclass(frozen=True, slots=True)
+class ShareWalk(Body):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_WALK
+    path: str
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.path}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "SHARE_WALK")
+        return cls(_path(body[0]))
+
+
+@dataclass(frozen=True, slots=True)
+class ShareRead(ShareWalk):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_READ
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "SHARE_READ")
+        return cls(_path(body[0]))
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    name: str
+    dir: bool
+    size: int
+    mtime: int
+
+    def to_list(self) -> list[Any]:
+        return [self.name, self.dir, self.size, self.mtime]
+
+
+@dataclass(frozen=True, slots=True)
+class ShareStat(Body):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_STAT
+    entry: Entry
+
+    def to_body(self) -> dict[int, Any]:
+        return dict(enumerate(self.entry.to_list()))
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 4, "SHARE_STAT")
+        name = body[0] if body[0] == "" else _entry_name(body[0], "name")
+        if not isinstance(name, str):
+            raise WireError("name: expected text")
+        return cls(
+            Entry(name, _bool(body[1], "dir"), _uint(body[2], "size"), _uint(body[3], "mtime"))
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ShareReaddir(Body):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_READDIR
+    path: str
+    offset: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.path, 1: self.offset}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "SHARE_READDIR")
+        return cls(_path(body[0]), _uint(body[1], "offset"))
+
+
+@dataclass(frozen=True, slots=True)
+class ShareEntries(Body):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_ENTRIES
+    entries: tuple[Entry, ...]
+    more: bool
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: [e.to_list() for e in self.entries], 1: self.more}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "SHARE_ENTRIES")
+        raw = body[0]
+        if not isinstance(raw, list) or len(raw) > MAX_ENTRIES:
+            raise WireError(f"entries: expected at most {MAX_ENTRIES}")
+        entries = []
+        for e in raw:
+            if not isinstance(e, list) or len(e) != 4:
+                raise WireError("entry: expected [name, dir, size, mtime]")
+            entries.append(
+                Entry(
+                    _entry_name(e[0], "entry name"),
+                    _bool(e[1], "dir"),
+                    _uint(e[2], "size"),
+                    _uint(e[3], "mtime"),
+                )
+            )
+        return cls(tuple(entries), _bool(body[1], "more"))
+
+
+class ShareCode:
+    NOT_SHARED = 1
+    NOT_FOUND = 2
+    NOT_DIR = 3
+    IS_DIR = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ShareError(Body):
+    TYPE: ClassVar[MsgType] = MsgType.SHARE_ERROR
+    code: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.code}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "SHARE_ERROR")
+        code = _uint(body[0], "code")
+        if not 1 <= code <= 4:
+            raise WireError("code: outside 1..4")
+        return cls(code)
+
+
+BODIES: dict[int, type[Body]] = {
+    c.TYPE: c
+    for c in (
+        Ping,
+        Pong,
+        InviteRedeem,
+        InviteResult,
+        ChatMsg,
+        ChatAck,
+        Hints,
+        FileOffer,
+        FileAccept,
+        ChunkReq,
+        Chunk,
+        FileDone,
+        ShareWalk,
+        ShareStat,
+        ShareReaddir,
+        ShareEntries,
+        ShareRead,
+        ShareError,
+    )
+}
+
+
+def parse_body(env: Envelope) -> Body:
+    """Decode an envelope's body into its typed form; unknown types raise WireError."""
+    cls = BODIES.get(env.t)
+    if cls is None:
+        raise WireError(f"unknown message type {env.t}")
+    return cls.from_body(env.body)
+
+
+def expect[B: Body](env: Envelope, cls: type[B]) -> B:
+    if env.t != cls.TYPE:
+        raise WireError(f"expected {cls.TYPE.name}, got type {env.t}")
+    return cls.from_body(env.body)

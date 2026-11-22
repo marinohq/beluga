@@ -1,0 +1,11 @@
+# tcbench, the tailcat baseline (beluga-go/internal/bench/tailcat, its own Go module, -tags tailcat; ADR 0002).
+# Build context: beluga-go/internal/bench/tailcat
+FROM docker.io/library/golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY *.go ./
+RUN CGO_ENABLED=0 go build -trimpath -tags tailcat -o /out/tcbench .
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/tcbench /usr/local/bin/tcbench
+ENTRYPOINT ["/usr/local/bin/tcbench"]

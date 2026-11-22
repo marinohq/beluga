@@ -1,0 +1,760 @@
+package node
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
+	"github.com/libp2p/go-libp2p/core/protocol"
+	ma "github.com/multiformats/go-multiaddr"
+
+	"github.com/marino/beluga/beluga-go/internal/chat"
+	"github.com/marino/beluga/beluga-go/internal/discovery/dht"
+	"github.com/marino/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marino/beluga/beluga-go/internal/discovery/lan"
+	"github.com/marino/beluga/beluga-go/internal/filex"
+	"github.com/marino/beluga/beluga-go/internal/identity"
+	"github.com/marino/beluga/beluga-go/internal/nearby"
+	"github.com/marino/beluga/beluga-go/internal/p2p"
+	"github.com/marino/beluga/beluga-go/internal/store"
+	"github.com/marino/beluga/beluga-go/internal/wire"
+)
+
+// ErrUser marks failures whose message is safe to show to the user (no keys, secrets or addresses).
+var ErrUser = errors.New("node")
+
+const (
+	streamTimeout = 30 * time.Second
+	historyLimit  = 1000
+	// DefaultAutoAccept is the largest incoming file accepted without asking the user (spec §5.3).
+	DefaultAutoAccept = 25 << 20
+)
+
+func userErr(msg string) error { return fmt.Errorf("%w: %s", ErrUser, msg) }
+
+// Config configures a node.
+type Config struct {
+	DataDir     string
+	Listen      []string
+	Downloads   string // default <DataDir>/downloads
+	MaxFileSize uint64 // default filex.DefaultMaxSize
+	// AutoAccept is the largest incoming file accepted without asking (default 25 MiB). Larger offers wait for
+	// AcceptFile, at most filex.AcceptTimeout.
+	AutoAccept uint64
+	// Passphrase encrypts the identity at rest (file version 2). Never logged.
+	Passphrase []byte
+	// LAN sends blinded beacons that only contacts recognise and refreshes contacts' addresses from theirs
+	// (spec §7).
+	LAN bool
+	// DHT joins Beluga's private DHT, seeded from contacts only, to find contacts whose addresses changed.
+	DHT bool
+	// PortMap asks the local router to forward a port (UPnP / NAT-PMP).
+	PortMap bool
+	// RelayService lets this node relay for others: "" (off, default), "contacts" or "any" (ADR 0005).
+	RelayService string
+	// BehindNAT treats the node as unreachable from the start, so it reserves relay slots with contacts at once.
+	BehindNAT bool
+	// NoHolePunch turns DCUtR off (testbed: relay-only runs).
+	NoHolePunch bool
+	// Nearby is the Bluetooth nearby channel (nearby.RFCOMM), or its TCP emulation for tests; nil is off.
+	Nearby nearby.Transport
+}
+
+// Message is one chat message (stored in the store's message history).
+type Message struct{ store.Message }
+
+// Public is the API view of a message (spec/local-api.md).
+func (m Message) Public() map[string]any {
+	id, _ := identity.NodeIDOf(m.Contact) //nolint:errcheck // keys are validated before messages exist
+	return map[string]any{
+		"id": hex.EncodeToString(m.ID), "contact": identity.Short(id), "outgoing": m.Outgoing,
+		"text": m.Text, "sent_at_ms": m.SentAtMS, "state": m.State,
+	}
+}
+
+// Node is a running Beluga peer.
+type Node struct {
+	cfg    Config
+	id     *identity.Identity
+	host   host.Host
+	store  *store.Store
+	share  *filex.ShareConfig
+	events broker
+
+	mu            sync.Mutex
+	out           outbox               // guarded by mu (its channel needs no lock)
+	incoming      map[string]int       // guarded by mu; open incoming transfers per contact
+	incomingTotal int                  // guarded by mu
+	offers        map[string]chan bool // guarded by mu; incoming files waiting for the user, by transfer ID
+	pairSecrets   map[string][]byte    // guarded by mu; per contact (hex public key), for LAN beacons
+	relays        relays               // guarded by mu
+
+	strangers *bucket // contact-protocol streams from non-contacts
+
+	lan *lan.Service // nil unless cfg.LAN
+	dht *dht.DHT     // nil unless cfg.DHT
+
+	// life is cancelled by Close; background work (DHT seeding and publishing) runs under it.
+	life context.Context
+	stop context.CancelFunc
+}
+
+// New loads (or creates) the identity and store in cfg.DataDir, starts the libp2p host and
+// mounts the protocol handlers.
+func New(cfg Config) (*Node, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("node: data dir: %w", err)
+	}
+	if err := os.Chmod(cfg.DataDir, 0o700); err != nil { //nolint:gosec // a directory needs the x bit; 0700 is owner-only
+		return nil, fmt.Errorf("node: data dir: %w", err)
+	}
+	if cfg.Downloads == "" {
+		cfg.Downloads = filepath.Join(cfg.DataDir, "downloads")
+	}
+	if cfg.MaxFileSize == 0 {
+		cfg.MaxFileSize = filex.DefaultMaxSize
+	}
+	if cfg.AutoAccept == 0 {
+		cfg.AutoAccept = DefaultAutoAccept
+	}
+	id, err := LoadIdentity(cfg.DataDir, cfg.Passphrase)
+	if err != nil {
+		return nil, err
+	}
+	key, err := id.StoreKey()
+	if err != nil {
+		return nil, err
+	}
+	life, stop := context.WithCancel(context.Background()) //nolint:contextcheck // node lifetime, ended by Close
+	st, err := store.Open(life, cfg.DataDir, key)
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	sh, err := filex.LoadShareConfig(cfg.DataDir)
+	if err != nil {
+		stop()
+		_ = st.Close()
+		return nil, err
+	}
+	h, err := p2p.NewHost(id, p2p.Config{
+		Listen: cfg.Listen, PortMap: cfg.PortMap, RelayService: cfg.RelayService, BehindNAT: cfg.BehindNAT,
+		NoHolePunch: cfg.NoHolePunch,
+		IsContact:   func(pid peer.ID) bool { return isContact(st, pid) },
+	})
+	if err != nil {
+		stop()
+		_ = st.Close()
+		return nil, err
+	}
+	n := &Node{
+		cfg: cfg, id: id, host: h, store: st, share: sh, out: newOutbox(),
+		incoming: map[string]int{}, offers: map[string]chan bool{}, pairSecrets: map[string][]byte{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
+	}
+	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})
+	h.SetStreamHandler(p2p.ProtoContact, n.guard(n.serveContact))
+	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
+	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
+	n.life, n.stop = life, stop
+	go n.runRelays(n.life)
+	go n.runAddressBook(n.life)
+	go n.runOutbox(n.life)
+	if err := n.startNearby(); err != nil {
+		_ = n.Close()
+		return nil, err
+	}
+	if err := n.startDiscovery(); err != nil {
+		_ = n.Close()
+		return nil, err
+	}
+	return n, nil
+}
+
+// startDiscovery starts the opt-in LAN and DHT discovery (internal/discovery). Both only ever help reach contacts.
+func (n *Node) startDiscovery() error {
+	if n.cfg.DHT {
+		d, err := dht.New(n.host)
+		if err != nil {
+			return err
+		}
+		n.dht = d
+		go n.runDHT(n.life)
+	}
+	if n.cfg.LAN {
+		svc, err := lan.Start(lan.Config{
+			Port: n.tcpPort(), OwnKeys: n.ownLANKeys, ContactKeys: n.contactLANKeys, Found: n.onBeacon,
+		})
+		if err != nil {
+			return err
+		}
+		n.lan = svc
+	}
+	return nil
+}
+
+// seedDHT dials the contacts whose stored addresses work, so the DHT starts from them and nobody else.
+func (n *Node) seedDHT(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	var ids []peer.ID
+	for _, c := range n.store.Contacts() {
+		pid, err := p2p.PeerIDFromPub(c.Pub)
+		if err != nil {
+			continue
+		}
+		if addrs, err := p2p.AddrsFor(pid, c.Hints); err == nil && len(addrs) > 0 {
+			n.host.Peerstore().AddAddrs(pid, addrs, peerstore.PermanentAddrTTL)
+			ids = append(ids, pid)
+		}
+	}
+	n.dht.Seed(ctx, n.host, ids)
+	slog.Debug("dht seeded from contacts", "contacts", len(ids), "routing_table", n.dht.Size())
+}
+
+// lanPeer handles a node heard on the LAN: a contact's addresses are refreshed, anyone else is ignored.
+func (n *Node) lanPeer(pi peer.AddrInfo) {
+	pub, err := p2p.PubFromPeerID(pi.ID)
+	if err != nil || !n.store.IsContact(pub) {
+		return
+	}
+	n.host.Peerstore().AddAddrs(pi.ID, pi.Addrs, lanAddrTTL)
+	n.showedUp(pub)
+	slog.Debug("contact found on the LAN", "peer", pi.ID.ShortString()) // never the address itself
+}
+
+// lanAddrTTL is how long an address heard on the LAN is trusted for dialling.
+const lanAddrTTL = 10 * time.Minute
+
+// LoadIdentity reads <dir>/identity.cbor, creating it on first run.
+//
+// With a passphrase the file is kept encrypted (version 2): a new identity is written encrypted, and an existing
+// clear (version 1) file is upgraded in place. Without one, a version 1 file still works but stays in the clear.
+func LoadIdentity(dir string, passphrase []byte) (*identity.Identity, error) {
+	path := filepath.Join(dir, "identity.cbor")
+	data, err := os.ReadFile(path) //nolint:gosec // path is inside the node's own data directory
+	if errors.Is(err, os.ErrNotExist) {
+		id, err := identity.Generate()
+		if err != nil {
+			return nil, err
+		}
+		if len(passphrase) == 0 {
+			slog.Warn("new identity saved without encryption; set BELUGA_PASSPHRASE to encrypt it")
+			return id, id.Save(path)
+		}
+		return id, id.SaveEncrypted(path, passphrase, identity.DefaultKDF)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("identity: load: %w", err)
+	}
+	id, err := identity.ParseWith(data, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	switch v, _ := identity.FileVersionOf(data); {
+	case v == identity.FileVersion && len(passphrase) > 0:
+		if err := id.SaveEncrypted(path, passphrase, identity.DefaultKDF); err != nil {
+			return nil, err
+		}
+		slog.Info("identity file encrypted at rest (upgraded to version 2)")
+	case v == identity.FileVersion:
+		slog.Warn("identity file is not encrypted; set BELUGA_PASSPHRASE to encrypt it")
+	}
+	return id, nil
+}
+
+// Close stops discovery and the host.
+func (n *Node) Close() error {
+	if n.stop != nil {
+		n.stop()
+	}
+	if n.cfg.Nearby != nil {
+		_ = n.cfg.Nearby.Close()
+	}
+	if n.lan != nil {
+		_ = n.lan.Close()
+	}
+	if n.dht != nil {
+		_ = n.dht.Close()
+	}
+	err := n.host.Close()
+	return errors.Join(err, n.store.Close())
+}
+
+// Identity returns the node's identity.
+func (n *Node) Identity() *identity.Identity { return n.id }
+
+// Store returns the node's store.
+func (n *Node) Store() *store.Store { return n.store }
+
+// Hints are this node's addresses for invites.
+func (n *Node) Hints() []string {
+	out := p2p.Hints(n.host, wire.MaxHints, wire.MaxHintLen)
+	if n.cfg.Nearby != nil {
+		if h := n.cfg.Nearby.Hint(); h != "" && len(out) < wire.MaxHints {
+			out = append(out, h)
+		}
+	}
+	for _, h := range n.relayHints() {
+		if len(out) < wire.MaxHints && len(h) <= wire.MaxHintLen && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// Info is the node.info result.
+func (n *Node) Info() map[string]any {
+	nid := n.id.NodeID()
+	return map[string]any{
+		"impl": "beluga-go", "node_id": hex.EncodeToString(nid[:]), "short": identity.Short(nid),
+		"public_key": hex.EncodeToString(n.id.PublicKey()), "listen": n.Hints(), "name": n.store.ProfileName(),
+		"contacts": len(n.store.Contacts()),
+		"links":    n.links(),
+	}
+}
+
+// links reports, per connected contact, whether its connections are direct or relayed (spec/local-api.md). The
+// testbed uses it to see whether hole punching replaced a relayed connection.
+func (n *Node) links() []map[string]any {
+	out := []map[string]any{}
+	for _, c := range n.store.Contacts() {
+		pid, err := p2p.PeerIDFromPub(c.Pub)
+		if err != nil {
+			continue
+		}
+		conns := n.host.Network().ConnsToPeer(pid)
+		if len(conns) == 0 {
+			continue
+		}
+		direct, relayed := 0, 0
+		for _, conn := range conns {
+			if _, err := conn.RemoteMultiaddr().ValueForProtocol(ma.P_CIRCUIT); err == nil {
+				relayed++
+			} else {
+				direct++
+			}
+		}
+		out = append(out, map[string]any{"contact": c.Short(), "direct": direct, "relayed": relayed})
+	}
+	return out
+}
+
+// Subscribe returns an event channel and a cancel function.
+func (n *Node) Subscribe() (<-chan Event, func()) { return n.events.subscribe() }
+
+// stream adds a sliding deadline to a libp2p stream (filex.Deadliner, filex.LongWaiter).
+type stream interface {
+	io.ReadWriteCloser
+	ExtendDeadline()
+	WaitDeadline(d time.Duration)
+}
+
+// p2pStream is a libp2p stream with a sliding deadline.
+type p2pStream struct{ network.Stream }
+
+func (s p2pStream) ExtendDeadline()              { _ = s.SetDeadline(time.Now().Add(streamTimeout)) }
+func (s p2pStream) WaitDeadline(d time.Duration) { _ = s.SetDeadline(time.Now().Add(d)) }
+
+func (n *Node) open(ctx context.Context, pub []byte, hints []string, proto protocol.ID) (stream, error) {
+	pid, err := p2p.PeerIDFromPub(pub)
+	if err != nil {
+		return nil, userErr("bad contact key")
+	}
+	addrs, err := p2p.AddrsFor(pid, hints)
+	if err != nil {
+		return nil, userErr("contact address is not valid for its key")
+	}
+	if n.nearbyHint(hints) {
+		return n.openRace(ctx, pid, pub, addrs, hints, proto)
+	}
+	return n.openP2P(ctx, pid, pub, addrs, proto)
+}
+
+// openP2P opens a libp2p stream, asking the DHT for a fresh record if the stored addresses fail.
+func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, proto protocol.ID) (stream, error) {
+	if len(addrs) == 0 && n.dht == nil {
+		return nil, userErr("peer unreachable")
+	}
+	n.host.Peerstore().AddAddrs(pid, addrs, peerstore.PermanentAddrTTL)
+	p2p.ClearDialBackoff(n.host, pid)
+	ctx, cancel := context.WithTimeout(ctx, streamTimeout)
+	defer cancel()
+	s, err := n.host.NewStream(ctx, pid, proto)
+	if err != nil && n.dht != nil {
+		// The stored addresses failed: fetch the contact's blinded record, then try once more.
+		if found := n.lookupContact(ctx, pub, pid); len(found) > 0 {
+			n.addFound(ctx, pid, found)
+			s, err = n.host.NewStream(ctx, pid, proto)
+		}
+	}
+	if err != nil {
+		slog.Debug("open stream failed", "peer", pid.ShortString(), "err", err)
+		return nil, userErr("peer unreachable")
+	}
+	st := p2pStream{s}
+	st.ExtendDeadline()
+	return st, nil
+}
+
+// nearbyHint reports whether the nearby transport can dial one of the hints.
+func (n *Node) nearbyHint(hints []string) bool {
+	if n.cfg.Nearby == nil {
+		return false
+	}
+	for _, h := range hints {
+		if n.cfg.Nearby.Handles(h) {
+			return true
+		}
+	}
+	return false
+}
+
+// nearbyHeadStart is how long libp2p gets before the nearby channel joins the race. With Wi-Fi off or on another
+// network, libp2p can spend its whole timeout on dead addresses; Bluetooth should not wait for that.
+const nearbyHeadStart = time.Second
+
+// openRace runs libp2p and the nearby channel side by side (nearby after a head start, or at once if libp2p has no
+// address) and keeps the first stream that opens. A second winner is closed.
+func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, hints []string, proto protocol.ID) (stream, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		s   stream
+		err error
+	}
+	results := make(chan result, 2)
+	go func() {
+		s, err := n.openP2P(ctx, pid, pub, addrs, proto)
+		results <- result{s, err}
+	}()
+	go func() {
+		delay := nearbyHeadStart
+		if len(addrs) == 0 {
+			delay = 0
+		}
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			results <- result{nil, ctx.Err()}
+			return
+		}
+		s, err := n.openNearby(ctx, pub, hints, string(proto))
+		results <- result{s, err}
+	}()
+	var last error
+	for got := 1; got <= 2; got++ {
+		r := <-results
+		if r.err == nil {
+			if got == 1 { // the other path is still running: close it if it also wins
+				go func() {
+					if late := <-results; late.err == nil {
+						_ = late.s.Close()
+					}
+				}()
+			}
+			return r.s, nil
+		}
+		last = r.err
+	}
+	slog.Debug("both paths failed", "peer", pid.ShortString(), "err", last)
+	return nil, userErr("peer unreachable")
+}
+
+// SetName sets this node's display name, sent to new contacts (spec §5.1). An empty name clears it.
+func (n *Node) SetName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if !wire.ValidDisplayName(name) {
+		return "", userErr("name: at most 64 bytes, no control or direction characters")
+	}
+	if err := n.store.SetProfileName(n.life, name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+// CreateInvite records and returns a one-time invite URI.
+func (n *Node) CreateInvite(ttl time.Duration) (string, error) {
+	return n.CreateInviteN(ttl, 0)
+}
+
+// CreateInviteN is CreateInvite with at most maxHints addresses (0 = all, up to the protocol's 16), best first:
+// a QR code has to stay small.
+func (n *Node) CreateInviteN(ttl time.Duration, maxHints int) (string, error) {
+	hints := n.Hints()
+	if maxHints > 0 && len(hints) > maxHints {
+		hints = hints[:maxHints]
+	}
+	secret := make([]byte, invite.SecretLen)
+	if _, err := rand.Read(secret); err != nil {
+		return "", fmt.Errorf("node: invite secret: %w", err)
+	}
+	inv := &invite.Invite{
+		Pub: n.id.PublicKey(), Hints: hints, Secret: secret,
+		Exp: uint64(time.Now().Add(ttl).Unix()), //nolint:gosec // future time is positive
+	}
+	if err := n.store.AddInvite(n.life, inv); err != nil {
+		return "", err
+	}
+	return inv.URI()
+}
+
+// AddContact redeems an invite with the inviter (spec/app-protocol.md §5.1).
+func (n *Node) AddContact(ctx context.Context, uri, name string) (store.Contact, error) {
+	inv, err := invite.Parse(uri)
+	if err != nil {
+		return store.Contact{}, userErr("bad invite")
+	}
+	if inv.Expired(time.Now()) {
+		return store.Contact{}, userErr("invite expired")
+	}
+	if string(inv.Pub) == string(n.id.PublicKey()) {
+		return store.Contact{}, userErr("that is your own invite")
+	}
+	s, err := n.open(ctx, inv.Pub, inv.Hints, p2p.ProtoContact)
+	if err != nil {
+		return store.Contact{}, err
+	}
+	defer func() { _ = s.Close() }()
+	env, err := wire.NewEnvelope(&wire.InviteRedeem{Secret: inv.Secret, Hints: n.Hints(), Name: n.store.ProfileName()})
+	if err != nil {
+		return store.Contact{}, err
+	}
+	if err := wire.WriteMessage(s, env); err != nil {
+		return store.Contact{}, userErr("peer unreachable")
+	}
+	reply, err := wire.ReadMessage(s)
+	if err != nil {
+		return store.Contact{}, userErr("no answer from peer")
+	}
+	res, err := wire.Expect[wire.InviteResult](reply)
+	if err != nil {
+		return store.Contact{}, userErr("bad answer from peer")
+	}
+	if !res.OK {
+		return store.Contact{}, userErr("invite was rejected (used or expired)")
+	}
+	// The user's name wins, then the inviter's own suggestion. An existing contact keeps its name unless the user
+	// gave one (store.Put); a new contact without any name gets its short ID.
+	if name == "" && !n.store.IsContact(inv.Pub) {
+		name = n.store.UniqueName(res.Name, inv.Pub)
+	}
+	c := store.Contact{Pub: inv.Pub, Name: name, Hints: inv.Hints}
+	if err := n.store.Put(ctx, c); err != nil {
+		return store.Contact{}, err
+	}
+	c, _ = n.store.Get(inv.Pub)
+	n.events.emit("contact.added", Event{"contact": n.View(c)})
+	return c, nil
+}
+
+func (n *Node) find(ref string) (store.Contact, error) {
+	c, err := n.store.Find(ref)
+	if err != nil {
+		if errors.Is(err, store.ErrAmbiguous) {
+			return c, userErr(fmt.Sprintf("ambiguous contact %q", ref))
+		}
+		return c, userErr(fmt.Sprintf("no contact %q", ref))
+	}
+	return c, nil
+}
+
+// SendFile sends one file to a contact.
+func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
+	c, err := n.find(ref)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return nil, userErr("not a regular file")
+	}
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.Close() }()
+	tid := randHex(8)
+	offer, err := filex.SendFile(s, path, func(done, total uint64) {
+		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
+	})
+	if err != nil {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "out"})
+		if errors.Is(err, filex.ErrDeclined) {
+			return nil, userErr("transfer failed: peer declined the file")
+		}
+		return nil, userErr("transfer failed")
+	}
+	out := map[string]any{"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short()}
+	ev := Event{"direction": "out"}
+	for k, v := range out {
+		ev[k] = v
+	}
+	n.events.emit("file.done", ev)
+	return out, nil
+}
+
+// History returns the last historyLimit messages with a contact, oldest first.
+func (n *Node) History(ref string) ([]Message, error) {
+	c, err := n.find(ref)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := n.store.History(n.life, c.Pub, historyLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Message, len(ms))
+	for i, m := range ms {
+		out[i] = Message{m}
+	}
+	return out, nil
+}
+
+func randHex(nb int) string {
+	b := make([]byte, nb)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// guard authenticates the peer and enforces contact-only access for chat and filex
+// (spec/app-protocol.md §5.1). The stream is closed when the handler returns.
+func (n *Node) guard(serve func(s stream, pub []byte) error) network.StreamHandler {
+	return func(raw network.Stream) {
+		s := p2pStream{raw}
+		pid := raw.Conn().RemotePeer()
+		pub, err := p2p.PubFromPeerID(pid)
+		if err != nil {
+			_ = raw.Reset()
+			return
+		}
+		if !n.store.IsContact(pub) && (raw.Protocol() != p2p.ProtoContact || !n.strangers.allow(time.Now())) {
+			_ = raw.Reset()
+			return
+		}
+		s.ExtendDeadline()
+		if err := serve(s, pub); err != nil {
+			slog.Debug("stream ended", "proto", raw.Protocol(), "peer", pid.ShortString(), "err", err)
+			_ = raw.Reset()
+			return
+		}
+		_ = raw.Close()
+	}
+}
+
+func (n *Node) serveContact(s stream, pub []byte) error {
+	env, err := wire.ReadMessage(s)
+	if err != nil {
+		return err
+	}
+	req, err := wire.Expect[wire.InviteRedeem](env)
+	if err != nil {
+		return err
+	}
+	ok, err := n.store.Redeem(n.life, req.Secret, time.Now())
+	if err != nil {
+		return err
+	}
+	if ok {
+		// A new contact gets the name it suggested; an existing one keeps the user's name (research V2).
+		name := ""
+		if !n.store.IsContact(pub) {
+			name = n.store.UniqueName(req.Name, pub)
+		}
+		if err := n.store.Put(n.life, store.Contact{Pub: pub, Name: name, Hints: req.Hints}); err != nil {
+			return err
+		}
+		c, _ := n.store.Get(pub)
+		n.events.emit("contact.added", Event{"contact": n.View(c)})
+	}
+	res := &wire.InviteResult{OK: ok}
+	if ok { // the name goes only to someone who held a valid invite
+		res.Name = n.store.ProfileName()
+	}
+	reply, err := wire.NewEnvelope(res)
+	if err != nil {
+		return err
+	}
+	return wire.WriteMessage(s, reply)
+}
+
+func (n *Node) serveChat(s stream, pub []byte) error {
+	n.showedUp(pub) // the contact is online and reached us: our pending messages for it can go now
+	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) {
+		s.ExtendDeadline()
+		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: msg.SentAtMS, State: store.StateReceived}}
+		if added, err := n.store.AddMessage(n.life, m.Message); err != nil || !added {
+			return // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
+		}
+		name := ""
+		if c, ok := n.store.Get(pub); ok {
+			name = c.Name
+		}
+		n.events.emit("chat.message", Event{"message": m.Public(), "name": name})
+	}, func(hints []string) {
+		// The contact's own current addresses (spec §5.2) replace the stored ones.
+		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {
+			slog.Debug("contact addresses updated", "count", len(hints)) // never the addresses
+		}
+	})
+}
+
+func (n *Node) serveFilex(s stream, pub []byte) error {
+	env, err := wire.ReadMessage(s)
+	if err != nil {
+		return err
+	}
+	if filex.IsShareRequest(env.T) {
+		return n.serveShare(s, pub, env)
+	}
+	offer, err := wire.Expect[wire.FileOffer](env)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(n.cfg.Downloads, 0o700); err != nil {
+		return err
+	}
+	release, ok := n.admitTransfer(pub)
+	if !ok {
+		return filex.Decline(s, offer, "too many transfers at once")
+	}
+	defer release()
+	if free, known := filex.FreeSpace(n.cfg.Downloads); known && (free < diskReserve || free-diskReserve < offer.Size) {
+		return filex.Decline(s, offer, "not enough disk space")
+	}
+	tid := randHex(8)
+	nid, _ := identity.NodeIDOf(pub) //nolint:errcheck // pub came from a verified peer ID
+	who := identity.Short(nid)
+	if offer.Size > n.cfg.AutoAccept && offer.Size <= n.cfg.MaxFileSize && !n.askUser(s, tid, pub, offer) {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
+		return filex.Decline(s, offer, "the user declined or did not answer")
+	}
+	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
+		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
+	})
+	if err != nil {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
+		return err
+	}
+	n.events.emit("file.done", Event{
+		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
+		"size": offer.Size, "path": path,
+	})
+	return nil
+}
+
+// PeerID is the node's libp2p peer ID (for tests and diagnostics).
+func (n *Node) PeerID() peer.ID { return n.host.ID() }

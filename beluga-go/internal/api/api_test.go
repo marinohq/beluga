@@ -1,0 +1,143 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/marino/beluga/beluga-go/internal/node"
+)
+
+func shortTemp(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "bga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	return d
+}
+
+func start(t *testing.T) (*node.Node, string) {
+	t.Helper()
+	dir := shortTemp(t)
+	n, err := node.New(node.Config{DataDir: dir, Listen: []string{"/ip4/127.0.0.1/tcp/0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = n.Close() })
+	sock := filepath.Join(dir, "api.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	srv, err := Listen(ctx, Adapt(n), sock)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return n, sock
+}
+
+func dial(t *testing.T, sock string) *Client {
+	t.Helper()
+	c, err := Dial(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func TestRoundTrip(t *testing.T) {
+	t.Parallel()
+	_, sockA := start(t)
+	_, sockB := start(t)
+	if fi, err := os.Stat(sockA); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode: %v %v", fi, err)
+	}
+	ca, cb := dial(t, sockA), dial(t, sockB)
+
+	var info map[string]any
+	if err := ca.Call("node.info", nil, &info); err != nil || info["impl"] != "beluga-go" {
+		t.Fatalf("info: %v %v", info, err)
+	}
+	var inv struct{ URI string }
+	if err := ca.Call("invite.create", map[string]any{"ttl_s": 600}, &inv); err != nil {
+		t.Fatal(err)
+	}
+	var added map[string]any
+	if err := cb.Call("contact.add", map[string]any{"uri": inv.URI, "name": "alice"}, &added); err != nil {
+		t.Fatal(err)
+	}
+	if added["name"] != "alice" || added["verified"] != false {
+		t.Fatalf("added: %v", added)
+	}
+	var sa, sb map[string]any
+	if err := cb.Call("contact.safety", map[string]any{"contact": "alice"}, &sb); err != nil {
+		t.Fatal(err)
+	}
+	var cs struct{ Contacts []map[string]any }
+	if err := ca.Call("contact.list", nil, &cs); err != nil || len(cs.Contacts) != 1 {
+		t.Fatalf("list: %v %v", cs, err)
+	}
+	if err := ca.Call("contact.safety", map[string]any{"contact": cs.Contacts[0]["short"]}, &sa); err != nil {
+		t.Fatal(err)
+	}
+	if sa["safety_number"] != sb["safety_number"] || len(strings.Fields(sb["safety_number"].(string))) != 12 {
+		t.Fatalf("safety numbers differ: %v / %v", sa, sb)
+	}
+	var ver map[string]any
+	if err := cb.Call("contact.verify", map[string]any{"contact": "alice", "verified": true}, &ver); err != nil || ver["verified"] != true {
+		t.Fatalf("verify: %v %v", ver, err)
+	}
+	if err := cb.Call("contact.verify", map[string]any{"contact": "alice"}, &ver); err == nil {
+		t.Fatal("contact.verify without verified succeeded")
+	}
+
+	events := dial(t, sockA)
+	if err := events.Subscribe(); err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := cb.Call("chat.send", map[string]any{"contact": "alice", "text": "via api"}, &sent); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		ev, err := events.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev["type"] == "chat.message" {
+			if ev["message"].(map[string]any)["id"] != sent["id"] {
+				t.Fatalf("event for another message: %v", ev)
+			}
+			break
+		}
+	}
+	var hist struct{ Messages []map[string]any }
+	if err := cb.Call("chat.history", map[string]any{"contact": "alice"}, &hist); err != nil || len(hist.Messages) != 1 {
+		t.Fatalf("history: %v %v", hist, err)
+	}
+
+	codes := map[string]int{"chat.send": CodeNode, "invite.create": CodeInvalidParams, "no.such": CodeMethodNotFound}
+	params := map[string]any{
+		"chat.send":     map[string]any{"contact": "nobody", "text": "x"},
+		"invite.create": map[string]any{"ttl_s": 1},
+		"no.such":       nil,
+	}
+	for m, want := range codes {
+		var rpcErr *Error
+		if err := cb.Call(m, params[m], nil); !errors.As(err, &rpcErr) || rpcErr.Code != want {
+			t.Fatalf("%s: got %v, want code %d", m, err, want)
+		}
+	}
+}

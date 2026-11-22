@@ -1,0 +1,303 @@
+# Beluga Application Protocol — v0 (shared)
+
+Status: **P0 frozen for identity, envelope, framing and invites.** Protocols are at **0.2.0** (2026-11-20): display
+names in the contact protocol, HINTS on chat streams, and a receiver that may ask its user before accepting a file.
+0.1.0 never shipped, so 0.2.0 replaces it without a transition period (ADR 0012).
+Implemented by beluga-go (over libp2p streams) and beluga-py (over `py-transport`). Golden vectors: `vectors/`.
+
+All CBOR is **deterministic** (RFC 8949 §4.2.1: definite lengths, shortest integer forms, sorted map keys).
+Every map in this protocol uses small unsigned integer keys (0–23), so all conforming encoders produce identical bytes.
+Decoders **must reject** non-deterministic encodings (decode, re-encode, compare).
+
+## 1. Identity
+
+| Item | Definition |
+|------|------------|
+| Secret | Ed25519 seed, 32 bytes (RFC 8032) |
+| Public key | Ed25519 public key, 32 bytes. In Go it is also the libp2p PeerID key |
+| NodeID | `SHA-256(public_key)`, 32 bytes. `short` form = lowercase hex of the first 8 bytes |
+| File | `identity.cbor`, file mode `0600`. Version 1: CBOR `{0: 1, 1: seed}` (seed in the clear). Version 2: encrypted (§1.1) |
+
+### 1.1 Identity file version 2 (encrypted at rest)
+
+CBOR `{0: 2, 1: kdf, 2: nonce, 3: ciphertext}`, with `kdf` = `{0: salt, 1: memory_kib, 2: passes, 3: lanes}`.
+
+| Field | Rule |
+|-------|------|
+| `salt` | 16 random bytes, new each time the file is written |
+| `memory_kib`, `passes`, `lanes` | Argon2id cost (RFC 9106). Default `65536, 3, 4` (RFC 9106 §4, second recommended option). Readers reject `lanes` or `passes` outside 1–16 and `memory_kib` outside `8·lanes` to `1048576`, before deriving anything |
+| `nonce` | 12 random bytes |
+| `ciphertext` | 48 bytes: ChaCha20-Poly1305 (RFC 8439) of the 32-byte seed |
+
+- Key: `Argon2id(password = passphrase as UTF-8, salt, passes, memory_kib, lanes, tag length 32)`.
+- AEAD associated data: the deterministic CBOR of `{0: 2, 1: kdf, 2: nonce}`, so changing any cost parameter, the
+  salt or the nonce makes decryption fail.
+- A missing or wrong passphrase and an altered file all fail the same way (the tag does not verify). Implementations
+  report them as one error and never say which.
+- The passphrase comes from `--passphrase-file` (first line) or `BELUGA_PASSPHRASE`. With one, a node writes new
+  identities as version 2 and rewrites an existing version 1 file as version 2. Without one, version 1 still loads.
+- Golden vectors: `vectors/identity.json` → `encrypted` (valid files and files that must be rejected).
+
+The Go node also seals its local store (contacts, invites, the profile and message history) with a key derived from
+this seed (ADR 0013), so the store is as protected as this file. The store is local state, not wire format. The
+Python prototype keeps contacts and invites in `0600` JSON files.
+
+### 1.2 Safety number (verifying a contact)
+
+Two contacts compare a **safety number** in person or over a call to check that each holds the other's real public
+key. It is computed locally from the two public keys and never sent, so it adds nothing to the wire.
+
+| Step | Definition |
+|------|------------|
+| Half | for one public key `pk`: `d = SHA-512("beluga safety v1" ‖ pk)`, then 5200 times `d = SHA-512(d ‖ pk)`. Bytes `d[0:30]` as six 5-byte big-endian integers, each `mod 100000`, written as 5 decimal digits with leading zeros: 30 digits |
+| Number | the two halves (yours and the contact's) sorted as strings, smaller first: 60 digits |
+| Display | twelve groups of five digits separated by spaces (`12345 67890 …`) |
+
+- Both sides get the same number. Someone who redeemed an intercepted invite (§4), or who sits between two people
+  with invites of their own, holds a different key, so at least one half differs on each side.
+- Each half depends on one key only, so an attacker has to find a key whose half equals a given one (about 2^100
+  tries, each 5201 hashes), not merely two keys of their own whose numbers collide.
+- Clients offer the comparison right after an invite is redeemed. A contact the user confirmed is stored as
+  verified (local state, `contact.verify` in `local-api.md`); a contact's key never changes, so neither does its
+  number.
+- Golden vectors: `vectors/safety.json`.
+
+## 2. Envelope
+
+CBOR map:
+
+| key | name | type | rule |
+|-----|------|------|------|
+| 0 | v | uint | protocol version, currently `0` |
+| 1 | t | uint | message type (§5) |
+| 2 | id | bytes | exactly 16 bytes, random per message |
+| 3 | body | map | type-specific, integer keys |
+
+The map must contain exactly these four keys.
+
+## 3. Framing and padding
+
+```
+message = len:u32be ‖ padded
+padded  = pad_len:u16be ‖ envelope_cbor ‖ zero[pad_len]
+```
+
+- `len(padded)` is the smallest bucket ≥ `2 + len(envelope_cbor)` from **256, 1024, 4096, 16384, 65536**.
+  Above 65536 it rounds up to the next multiple of 65536.
+- Padding bytes are zero. Decoders reject non-zero padding, `pad_len > len(padded) − 2`, and any `len(padded)` that is
+  not the canonical bucket for its content (so the sender cannot pick sizes).
+- `len ≤ 1 MiB` (`1048576`). Larger messages are rejected before allocating.
+
+## 4. Invite
+
+```
+beluga://invite/<base32>
+```
+
+- `base32` = RFC 4648 alphabet, **lowercase, no padding**, of CBOR `{0: 1, 1: pub, 2: hints, 3: secret, 4: exp}`.
+
+| key | name | type |
+|-----|------|------|
+| 0 | version | uint, `1` |
+| 1 | pub | bytes(32), inviter's Ed25519 public key |
+| 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty |
+| 3 | secret | bytes(16), one-time secret, proves the invite on first contact |
+| 4 | exp | uint, expiry as Unix seconds |
+
+Decoders accept upper- or lowercase base32, reject an unknown version, wrong lengths and trailing data.
+Expiry is checked against the caller's clock.
+
+## 5. Message types
+
+| t | name | body (integer keys) | protocol |
+|---|------|---------------------|----------|
+| 1 | PING | `{0: nonce uint}` | any |
+| 2 | PONG | `{0: nonce uint}` | any |
+| 3, 4 | *retired* | 0.1.0's INVITE_REDEEM and INVITE_RESULT; never reused, rejected like any unknown type | |
+| 5 | INVITE_REDEEM | `{0: secret bytes(16), 1: hints [text], 2: name text}` | `/beluga/contact/0.2.0` |
+| 6 | INVITE_RESULT | `{0: ok bool, 1: name text}` | `/beluga/contact/0.2.0` |
+| 10 | CHAT_MSG | `{0: text, 1: sent_at_ms uint}` | `/beluga/chat/0.2.0` |
+| 11 | CHAT_ACK | `{0: acked_id bytes(16)}` | `/beluga/chat/0.2.0` |
+| 12 | HINTS | `{0: hints [text]}` | `/beluga/chat/0.2.0` |
+| 20 | FILE_OFFER | `{0: file_id bytes(16), 1: name text, 2: size uint, 3: chunk_size uint, 4: blake3 bytes(32)}` | `/beluga/filex/0.2.0` |
+| 21 | FILE_ACCEPT | `{0: file_id bytes(16), 1: accept bool}` | `/beluga/filex/0.2.0` |
+| 22 | CHUNK_REQ | `{0: file_id bytes(16), 1: index uint}` | `/beluga/filex/0.2.0` |
+| 23 | CHUNK | `{0: file_id bytes(16), 1: index uint, 2: data bytes}` | `/beluga/filex/0.2.0` |
+| 24 | FILE_DONE | `{0: file_id bytes(16), 1: ok bool}` | `/beluga/filex/0.2.0` |
+| 30 | SHARE_WALK | `{0: path text}` | `/beluga/filex/0.2.0` |
+| 31 | SHARE_STAT | `{0: name text, 1: dir bool, 2: size uint, 3: mtime uint}` | `/beluga/filex/0.2.0` |
+| 32 | SHARE_READDIR | `{0: path text, 1: offset uint}` | `/beluga/filex/0.2.0` |
+| 33 | SHARE_ENTRIES | `{0: entries [[name text, dir bool, size uint, mtime uint]], 1: more bool}` | `/beluga/filex/0.2.0` |
+| 34 | SHARE_READ | `{0: path text}` | `/beluga/filex/0.2.0` |
+| 35 | SHARE_ERROR | `{0: code uint}` | `/beluga/filex/0.2.0` |
+
+Every body must contain exactly the listed keys with the listed types. Decoders reject anything else, including
+unknown keys, so the vectors pin one encoding per message. Unknown `t` values close the stream. A message type
+number is never reused for a different body: a changed body gets a new number (ADR 0012).
+
+Body limits, checked on decode:
+
+| Field | Rule |
+|-------|------|
+| INVITE_REDEEM `hints` | at most 16 entries, each 1–256 UTF-8 bytes |
+| HINTS `hints` | 1–16 entries, each 1–256 UTF-8 bytes (§4 hint formats) |
+| INVITE_REDEEM, INVITE_RESULT `name` | 0–64 UTF-8 bytes; no control characters (U+0000–U+001F, U+007F–U+009F) and no bidirectional formatting characters (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069). Empty means no name |
+| CHAT_MSG `text` | 1–16384 UTF-8 bytes |
+| FILE_OFFER `name` | 1–255 UTF-8 bytes; no `/`, `\` or NUL; not `.` or `..` |
+| FILE_OFFER `chunk_size` | 1–262144 |
+| CHUNK `data` | at most 262144 bytes |
+| SHARE_* `path` | 0–1024 UTF-8 bytes; empty is the share root; otherwise components joined by `/`, each a valid FILE_OFFER `name` (so no empty component, no leading or trailing `/`, no `.` or `..`) |
+| SHARE_STAT `name` | empty for the root, otherwise a valid FILE_OFFER `name` |
+| SHARE_ENTRIES `entries` | at most 64; each a 4-element array with a valid FILE_OFFER `name`; `size` is 0 for directories |
+| SHARE_ERROR `code` | 1 not shared, 2 not found, 3 not a directory, 4 is a directory |
+
+### 5.1 Contact protocol (`/beluga/contact/0.2.0`)
+
+First contact after an out-of-band invite (§4). The invitee opens the stream to the inviter, whose public key it
+already knows from the invite, so the transport handshake authenticates the inviter.
+
+1. Invitee → INVITE_REDEEM with the invite's `secret`, the invitee's own address hints, and its display name (or "").
+2. Inviter compares the secret in constant time with its unexpired, unused invites. On a match it marks the invite
+   used (one-time), stores the invitee's authenticated public key and hints as a contact, and replies
+   INVITE_RESULT `{0: true, 1: <the inviter's display name>}`. Otherwise it replies `{0: false, 1: ""}`: the
+   inviter's name goes only to someone who held a valid invite.
+3. Either side closes. On `true` the invitee stores the inviter as a contact.
+
+Display names are suggestions, chosen by the person they name. A node uses a received name only for a **new**
+contact, and only when its user gave none. It never renames an existing contact. If another contact already has the
+name, it appends ` 2`, ` 3`… so names stay usable as references.
+
+Only this protocol accepts peers that are not contacts. Chat and filex streams from non-contacts are reset.
+
+### 5.2 Chat protocol (`/beluga/chat/0.2.0`)
+
+The node that opens a chat stream first writes HINTS with its own current addresses (if it has any), then CHAT_MSG.
+HINTS has no reply. The receiver replaces its stored hints for that contact with them, so a contact whose IP or port
+changed is reachable again after either side restarts. A HINTS message anywhere but first closes the stream.
+
+The sender writes CHAT_MSG; the receiver answers each one with CHAT_ACK carrying the CHAT_MSG envelope `id`.
+A stream may carry many messages. `sent_at_ms` is the sender's clock and is display-only.
+
+A sender may resend a message whose ACK it never got, with the same envelope `id`. Receivers ACK every CHAT_MSG
+but treat a repeated `id` from the same contact as the same message: they record and show it once. Both nodes
+remember at least the last 4096 IDs per contact.
+
+### 5.3 File exchange (`/beluga/filex/0.2.0`)
+
+One file per stream. The receiver pulls chunks, so it controls the pace.
+
+1. Sender → FILE_OFFER. `size` in bytes; `blake3` = BLAKE3-256 of the whole file; `name` is a base name only.
+2. Receiver → FILE_ACCEPT. On `accept: false` both sides close. The receiver may first ask its user: senders wait up
+   to **10 minutes** for FILE_ACCEPT. Both nodes accept files up to 25 MiB without asking and ask above that (local
+   policy, not wire format); an unanswered offer is declined after 10 minutes.
+3. Receiver → CHUNK_REQ for indices `0 … ceil(size / chunk_size) − 1`, with at most 8 requests outstanding.
+   Sender → CHUNK for each request, in request order. Chunk `i` holds bytes `[i·chunk_size, min(size, (i+1)·chunk_size))`.
+   A request for an index out of range, or a chunk of the wrong length, ends the transfer.
+4. Receiver checks BLAKE3 over the received bytes → FILE_DONE `{1: ok}`. Both sides close.
+
+All `file_id` values on a stream must equal the offer's. The default `chunk_size` is 61440, so a CHUNK fits the
+65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: above a local size limit,
+when too many transfers are open, or when disk space is short. The sender only learns that the offer was declined.
+
+### 5.4 Shared folder (`/beluga/filex/0.2.0`, ADR 0008)
+
+A node may share one folder, read-only, with the contacts it chooses (off by default). The operations mirror 9P:
+walk and stat, read a directory, read a file. A stream whose first message is a SHARE_* request is a browse stream;
+one whose first message is FILE_OFFER is §5.3.
+
+1. Browser → SHARE_WALK `path` → owner replies SHARE_STAT for that entry.
+2. Browser → SHARE_READDIR `path, offset` → owner replies SHARE_ENTRIES with up to 64 entries starting at `offset`,
+   in ascending byte order of name, and `more` if entries remain. `offset` past the end gives an empty list.
+3. Browser → SHARE_READ `path` → owner replies FILE_OFFER for that file, and the stream continues as §5.3 from step 2
+   (FILE_ACCEPT, CHUNK_REQ …, FILE_DONE). The transfer ends the stream.
+
+Requests 1 and 2 may repeat on one stream, answered in order. Any failure is answered with SHARE_ERROR and the
+stream stays open: code 1 if this contact is not allowed or nothing is shared (for every request), 2 if a path does
+not exist, 3 for READDIR on a file, 4 for READ on a directory. Only regular files and directories are visible:
+owners resolve paths component by component without following symbolic links, and leave out symbolic links and
+special files from listings, so no request reaches outside the shared folder. `mtime` is Unix seconds.
+
+## 6. Rendezvous (DHT, P2)
+
+A node publishes its current addresses for each contact under a key that only that contact can compute, encrypted so
+that only that contact can read it. DHT peers see random-looking keys and ciphertext of fixed sizes, and cannot tell
+whose record it is or who looks it up. The Go node publishes and fetches records when started with `--dht`. Python has
+no DHT (out of scope) and implements the derivation and record codec for the vectors only.
+
+**Pair secret.** Both contacts compute it from their identities, with no extra state:
+
+```
+dh          = X25519(x25519_priv(my_seed), x25519_pub(their_pub))     # Ed25519 → X25519 map, as for Noise (§1)
+pair_secret = HKDF-SHA256(ikm=dh, salt="", info="beluga/pair" ‖ lo_pub ‖ hi_pub, L=32)
+```
+
+`lo_pub`/`hi_pub` are the two Ed25519 public keys in ascending byte order, so both sides get the same value. An
+all-zero `dh` is rejected.
+
+**Record keys.** Time is split into epochs of one day, `epoch = floor(unix_seconds / 86400)`. For publisher `P`:
+
+```
+okm      = HKDF-SHA256(ikm=pair_secret, salt=epoch_u64be, info="beluga/rdv" ‖ pub_P, L=64)
+key_id   = okm[0:32]            # DHT key: "/beluga-rdv/" ‖ key_id (raw bytes)
+aead_key = okm[32:64]
+```
+
+Including `pub_P` gives each direction of a pair its own record.
+
+**Record value.** `nonce(12) ‖ ChaCha20-Poly1305(aead_key, nonce, padded, ad=key_id)`, where `padded` is
+`pad_len:u16be ‖ body_cbor ‖ zero[pad_len]` with the §3 rules, bucket 256 or 1024, and `body_cbor` is
+`{0: published uint (Unix seconds), 1: hints array of text}`, with 1–16 hints of at most 256 bytes each (§4 format).
+The nonce is random. A record is therefore exactly 284 or 1052 bytes.
+
+- DHT peers validate only the key length (32 bytes after the namespace) and the value length (284 or 1052). They
+  cannot check anything else, so a malicious peer can drop or replace records: that blocks a lookup, but cannot
+  forge addresses.
+- Readers try the current epoch, then the previous one. They reject records that fail to decrypt, have non-canonical
+  padding, unknown or missing keys, an empty or oversized hint list, or `published` more than one epoch in the future.
+- Publishers republish every 30 minutes and when the epoch changes.
+
+## 7. LAN beacon
+
+Contacts on one network find each other with UDP multicast that nobody else can read. Both nodes send and understand
+this format; it replaces the Python prototype's version 0 beacon (public key in the clear) and the Go node's mDNS.
+
+- Group `239.255.66.85`, UDP port `7402` (administratively scoped, RFC 2365), multicast TTL `1`. A node sends on start
+  and every 15 s. LAN discovery is on by default.
+- Beacon = deterministic CBOR `{0: 1, 1: nonce bytes(16), 2: port uint, 3: transport uint, 4: tags [bytes(8)]}`, at
+  most 1024 bytes. `port` is 1–65535: the TCP port to dial. `transport` is `0` for the Python transport profile and
+  `1` for libp2p; a node ignores beacons for the other transport (ADR 0004).
+- `nonce` is fresh and random for every beacon. For each contact `C`, a sender `S` adds one tag:
+
+```
+lan_key = HKDF-SHA256(ikm=pair_secret(S, C), salt="", info="beluga/lan" ‖ pub_S, L=32)    # §6 pair secret
+tag     = HMAC-SHA256(lan_key, nonce)[0:8]
+```
+
+- The tags are padded with random filler to 8, 16, 32 or 64 entries (the smallest that fits), then sorted in ascending
+  byte order; tags are distinct. A node with more than 64 contacts sends several beacons per round, each with its own
+  nonce. A node with no contacts still sends one beacon of filler.
+- Decoders reject anything else: another version, wrong lengths, a tag count that isn't a bucket, unsorted or repeated
+  tags, unknown or missing keys, an unknown transport, a non-canonical encoding.
+- A receiver computes, for each of its contacts `C`, the tag `C` would have made for it (`lan_key` with `pub_C`) and
+  looks for it in the beacon. A match means contact `C` is at `<sender IP>:<port>`; it tries that address first, for 10
+  minutes. Its own beacons never match (their tags use its own public key).
+
+A stranger sees that a Beluga node is on the network, its port, its transport and the size bucket of its contact list,
+but nothing that stays the same from one beacon to the next. A forged or replayed beacon can only make a dial fail:
+the handshake still checks the contact's key. Golden vectors: `vectors/lan.json`.
+
+## 8. Vectors
+
+| File | Covers |
+|------|--------|
+| `identity.json` | seed → public key → NodeID → short → file bytes (seed = RFC 8032 test 1) |
+| `envelope.json` | envelope fields → CBOR → padded → message bytes, and back |
+| `padding.json` | bucket boundaries + invalid inputs that must be rejected |
+| `invite.json` | invite fields ↔ URI, and invalid URIs |
+| `messages.json` | one valid body per message type (§5) → message bytes, and invalid bodies |
+| `rendezvous.json` | two seeds → pair secret → per-epoch keys → sealed record, and records that must be rejected (§6) |
+| `safety.json` | two public keys → each half → safety number (§1.2), the same from either side |
+| `lan.json` | pair secret → each direction's `lan_key` → tag → a whole beacon, and beacons that must be rejected (§7) |
+| `py-transport.json` | a whole XX and IK session of the Python transport profile, byte for byte (spec/py-transport.md; Go's Bluetooth channel) |
+
+Vectors are generated by `beluga-py/scripts/gen_vectors.py` and checked in. Both implementations' tests load them.
