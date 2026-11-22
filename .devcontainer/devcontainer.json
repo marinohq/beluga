@@ -1,0 +1,20 @@
+{
+  "name": "Beluga",
+  "build": { "dockerfile": "Containerfile", "context": "." },
+  "remoteUser": "dev",
+  "workspaceFolder": "/work",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "postCreateCommand": "make setup",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "charliermarsh.ruff",
+        "ms-python.python",
+        "svelte.svelte-vscode",
+        "astro-build.astro-vscode",
+        "editorconfig.editorconfig"
+      ]
+    }
+  }
+}

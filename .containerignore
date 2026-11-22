@@ -1,0 +1,14 @@
+# Build context for .devcontainer/test.Containerfile (the repository root): sources only.
+localspace/
+**/node_modules/
+**/.venv/
+**/bin/
+**/dist/
+**/.task/
+**/test-results/
+**/playwright-report/
+**/__pycache__/
+**/.astro/
+beluga-go/desktop/frontend/bindings/
+.env
+.env.*

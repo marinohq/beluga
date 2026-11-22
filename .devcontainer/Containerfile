@@ -1,0 +1,42 @@
+# Beluga dev container: every toolchain the repository uses, pinned to the versions CI and the docs assume.
+# Used by VS Code ("Reopen in Container", devcontainer.json) and as the base of the test container
+# (test.Containerfile, `make container-check`). Build context: .devcontainer/
+FROM docker.io/library/ubuntu:24.04
+
+ARG GO_VERSION=1.26.2
+ARG NODE_VERSION=22.22.2
+ARG PNPM_VERSION=12.5.1
+ARG WAILS_VERSION=v3.1.0
+ARG PLAYWRIGHT_VERSION=1.65.1
+ARG TARGETARCH
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PATH=/usr/local/go/bin:/home/dev/go/bin:$PATH \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_LINK_MODE=copy
+
+# Build tools; GTK 4 + WebKitGTK 6.0 for the desktop app (Wails v3); potrace for assets/tools; shellcheck for `make lint`.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git make build-essential pkg-config xz-utils sudo \
+      libgtk-4-dev libwebkitgtk-6.0-dev potrace shellcheck jq \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
+    && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" | tar -C /usr/local -xz \
+    && node_arch=$([ "$arch" = amd64 ] && echo x64 || echo "$arch") \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz" \
+       | tar -C /usr/local --strip-components=1 -xJ \
+    && npm install -g "pnpm@${PNPM_VERSION}" \
+    && npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium-headless-shell \
+    && rm -rf /var/lib/apt/lists/* /root/.npm
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.8 /uv /uvx /usr/local/bin/
+RUN uv python install 3.14
+
+# A normal user (uid 1000, like most desktops) so files in a mounted checkout keep your ownership.
+RUN userdel -r ubuntu 2>/dev/null; useradd -m -u 1000 -s /bin/bash dev \
+    && echo "dev ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
+USER dev
+RUN go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
+WORKDIR /work

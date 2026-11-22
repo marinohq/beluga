@@ -3,3 +3,7 @@ bin/
 dist/
 *.test
 *.out
+desktop/bin/
+desktop/frontend/node_modules/
+desktop/frontend/dist/
+desktop/frontend/test-results/
