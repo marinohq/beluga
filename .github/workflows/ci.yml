@@ -132,7 +132,8 @@ jobs:
       - run: bash frontend/e2e/run.sh
 
   repo:
-    # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner).
+    # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the
+    # testbed, Bash in it, and only `#!/usr/bin/env bash` or `#!/bin/sh` shebangs (Makefile lint-repo).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

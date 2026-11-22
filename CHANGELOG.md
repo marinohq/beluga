@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Shell scripts are POSIX sh** outside the testbed (the desktop e2e runner, the AppImage builder, the package hooks),
+  with `#!/usr/bin/env bash` shebangs, or `#!/bin/sh` where bash may be missing; CI enforces it with
+  `shellcheck --shell=sh` plus a shebang check. The testbed evaluation scripts stay Bash for now.
 - **Cross-platform:** the Go node, CLI and terminal app build and run on Linux, macOS, Windows (10 1803 and later:
   AF_UNIX local API, belugad started without a console and stopped with TerminateProcess) and Android (arm64), and
   FreeBSD; the desktop app on Linux, macOS and Windows. Data and settings use each system's usual folder
@@ -206,6 +209,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The desktop AppImage builder quoted the glob in its final rename, so the AppImage was never renamed.
 - Three lines in `beluga-py/scripts/gen_vectors.py` broke ruff's line limit (the Python CI job would fail); the
   vectors are unchanged.
 

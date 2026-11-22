@@ -108,6 +108,16 @@ Good: python3 -I $W/clean_file.py --in-place docs/architecture.md && echo "- [ ]
   | `beluga-web/` | `pnpm check && pnpm build` |
   | `spec/` | `uv run scripts/gen_vectors.py`, then both implementations' tests |
 
+- **Shell scripts** are POSIX sh code (`shellcheck --shell=sh` in `make lint-repo`, whatever the shebang says)
+  with `#!/usr/bin/env bash` as the shebang. Use `#!/bin/sh` only where bash may be missing (package install hooks,
+  minimal containers). The testbed's evaluation scripts are the one exception: Bash, checked as Bash, converted when
+  each is next re-run.
+
+  ```sh
+  Bad:  #!/bin/bash                     Good: #!/usr/bin/env bash
+        pids+=($!); [[ -S $sock ]]            pids="$pids $!"; [ -S "$sock" ]
+        port=$((34200 + RANDOM % 700))        port=$((34200 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 700))
+  ```
 - **CI is mandatory:** a PR merges only when every job in `.github/workflows/ci.yml` is green. Never skip, disable or
   weaken a check (`--no-verify`, `t.Skip`, `xfail`, lowering lint rules) to get green; fix the cause. Never force-push
   `main`.

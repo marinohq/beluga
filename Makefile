@@ -30,9 +30,18 @@ lint-py:
 	cd beluga-py && uv run ruff check . && uv run ruff format --check . && uv run mypy
 lint-web:
 	cd beluga-web && pnpm check
+# Shell scripts: POSIX sh code everywhere except the testbed (checked as sh whatever the shebang says); the testbed
+# evaluation scripts are Bash. Shebangs: #!/usr/bin/env bash, or #!/bin/sh where bash may be missing (package hooks,
+# minimal containers). AGENTS.md "Shell scripts".
+SH_POSIX = $$(git ls-files '*.sh' ':!:testbed/**')
+SH_BASH  = $$(git ls-files 'testbed/*.sh' 'testbed/**/*.sh')
 lint-repo:
 	$(ACTIONLINT)
-	shellcheck -S warning $$(git ls-files '*.sh')
+	shellcheck --shell=sh -S style $(SH_POSIX)
+	shellcheck -S warning $(SH_BASH)
+	@bad=0; for f in $$(git ls-files '*.sh'); do \
+	  case $$(head -n1 "$$f") in '#!/usr/bin/env bash'|'#!/bin/sh') ;; *) echo "$$f: shebang must be #!/usr/bin/env bash or #!/bin/sh" >&2; bad=1 ;; esac; \
+	done; exit $$bad
 
 test: test-go test-desktop test-py
 test-go:
