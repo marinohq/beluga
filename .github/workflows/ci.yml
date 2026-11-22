@@ -25,6 +25,69 @@ jobs:
       - run: make lint
       - run: make test
       - run: make integration
+      - name: Cross-compile for every release target
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 android/arm64 freebsd/amd64; do
+            echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/...
+          done
+
+  go-platforms:
+    # The Go node, CLI and terminal app on macOS and Windows (unit tests with the race detector).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: beluga-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beluga-go/go.mod
+          cache-dependency-path: beluga-go/go.sum
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  desktop-build:
+    # The real desktop app (not server mode) builds natively on each desktop OS.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: beluga-go/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: GTK 4 and WebKitGTK 6.0 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beluga-go/desktop/go.mod
+          cache-dependency-path: beluga-go/desktop/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: beluga-go/desktop/frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: wails3 generate bindings -f '-tags production' -clean=true -ts
+      - run: pnpm install --frozen-lockfile && pnpm run build
+        working-directory: beluga-go/desktop/frontend
+      - name: Build
+        run: |
+          flags=()
+          [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui)
+          go build -tags production "${flags[@]}" -o bin/ .
 
   desktop:
     # The desktop app in Wails server mode (no GTK/WebKit needed): bindings, frontend checks and unit tests, lint,
@@ -80,7 +143,12 @@ jobs:
       - run: make lint-repo
 
   python:
-    runs-on: ubuntu-latest
+    # The Python prototype runs on Linux and macOS (its local API is an asyncio Unix socket; Windows is out of scope).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: beluga-py

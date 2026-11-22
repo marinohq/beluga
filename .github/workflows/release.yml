@@ -1,7 +1,8 @@
 name: release
 
 # A tag vX.Y.Z (the version in beluga-py/pyproject.toml) runs the full CI, then builds and publishes:
-#   Go: belugad, beluga and beluga-tui for Linux and macOS (amd64, arm64), as archives with SHA-256 sums
+#   Go: belugad, beluga and beluga-tui for Linux, macOS, Windows (amd64, arm64) and Android (arm64, e.g. Termux)
+#   Desktop: the app with belugad, beluga and beluga-tui beside it, for Linux, macOS and Windows (unsigned for now)
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
 #   Containers: ghcr.io/marinohq/beluga-go and ghcr.io/marinohq/beluga-py, multi-arch, with provenance and SBOM
 # Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marinohq/beluga`).
@@ -43,8 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        goos: [linux, darwin]
+        goos: [linux, darwin, windows]
         goarch: [amd64, arm64]
+        include:
+          - { goos: android, goarch: arm64 }
     env:
       CGO_ENABLED: "0"
       GOOS: ${{ matrix.goos }}
@@ -66,11 +69,67 @@ jobs:
           go build -trimpath -ldflags="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}" \
             -o "dist/$name/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui
           cp ../LICENSE ../README.md ../PRIVACY.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          if [ "$GOOS" = windows ]; then (cd dist && zip -qr "$name.zip" "$name"); else tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: go-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: beluga-go/dist/*.tar.gz
+          path: |
+            beluga-go/dist/*.tar.gz
+            beluga-go/dist/*.zip
+          if-no-files-found: error
+
+  desktop:
+    needs: [ci, version]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux-amd64 }
+          - { os: macos-latest, platform: macos-arm64 }
+          - { os: windows-latest, platform: windows-amd64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: GTK 4 and WebKitGTK 6.0 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beluga-go/desktop/go.mod
+          cache-dependency-path: beluga-go/desktop/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: beluga-go/desktop/frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Build the app and the node beside it
+        run: |
+          name="beluga-desktop-${VERSION}-${{ matrix.platform }}"
+          out="$PWD/dist/$name"; mkdir -p "$out"
+          ld="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}"
+          gui=""; exe=""; [ "$RUNNER_OS" = Windows ] && gui="-H=windowsgui" && exe=".exe"
+          (cd beluga-go && CGO_ENABLED=0 go build -trimpath -ldflags="$ld" -o "$out/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui)
+          cd beluga-go/desktop
+          wails3 generate bindings -f '-tags production' -clean=true -ts
+          (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
+          go build -tags production -trimpath -ldflags="$ld $gui" -o "$out/beluga-desktop$exe" .
+          cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
+          cd "$GITHUB_WORKSPACE/dist"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$name.zip" "$name"; else tar -czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   python:
@@ -90,7 +149,7 @@ jobs:
           if-no-files-found: error
 
   github-release:
-    needs: [version, go, python]
+    needs: [version, go, desktop, python]
     runs-on: ubuntu-latest
     permissions:
       contents: write
