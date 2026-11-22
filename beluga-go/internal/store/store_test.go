@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -241,7 +242,7 @@ func TestWALFilesOwnerOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Mode().Perm() != 0o600 {
+		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows: private through the folder's ACL
 			t.Errorf("%s mode %o, want 600", name, fi.Mode().Perm())
 		}
 	}

@@ -8,9 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
@@ -95,13 +95,14 @@ func EnsureNode(ctx context.Context, opt NodeOptions) (*Node, error) {
 	}
 }
 
-// Stop ends a node the app started (SIGTERM, then SIGKILL after 10 s). It does nothing for an attached node.
+// Stop ends a node the app started (a clean shutdown request, then a kill after 10 s; node_*.go). It does nothing
+// for an attached node.
 func (n *Node) Stop() {
 	if n == nil || !n.Started {
 		return
 	}
 	n.once.Do(func() {
-		_ = n.cmd.Process.Signal(syscall.SIGTERM)
+		_ = terminate(n.cmd.Process)
 		select {
 		case <-n.done:
 		case <-time.After(10 * time.Second):
@@ -126,17 +127,20 @@ func (n *Node) lastError() string {
 	return s
 }
 
+// belugadName is the daemon's file name ("belugad.exe" on Windows).
+var belugadName = map[bool]string{true: "belugad.exe", false: "belugad"}[runtime.GOOS == "windows"]
+
 func findBelugad(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "belugad")
+		p := filepath.Join(filepath.Dir(exe), belugadName)
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p, nil
 		}
 	}
-	p, err := exec.LookPath("belugad")
+	p, err := exec.LookPath(belugadName)
 	if err != nil {
 		return "", errors.New("belugad not found next to this program or on PATH")
 	}

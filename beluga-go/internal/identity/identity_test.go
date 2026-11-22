@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestSaveLoadMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows: private through the folder's ACL
 		t.Errorf("mode = %v, want 0600", st.Mode().Perm())
 	}
 	back, err := Load(p)
@@ -173,7 +174,7 @@ func TestEncryptedFileOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("mode = %v, %v", st.Mode().Perm(), err)
 	}
 	data, _ := os.ReadFile(path) //nolint:gosec // a file this test just wrote in t.TempDir()

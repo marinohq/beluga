@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestSettingsPreviewCancelSave(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), `theme = "`+picked+`"`) || !strings.Contains(string(b), `clock = "12h"`) {
 		t.Fatalf("saved %q (%v), want theme %s and 12h", b, err, picked)
 	}
-	if fi, _ := os.Stat(cfg); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(cfg); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows: the folder's ACL
 		t.Fatalf("tui.toml mode %v", fi.Mode().Perm())
 	}
 	c, err := LoadConfig(cfg)

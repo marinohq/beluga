@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -50,7 +51,8 @@ func (r *recorder) notify(t, _ string) { r.mu.Lock(); r.nts = append(r.nts, t); 
 func TestSendFiles(t *testing.T) {
 	f, r := &fileNode{}, &recorder{}
 	s := &Service{API: f, Emit: r.emit}
-	if err := s.SendFiles(alice, []string{"/home/me/ok.txt", "/home/me/bad\x1b.txt"}); err != nil {
+	home := t.TempDir() // an absolute path on every OS
+	if err := s.SendFiles(alice, []string{filepath.Join(home, "ok.txt"), filepath.Join(home, "bad\x1b.txt")}); err != nil {
 		t.Fatal(err)
 	}
 	s.Wait()

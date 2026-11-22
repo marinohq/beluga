@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/config"
@@ -179,7 +178,7 @@ type Server struct {
 	wg sync.WaitGroup
 }
 
-// Listen creates the socket at path with mode 0600, replacing a stale one.
+// Listen creates the socket at path, readable only by this user (listen_*.go), replacing a stale one.
 func Listen(ctx context.Context, n Node, path string) (*Server, error) {
 	if len(path) > config.MaxSocketPath {
 		return nil, fmt.Errorf("api: socket path longer than %d bytes; use a shorter --data", config.MaxSocketPath)
@@ -187,14 +186,8 @@ func Listen(ctx context.Context, n Node, path string) (*Server, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("api: %w", err)
 	}
-	old := syscall.Umask(0o177)
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
-	syscall.Umask(old)
+	ln, err := listenPrivate(ctx, path)
 	if err != nil {
-		return nil, fmt.Errorf("api: %w", err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = ln.Close()
 		return nil, fmt.Errorf("api: %w", err)
 	}
 	return &Server{n: n, ln: ln}, nil

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/marinohq/beluga/beluga-go/internal/config"
 )
 
 // ConfigVersion is the tui.toml format version. Paths and keys stay stable within a version (lesson from k9s and
@@ -51,17 +53,8 @@ func SaveConfig(path string, c Config) error {
 	return os.Rename(tmp, path)
 }
 
-// ConfigDir is $XDG_CONFIG_HOME/beluga (else ~/.config/beluga).
-func ConfigDir() string {
-	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
-		return filepath.Join(d, "beluga")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "beluga")
-}
+// ConfigDir is the apps' settings folder (config.DefaultConfigDir: ~/.config/beluga on Linux).
+func ConfigDir() string { return config.DefaultConfigDir() }
 
 // ConfigPath and ThemesDir are where tui.toml and custom themes live.
 func ConfigPath() string { return filepath.Join(ConfigDir(), "tui.toml") }

@@ -10,5 +10,6 @@ Applies to both implementations.
 - **Zero telemetry.** No analytics, crash reporting or third-party endpoints. No default relays operated by third parties.
 - **Parsing:** treat every inbound byte as hostile. Enforce length limits before allocating, and fuzz all decoders.
 - **Keys at rest** are encrypted (Argon2id → key, ChaCha20-Poly1305; identity file v2, `spec/app-protocol.md` §1.1)
-  and stored with file mode `0600`. Never log the passphrase, and report a wrong passphrase and a damaged file as the
+  and stored with file mode `0600` (on Windows, which has no file modes, the files are private through the ACL of
+  the user's own data folder, `%LOCALAPPDATA%\Beluga`; tests check modes only on Unix). Never log the passphrase, and report a wrong passphrase and a damaged file as the
   same error.

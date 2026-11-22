@@ -20,7 +20,7 @@ Default data directories (override with `--data`):
 
 | Node | Default |
 |------|---------|
-| Go | `$XDG_DATA_HOME/beluga` (else `~/.local/share/beluga`) |
+| Go | `$XDG_DATA_HOME/beluga` if set; else `%LOCALAPPDATA%\Beluga` (Windows), `~/Library/Application Support/Beluga` (macOS), `~/.local/share/beluga` (Linux, BSD, Android) |
 | Python | `$XDG_DATA_HOME/beluga-py` (else `~/.local/share/beluga-py`) |
 
 ## Methods

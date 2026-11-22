@@ -84,6 +84,9 @@ libp2p.New(libp2p.EnableRelayService())  // relay service only when cfg.Voluntee
 - No custom crypto (libp2p Noise for transport). No telemetry. Never log keys, plaintext, invites or multiaddrs above `Debug`.
 - Unit tests make no internet calls. Use libp2p mocknet or loopback only.
 - Ask before adding a module. No `pkg/`.
+- **Cross-platform** (Linux, macOS, Windows, Android, FreeBSD): OS-specific code goes in `_unix.go` / `_linux.go` /
+  `_windows.go` files behind one function (see `internal/api/listen_*.go`, `internal/client/node_*.go`); paths via
+  `filepath`, folders via `internal/config`. CI cross-compiles every target and tests on macOS and Windows.
 
 ## References
 

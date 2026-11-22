@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,9 @@ func TestAliveIgnoresStaleSocket(t *testing.T) {
 }
 
 func TestEnsureNodeReportsFailedStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake belugad is a shell script")
+	}
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "belugad")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'bad passphrase' >&2\nexit 1\n"), 0o700); err != nil { //nolint:gosec // test script
@@ -82,7 +86,7 @@ func TestEnsureNodeStartsAndAttaches(t *testing.T) {
 		t.Skip("builds belugad")
 	}
 	dir := shortDir(t)
-	bin := filepath.Join(dir, "belugad")
+	bin := filepath.Join(dir, belugadName)
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "../../cmd/belugad").CombinedOutput(); err != nil { //nolint:gosec // test build
 		t.Fatalf("build: %v\n%s", err, out)
 	}

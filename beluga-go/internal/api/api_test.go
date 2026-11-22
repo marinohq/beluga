@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestRoundTrip(t *testing.T) {
 	t.Parallel()
 	_, sockA := start(t)
 	_, sockB := start(t)
-	if fi, err := os.Stat(sockA); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(sockA); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("socket mode: %v %v", fi, err)
 	}
 	ca, cb := dial(t, sockA), dial(t, sockB)
