@@ -36,6 +36,7 @@ export interface Safety {
   name: string;
   groups: string[];
   verified: boolean;
+  qr: string; // the same digits as a QR code (PNG data URL)
 }
 export const createInvite = (): Promise<Invite> => Beluga.CreateInvite();
 export const addContact = (uri: string, name: string): Promise<Contact> => Beluga.AddContact(uri, name);
@@ -43,11 +44,27 @@ export const safety = (short: string): Promise<Safety> => Beluga.Safety(short);
 export const setVerified = (short: string, v: boolean): Promise<Contact> => Beluga.SetVerified(short, v);
 export const removeContact = (short: string): Promise<void> => Beluga.RemoveContact(short);
 
-/** Copies text with the desktop clipboard; the browser API is the fallback (dev server, tests). */
-export async function copy(text: string): Promise<void> {
+/**
+ * Copies text and says whether it worked. Wails' SetText resolves even when the copy failed (server mode, some
+ * desktops), so the result is read back; the browser clipboard is the fallback.
+ */
+export async function copy(text: string): Promise<boolean> {
   try {
     await Clipboard.SetText(text);
+    if ((await Clipboard.Text()) === text) return true;
   } catch {
+    // fall through to the browser API
+  }
+  try {
     await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
   }
 }
+
+// G3: files and the tray.
+export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(short);
+export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);
+export const showDownload = (transfer: string): Promise<void> => Beluga.ShowDownload(transfer);
+export const setUnread = (n: number): Promise<void> => Beluga.SetUnread(n);

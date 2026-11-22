@@ -40,9 +40,13 @@
       You and {contact.name || "your friend"} see the same 60-digit number. Compare it <strong>in person or on a
       call</strong>: ask them to read <strong>their</strong> digits aloud while you check yours.
     </p>
-    <ol class="safety" aria-label="Safety number">
-      {#each sf.groups as g, i (i)}<li>{g}</li>{/each}
-    </ol>
+    <div class="safety-row">
+      <ol class="safety" aria-label="Safety number">
+        {#each sf.groups as g, i (i)}<li>{g}</li>{/each}
+      </ol>
+      <img class="qr small-qr" src={sf.qr} alt="The safety number as a QR code" />
+    </div>
+    <p class="muted small">Side by side? Point your phone's camera at your friend's code: it shows their digits, to check against yours.</p>
     <p class="muted small">The number never changes for this contact. If it doesn't match, don't mark them verified, and ask for a new invite in person.</p>
     <div class="dialog-actions">
       {#if sf.verified}

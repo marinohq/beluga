@@ -105,7 +105,7 @@ func TestVerifyAndRemove(t *testing.T) {
 	f := &contactNode{}
 	s := &Service{API: f}
 	sf, err := s.Safety(alice)
-	if err != nil || len(sf.Groups) != 12 || sf.Groups[0] != "12345" {
+	if err != nil || len(sf.Groups) != 12 || sf.Groups[0] != "12345" || !strings.HasPrefix(sf.QR, "data:image/png;base64,") {
 		t.Fatalf("safety %+v %v", sf, err)
 	}
 	if c, err := s.SetVerified(alice, true); err != nil || !c.Verified {

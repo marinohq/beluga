@@ -6,7 +6,7 @@
   let { onclose }: { onclose: () => void } = $props();
   let inv: node.Invite | null = $state(null);
   let error = $state("");
-  let copied = $state(false);
+  let copied: "no" | "yes" | "failed" = $state("no");
   const until = new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
 
   onMount(() => {
@@ -14,13 +14,7 @@
   });
 
   async function copy() {
-    if (!inv) return;
-    try {
-      await node.copy(inv.uri);
-      copied = true;
-    } catch (e) {
-      error = node.errorText(e);
-    }
+    if (inv) copied = (await node.copy(inv.uri)) ? "yes" : "failed";
   }
 </script>
 
@@ -36,7 +30,10 @@
       <div class="invite-link">
         <label for="invite-uri">Invite link</label>
         <textarea id="invite-uri" readonly rows="5" value={inv.uri} onfocus={(e) => e.currentTarget.select()}></textarea>
-        <button type="button" class="primary" onclick={copy}>{copied ? "Copied" : "Copy link"}</button>
+        <button type="button" class="primary" onclick={copy}>{copied === "yes" ? "Copied" : "Copy link"}</button>
+        {#if copied === "failed"}
+          <p class="error small" role="alert">Couldn't copy. Click the link, then press Ctrl+C.</p>
+        {/if}
         <p class="muted small">Send it in a way only your friend sees (a message or e-mail to them). Anyone holding the link can add you until it is used.</p>
       </div>
     </div>

@@ -39,6 +39,9 @@ type Safety struct {
 	Name     string   `json:"name"`
 	Groups   []string `json:"groups"`
 	Verified bool     `json:"verified"`
+	// QR shows the same 60 digits as a code (PNG data URL): a phone camera on the friend's screen reads them out,
+	// one more way to compare. It holds nothing secret; the number is derived from both public keys.
+	QR string `json:"qr"`
 }
 
 func (s *Service) CreateInvite() (Invite, error) {
@@ -104,7 +107,11 @@ func (s *Service) Safety(short string) (Safety, error) {
 	if len(groups) != 12 {
 		return Safety{}, errors.New("the node sent a safety number in an unexpected format")
 	}
-	return Safety{Short: short, Name: client.Clean(r.Name, false), Groups: groups, Verified: r.Verified}, nil
+	png, err := qrPNG(strings.Join(groups, " "))
+	if err != nil {
+		return Safety{}, err
+	}
+	return Safety{Short: short, Name: client.Clean(r.Name, false), Groups: groups, Verified: r.Verified, QR: png}, nil
 }
 
 func (s *Service) SetVerified(short string, verified bool) (client.Contact, error) {

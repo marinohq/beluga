@@ -7,10 +7,12 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/marino/beluga/beluga-go/internal/client"
@@ -33,21 +35,37 @@ type Info struct {
 	Short string `json:"short"`
 }
 
-// Event is a node event the UI uses (G1: contacts, presence, chat). Fields unused by a type are empty.
+// Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
 type Event struct {
 	Type    string          `json:"type"`
 	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed
-	Short   string          `json:"short,omitempty"`   // contact.presence
+	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
 	Online  bool            `json:"online,omitempty"`
 	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
-	Name    string          `json:"name,omitempty"`    // sender of chat.message
-	Error   string          `json:"error,omitempty"`   // node.stopped
+	Name    string          `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
+	Error   string          `json:"error,omitempty"`   // node.stopped, file.error
+
+	Transfer  string `json:"transfer,omitempty"`  // file.*
+	Direction string `json:"direction,omitempty"` // "in" or "out"
+	From      string `json:"from,omitempty"`      // file.offer: the contact's name
+	Size      int64  `json:"size,omitempty"`
+	Done      int64  `json:"done,omitempty"` // file.progress
+	Total     int64  `json:"total,omitempty"`
+	Saved     bool   `json:"saved,omitempty"` // file.done (in): the node saved it; ShowDownload can open its folder
 }
 
 // Service holds the node connection. Emit sends one event to the frontend (Wails app.Event.Emit in the app).
+// The optional hooks come from the desktop: Notify shows a system notification, Focused says whether the window
+// has focus (notifications only when it doesn't), OpenFolder shows a file in the file manager.
 type Service struct {
-	API  client.API
-	Emit func(name string, data any)
+	API        client.API
+	Emit       func(name string, data any)
+	Notify     func(title, body string)
+	Focused    func() bool
+	OpenFolder func(path string) error
+
+	wg        sync.WaitGroup // file.send calls in flight
+	downloads downloads
 }
 
 func (s *Service) Info() (Info, error) {
@@ -125,9 +143,18 @@ func (s *Service) Forward(ev client.Events) {
 			s.Emit(EventName, Event{Type: Stopped, Error: "the node stopped"})
 			return
 		}
-		if e, ok := convert(raw); ok {
-			s.Emit(EventName, e)
+		e, ok := convert(raw)
+		if !ok {
+			continue
 		}
+		if e.Type == "file.done" && e.Direction == "in" {
+			if p, _ := raw["path"].(string); p != "" {
+				s.downloads.put(e.Transfer, p)
+				e.Saved = true
+			}
+		}
+		s.Emit(EventName, e)
+		s.notify(e)
 	}
 }
 
@@ -158,10 +185,47 @@ func convert(raw map[string]any) (Event, bool) {
 		e.Message = &m
 		name, _ := raw["name"].(string)
 		e.Name = client.Clean(name, false)
+	case "file.offer", "file.started", "file.progress", "file.done", "file.failed":
+		e.Transfer, _ = raw["transfer"].(string)
+		if !transferRe.MatchString(e.Transfer) {
+			return e, false
+		}
+		e.Direction, _ = raw["direction"].(string)
+		if t == "file.offer" {
+			e.Direction = "in"
+		}
+		e.Short, _ = raw["contact"].(string)
+		name, _ := raw["name"].(string)
+		from, _ := raw["from"].(string)
+		e.Name, e.From = client.Clean(name, false), client.Clean(from, false)
+		e.Size, e.Done, e.Total = num(raw["size"]), num(raw["done"]), num(raw["total"])
 	default:
 		return e, false
 	}
 	return e, true
+}
+
+// notify shows a system notification for a new message or a file offer while the window is in the background.
+// Like the TUI's default it names the contact, never the text (plan §6): notifications show on the lock screen.
+func (s *Service) notify(e Event) {
+	if s.Notify == nil || (s.Focused != nil && s.Focused()) {
+		return
+	}
+	switch e.Type {
+	case "chat.message":
+		s.Notify("New message from "+cmp.Or(e.Name, "a contact"), "")
+	case "file.offer":
+		s.Notify(cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
+	}
+}
+
+// num reads a JSON number (float64 after decoding) as an int64; anything else is 0.
+func num(v any) int64 {
+	f, ok := v.(float64)
+	if !ok || f < 0 || f > 1<<53 {
+		return 0
+	}
+	return int64(f)
 }
 
 func cleanContact(c *client.Contact) { c.Name = client.Clean(c.Name, false) }

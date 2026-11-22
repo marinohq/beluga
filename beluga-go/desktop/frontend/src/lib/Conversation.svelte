@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { displayName, stateLabel, type Contact, type Message } from "./chat";
+  import Transfers from "./Transfers.svelte";
+  import { displayName, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
   interface Props {
     contact: Contact;
@@ -9,8 +10,23 @@
     onsend: (text: string) => Promise<boolean>;
     onverify?: () => void;
     onremove?: () => void;
+    transfers?: Transfer[];
+    onpick?: () => void;
+    onanswer?: (id: string, accept: boolean) => void;
+    onshow?: (id: string) => void;
   }
-  let { contact, messages, disabled, onsend, onverify, onremove }: Props = $props();
+  let {
+    contact,
+    messages,
+    disabled,
+    onsend,
+    onverify,
+    onremove,
+    transfers = [],
+    onpick = () => {},
+    onanswer = () => {},
+    onshow = () => {},
+  }: Props = $props();
   let draft = $state("");
   let busy = $state(false);
   let log: HTMLElement | undefined = $state();
@@ -41,7 +57,9 @@
   }
 </script>
 
-<section class="conv" aria-label="Conversation with {name}">
+<!-- Files dropped here go to this contact: the OS gives Go the paths, this element names the contact. -->
+<section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
+  <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
     <h1>{name}</h1>
     <span class="status">{contact.online ? "Online" : "Offline"}</span>
@@ -64,7 +82,9 @@
       <li class="hint">No messages yet. Say hello to {name}.</li>
     {/each}
   </ol>
+  <Transfers {transfers} {name} {onanswer} {onshow} />
   <form class="composer" onsubmit={submit}>
+    <button type="button" class="attach" onclick={onpick} {disabled} aria-label="Send a file to {name}" title="Send a file (or drop it here)">＋</button>
     <label class="sr" for="draft">Message to {name}</label>
     <textarea id="draft" rows="2" bind:value={draft} onkeydown={keydown} {disabled} placeholder="Write a message"></textarea>
     <button type="submit" disabled={disabled || busy || !draft.trim()}>Send</button>

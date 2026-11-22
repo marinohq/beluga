@@ -53,6 +53,9 @@ This page explains, in plain words, what happens to your data. It is not a legal
   of everything in it and can download any file in it.
 - A **backup** exists only if you make one (`beluga backup FILE`, Go node). It is encrypted with a recovery code
   that is shown once; anyone with both the file and the code can read it and act as you.
+- **Notifications** from the desktop app and the terminal app name the contact ("New message from Alice") but never
+  show the message text, because notifications can appear on a locked screen. The terminal app can show the text if
+  you turn that on. The desktop app shows a file offer without the file's name.
 - **To delete everything, delete Beluga's data folder** and any backups you made. No other copy exists. Your contacts keep the messages
   you already sent them, the same as any conversation.
 

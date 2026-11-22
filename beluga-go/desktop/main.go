@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +19,8 @@ import (
 	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/marino/beluga/beluga-go/internal/client"
 	"github.com/marino/beluga/beluga-go/internal/config"
@@ -25,6 +29,11 @@ import (
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// trayIcon is the app icon for now; the Balu icon set replaces it in G5 (plan §9).
+//
+//go:embed build/appicon.png
+var trayIcon []byte
 
 // csp allows only the bundled frontend (plan §4): no remote content, no inline scripts, no eval.
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
@@ -56,13 +65,13 @@ func run(args []string) error {
 		return err
 	}
 	defer node.Stop()
-	calls, events, closeAll, err := client.Connect(node.Socket)
+	calls, stream, closeAll, err := client.Connect(node.Socket)
 	if err != nil {
 		return err
 	}
 	defer closeAll()
 
-	b := &Beluga{svc: &desktop.Service{API: calls}, events: events}
+	b := &Beluga{svc: &desktop.Service{API: calls}, events: stream, notes: notifications.New()}
 	app := application.New(application.Options{
 		Name:        "Beluga",
 		Description: "Private chat and file exchange, no server",
@@ -73,8 +82,14 @@ func run(args []string) error {
 		},
 		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
+	b.app = app
 	b.svc.Emit = func(name string, data any) { app.Event.Emit(name, data) }
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	b.svc.OpenFolder = func(path string) error { return app.Env.OpenFileManager(path, true) }
+	b.svc.Notify = func(title, body string) {
+		// Best effort: a desktop without a notification daemon just shows nothing.
+		_ = b.notes.SendNotification(notifications.NotificationOptions{ID: "beluga-" + randID(), Title: title, Body: body})
+	}
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Beluga",
 		Width:            1000,
 		Height:           680,
@@ -82,7 +97,21 @@ func run(args []string) error {
 		MinHeight:        400,
 		BackgroundColour: application.NewRGB(0xf6, 0xf8, 0xfb),
 		URL:              "/",
+		EnableFileDrop:   true, // onto elements with data-file-drop-target (the conversation)
 	})
+	b.win = win
+	b.svc.Focused = win.IsFocused
+	// Dropped files: the paths come from the OS; the drop target names the contact (data-contact, checked again).
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		short := ""
+		if d := e.Context().DropTargetDetails(); d != nil {
+			short = d.Attributes["data-contact"]
+		}
+		if err := b.svc.SendFiles(short, e.Context().DroppedFiles()); err != nil {
+			app.Event.Emit(desktop.EventName, desktop.Event{Type: "file.error", Short: short, Error: err.Error()})
+		}
+	})
+	b.tray = newTray(app, win)
 	if node.Started {
 		go func() { <-node.Done(); slog.Warn("belugad exited") }()
 	}
@@ -118,17 +147,48 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// newTray adds the tray icon: click or "Open Beluga" brings the window back; "Quit" ends the app (and the node it
+// started). The tooltip carries the unread count (SetUnread).
+func newTray(app *application.App, win *application.WebviewWindow) *application.SystemTray {
+	open := func() { win.Show(); win.Focus() }
+	menu := app.NewMenu()
+	menu.Add("Open Beluga").OnClick(func(*application.Context) { open() })
+	menu.AddSeparator()
+	menu.Add("Quit").OnClick(func(*application.Context) { app.Quit() })
+	tray := app.SystemTray.New()
+	tray.SetIcon(trayIcon).SetMenu(menu).OnClick(open)
+	tray.SetTooltip("Beluga")
+	return tray
+}
+
+func randID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
 // Beluga is the whole surface the frontend can call (plan §4: small IPC surface, no generic API passthrough).
+// The notification service is started here, not registered with Wails, so the page can't send notifications itself.
 type Beluga struct {
 	svc    *desktop.Service
 	events client.Events
+	notes  *notifications.NotificationService
+	app    *application.App
+	win    *application.WebviewWindow
+	tray   *application.SystemTray
 }
 
-// ServiceStartup starts relaying node events once the app runs.
-func (b *Beluga) ServiceStartup(context.Context, application.ServiceOptions) error {
+// ServiceStartup starts the notification service and relays node events once the app runs.
+func (b *Beluga) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
+	if err := b.notes.ServiceStartup(ctx, opts); err != nil {
+		slog.Debug("notifications unavailable", "err", err)
+	}
 	go b.svc.Forward(b.events)
 	return nil
 }
+
+// ServiceShutdown stops the notification service.
+func (b *Beluga) ServiceShutdown() error { return b.notes.ServiceShutdown() }
 
 func (b *Beluga) Info() (desktop.Info, error)                    { return b.svc.Info() }
 func (b *Beluga) Contacts() ([]client.Contact, error)            { return b.svc.Contacts() }
@@ -147,3 +207,30 @@ func (b *Beluga) SetVerified(short string, verified bool) (client.Contact, error
 	return b.svc.SetVerified(short, verified)
 }
 func (b *Beluga) RemoveContact(short string) error { return b.svc.RemoveContact(short) }
+
+// G3: files, notifications, tray.
+
+// PickAndSend opens the system file dialog and sends what the user picked (nothing if they cancel).
+func (b *Beluga) PickAndSend(short string) error {
+	paths, err := b.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle("Send files").PromptForMultipleSelection()
+	if err != nil || len(paths) == 0 {
+		return nil //nolint:nilerr // a cancelled dialog is not an error
+	}
+	return b.svc.SendFiles(short, paths)
+}
+func (b *Beluga) AcceptFile(transfer string, accept bool) error {
+	return b.svc.AcceptFile(transfer, accept)
+}
+func (b *Beluga) ShowDownload(transfer string) error { return b.svc.ShowDownload(transfer) }
+
+// SetUnread shows the unread count in the tray tooltip.
+func (b *Beluga) SetUnread(n int) {
+	switch {
+	case n <= 0:
+		b.tray.SetTooltip("Beluga")
+	case n == 1:
+		b.tray.SetTooltip("Beluga · 1 unread message")
+	default:
+		b.tray.SetTooltip(fmt.Sprintf("Beluga · %d unread messages", min(n, 999)))
+	}
+}

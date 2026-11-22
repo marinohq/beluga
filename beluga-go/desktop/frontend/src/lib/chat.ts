@@ -26,6 +26,27 @@ export interface NodeEvent {
   message?: Message | null;
   name?: string;
   error?: string;
+  transfer?: string;
+  direction?: string;
+  from?: string;
+  size?: number;
+  done?: number;
+  total?: number;
+  saved?: boolean;
+}
+
+/** A file on its way, in either direction. "offered": an incoming file waits for Accept/Decline. */
+export interface Transfer {
+  id: string; // the node's transfer ID; "err-…" for a send that never started
+  short: string; // the contact; "" until known (small incoming files name it only when done)
+  direction: "in" | "out";
+  name: string;
+  size: number;
+  done: number;
+  status: "offered" | "active" | "done" | "failed";
+  saved: boolean; // received and on disk: "Show in folder" works
+  error: string;
+  at: number; // when it started, for ordering
 }
 
 export interface ChatState {
@@ -35,10 +56,91 @@ export interface ChatState {
   unread: Record<string, number>;
   selected: string | null;
   stopped: string | null; // why the node went away
+  transfers: Record<string, Transfer>;
 }
 
 export function emptyState(): ChatState {
-  return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null };
+  return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null, transfers: {} };
+}
+
+/** Transfers with one contact, offers first, then oldest first. */
+export function transfersFor(s: ChatState, short: string): Transfer[] {
+  return Object.values(s.transfers)
+    .filter((t) => t.short === short)
+    .sort((a, b) => Number(b.status === "offered") - Number(a.status === "offered") || a.at - b.at);
+}
+
+/** Total unread across contacts (tray tooltip). */
+export function totalUnread(s: ChatState): number {
+  return Object.values(s.unread).reduce((a, b) => a + b, 0);
+}
+
+let errSeq = 0;
+
+function fileEvent(s: ChatState, e: NodeEvent): ChatState {
+  const id = e.type === "file.error" ? `err-${++errSeq}` : (e.transfer ?? "");
+  if (!id) return s;
+  const old = s.transfers[id];
+  const t: Transfer = old
+    ? { ...old }
+    : {
+        id,
+        short: e.short ?? "",
+        direction: e.direction === "out" ? "out" : "in",
+        name: e.name || "file",
+        size: e.size ?? 0,
+        done: 0,
+        status: "active",
+        saved: false,
+        error: "",
+        at: Date.now(),
+      };
+  if (e.short) t.short = e.short;
+  if (e.name) t.name = e.name;
+  if (e.size) t.size = e.size;
+  switch (e.type) {
+    case "file.offer":
+      t.status = "offered";
+      t.direction = "in";
+      break;
+    case "file.started":
+      t.status = "active";
+      break;
+    case "file.progress":
+      if (t.status === "offered") t.status = "active";
+      t.done = e.done ?? t.done;
+      if (e.total) t.size = e.total;
+      break;
+    case "file.done":
+      t.status = "done";
+      t.done = t.size;
+      t.saved = !!e.saved;
+      break;
+    case "file.failed":
+      t.status = "failed";
+      break;
+    case "file.error":
+      t.status = "failed";
+      t.direction = "out";
+      t.error = e.error ?? "";
+      break;
+  }
+  let next = { ...s, transfers: { ...s.transfers, [id]: t } };
+  // An offer, or a file that arrived, counts as unread like a message.
+  const arrived = (e.type === "file.offer" || (e.type === "file.done" && t.direction === "in")) && t.short;
+  if (arrived && t.short !== s.selected) next = { ...next, unread: { ...s.unread, [t.short]: (s.unread[t.short] ?? 0) + 1 } };
+  return next;
+}
+
+/** After the user answered an offer: accepted goes on as a transfer, declined disappears. */
+export function answerOffer(s: ChatState, id: string, accept: boolean): ChatState {
+  const t = s.transfers[id];
+  if (!t) return s;
+  if (!accept) {
+    const { [id]: _t, ...transfers } = s.transfers;
+    return { ...s, transfers };
+  }
+  return { ...s, transfers: { ...s.transfers, [id]: { ...t, status: "active" } } };
 }
 
 /** Contacts sorted for the sidebar: online first, then by name. */
@@ -90,6 +192,13 @@ export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
       }
       return next;
     }
+    case "file.offer":
+    case "file.started":
+    case "file.progress":
+    case "file.done":
+    case "file.failed":
+    case "file.error":
+      return fileEvent(s, e);
     case "node.stopped":
       return { ...s, stopped: e.error || "the node stopped" };
     default:

@@ -1,0 +1,99 @@
+package desktop
+
+import (
+	"errors"
+	"path/filepath"
+	"regexp"
+	"sync"
+
+	"github.com/marino/beluga/beluga-go/internal/client"
+)
+
+// G3: files. Paths come only from the OS file dialog or a drop onto the window (plan §4), never from the page:
+// the Wails layer calls SendFiles with what the OS handed it, and the page refers to finished downloads by
+// transfer ID, so it can never name a path to send or to open.
+
+// MaxFilesPerSend bounds one drop or one dialog selection.
+const MaxFilesPerSend = 20
+
+var transferRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// downloads remembers where incoming files were saved, by transfer ID, for "Show in folder".
+type downloads struct {
+	mu    sync.Mutex
+	paths map[string]string // guarded by mu
+}
+
+func (d *downloads) put(transfer, path string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.paths == nil {
+		d.paths = map[string]string{}
+	}
+	d.paths[transfer] = path
+}
+
+func (d *downloads) get(transfer string) (string, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p, ok := d.paths[transfer]
+	return p, ok
+}
+
+// SendFiles starts sending each file to a contact and returns at once: a transfer takes as long as it takes (the
+// node waits up to 10 minutes if the contact must accept), and progress arrives as file.started / file.progress /
+// file.done events. A call that fails is reported as a file.error event, so the page can say what went wrong.
+func (s *Service) SendFiles(short string, paths []string) error {
+	if !shortRe.MatchString(short) {
+		return errors.New("not a contact ID")
+	}
+	switch {
+	case len(paths) == 0:
+		return nil
+	case len(paths) > MaxFilesPerSend:
+		return errors.New("that's a lot of files at once: send at most 20, or put them in a folder and share it")
+	}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			return errors.New("the system gave an unexpected file location")
+		}
+	}
+	for _, p := range paths {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			if err := client.LongCall(s.API, "file.send", map[string]any{"contact": short, "path": p}, nil); err != nil {
+				s.Emit(EventName, Event{
+					Type: "file.error", Short: short, Name: client.Clean(filepath.Base(p), false), Error: err.Error(),
+				})
+			}
+		}()
+	}
+	return nil
+}
+
+// AcceptFile answers a file.offer.
+func (s *Service) AcceptFile(transfer string, accept bool) error {
+	if !transferRe.MatchString(transfer) {
+		return errors.New("not a transfer ID")
+	}
+	return s.API.Call("file.accept", map[string]any{"transfer": transfer, "accept": accept}, nil)
+}
+
+// ShowDownload opens the folder holding a received file, with the file selected. It never opens the file itself.
+func (s *Service) ShowDownload(transfer string) error {
+	if !transferRe.MatchString(transfer) {
+		return errors.New("not a transfer ID")
+	}
+	p, ok := s.downloads.get(transfer)
+	if !ok {
+		return errors.New("that file isn't known (it arrived before the app started?)")
+	}
+	if s.OpenFolder == nil {
+		return errors.New("can't open folders here")
+	}
+	return s.OpenFolder(p)
+}
+
+// Wait blocks until every file.send started by SendFiles has returned (tests; shutdown).
+func (s *Service) Wait() { s.wg.Wait() }

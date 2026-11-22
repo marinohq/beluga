@@ -7,7 +7,10 @@
   import RemoveDialog from "./lib/RemoveDialog.svelte";
   import VerifyDialog from "./lib/VerifyDialog.svelte";
   import {
+    answerOffer,
     applyEvent,
+    totalUnread,
+    transfersFor,
     emptyState,
     mergeHistory,
     removeContact,
@@ -27,6 +30,38 @@
   let dialog: DialogName = $state(null);
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
+  const unread = $derived(totalUnread(st));
+
+  // The tray tooltip follows the unread count.
+  $effect(() => {
+    node.setUnread(unread).catch(() => {});
+  });
+
+  async function pick() {
+    if (!st.selected) return;
+    try {
+      await node.pickAndSend(st.selected);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function answer(id: string, accept: boolean) {
+    try {
+      await node.acceptFile(id, accept);
+      st = answerOffer(st, id, accept);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function show(id: string) {
+    try {
+      await node.showDownload(id);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
 
   onMount(() => {
     const off = node.onEvent((e) => (st = applyEvent(st, e)));
@@ -104,6 +139,10 @@
         onsend={send}
         onverify={() => (dialog = "verify")}
         onremove={() => (dialog = "remove")}
+        transfers={transfersFor(st, current.short)}
+        onpick={pick}
+        onanswer={answer}
+        onshow={show}
         disabled={!!st.stopped}
       />
     {:else}

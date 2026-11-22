@@ -5,10 +5,14 @@ import {
   mergeHistory,
   removeContact,
   upsertContact,
+  answerOffer,
+  totalUnread,
+  transfersFor,
   select,
   sortContacts,
   stateLabel,
   upsertMessage,
+  type ChatState,
   type Contact,
   type Message,
 } from "./chat";
@@ -73,6 +77,43 @@ describe("chat state", () => {
     expect(s.history[alice.short]).toBeUndefined();
     expect(s.selected).toBeNull();
     expect(removeContact(s, alice.short)).toEqual(s); // the contact.removed event after our own remove is harmless
+  });
+
+  it("follows a file offer through accept, progress and done", () => {
+    let s: ChatState = { ...emptyState(), contacts: [alice, bob], selected: bob.short };
+    const t = "0123456789abcdef";
+    s = applyEvent(s, { type: "file.offer", transfer: t, short: alice.short, name: "a.iso", size: 100, from: "Alice" });
+    expect(transfersFor(s, alice.short)[0].status).toBe("offered");
+    expect(totalUnread(s)).toBe(1);
+    s = answerOffer(s, t, true);
+    s = applyEvent(s, { type: "file.progress", transfer: t, direction: "in", done: 40, total: 100 });
+    expect(s.transfers[t]).toMatchObject({ status: "active", done: 40, size: 100 });
+    s = applyEvent(s, { type: "file.done", transfer: t, direction: "in", short: alice.short, name: "a.iso", size: 100, saved: true });
+    expect(s.transfers[t]).toMatchObject({ status: "done", saved: true, done: 100 });
+    expect(totalUnread(s)).toBe(2); // the offer and the arrival
+  });
+
+  it("learns the contact of a small incoming file only when it is done", () => {
+    const t = "1111111111111111";
+    let s = applyEvent(emptyState(), { type: "file.progress", transfer: t, direction: "in", done: 1, total: 2 });
+    expect(transfersFor(s, alice.short)).toHaveLength(0);
+    s = applyEvent(s, { type: "file.done", transfer: t, direction: "in", short: alice.short, name: "x.txt", size: 2 });
+    expect(transfersFor(s, alice.short).map((x) => x.name)).toEqual(["x.txt"]);
+  });
+
+  it("shows declines, failures and errors", () => {
+    const t = "2222222222222222";
+    let s = applyEvent(emptyState(), { type: "file.offer", transfer: t, short: alice.short, name: "a", size: 1 });
+    s = answerOffer(s, t, false);
+    expect(s.transfers[t]).toBeUndefined();
+    s = applyEvent(s, { type: "file.started", transfer: t, direction: "out", short: bob.short, name: "b", size: 9 });
+    s = applyEvent(s, { type: "file.failed", transfer: t, direction: "out" });
+    expect(s.transfers[t].status).toBe("failed");
+    s = applyEvent(s, { type: "file.error", short: bob.short, name: "c", error: "transfer failed" });
+    expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([
+      ["b", "failed", ""],
+      ["c", "failed", "transfer failed"],
+    ]);
   });
 
   it("marks the node stopped", () => {
