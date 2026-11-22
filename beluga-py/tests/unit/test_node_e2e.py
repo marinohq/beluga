@@ -89,11 +89,16 @@ async def test_file_transfer(pair: tuple[Node, Node], tmp_path: Path, size: int)
     await _befriend(a, b)
     src = tmp_path / "photo.bin"
     src.write_bytes(os.urandom(size))
-    async with a.subscribe() as q:
+    async with a.subscribe() as q, b.subscribe() as sent:
         out = await b.send_file("alice", src)
         while (ev := await asyncio.wait_for(q.get(), 5))["type"] != "file.done":
             pass
+        while (st := await asyncio.wait_for(sent.get(), 5))["type"] != "file.started":
+            pass
     assert out["size"] == size
+    assert st["transfer"] == out["transfer"]
+    got_started = (st["direction"], st["name"], st["size"], st["contact"])
+    assert got_started == ("out", "photo.bin", size, a.ident.short)
     got = Path(ev["path"])
     assert got.read_bytes() == src.read_bytes()  # noqa: ASYNC240
     assert got.parent == a.cfg.downloads

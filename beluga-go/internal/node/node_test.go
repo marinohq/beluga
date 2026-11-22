@@ -148,8 +148,16 @@ func TestFileTransfer(t *testing.T) {
 			t.Fatal(err)
 		}
 		events, cancel := a.Subscribe()
-		if _, err := b.SendFile(context.Background(), "alice", src); err != nil {
+		sent, cancelSent := b.Subscribe()
+		out, err := b.SendFile(context.Background(), "alice", src)
+		if err != nil {
 			t.Fatalf("size %d: %v", size, err)
+		}
+		st := waitEvent(t, sent, "file.started")
+		cancelSent()
+		if st["transfer"] != out["transfer"] || st["name"] != "photo.bin" || st["size"] != int64(size) || st["direction"] != "out" ||
+			st["contact"] != identity.Short(a.id.NodeID()) {
+			t.Fatalf("size %d: file.started %v, result %v", size, st, out)
 		}
 		ev := waitEvent(t, events, "file.done")
 		cancel()

@@ -527,8 +527,19 @@ class Node:
         c = self._contact(ref)
         if not await asyncio.to_thread(path.is_file):
             raise NodeError("not a regular file")
+        size = (await asyncio.to_thread(path.stat)).st_size
         stream = await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
         tid = secrets.token_hex(8)
+        # file.started names the transfer before its progress events, so apps can label them
+        # (local-api.md).
+        self.emit(
+            "file.started",
+            transfer=tid,
+            direction="out",
+            contact=c.short,
+            name=path.name,
+            size=size,
+        )
 
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="out", done=done, total=total)

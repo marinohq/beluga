@@ -42,6 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   + QR), add, verify (the 60-digit number with comparison guidance), remove. Small IPC surface (nine methods, each
   checks its arguments), contact text cleaned and rendered as text only, strict CSP. Tests: Vitest, and Playwright
   driving two apps on Go nodes and on Python nodes (`desktop/frontend/e2e/run.sh`, also in CI).
+- **Local API `file.started` event** (both nodes): names an outgoing transfer (`transfer, contact, name, size`)
+  before its progress events, so apps can label progress bars.
 - **`internal/client`** (Go): the local-API connections, JSON types and text cleaner shared by the TUI and the desktop
   app.
 - **CI** runs `make lint` and a desktop job (bindings, svelte-check, Vitest, lint, Playwright end-to-end).

@@ -579,7 +579,8 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
 		return nil, userErr("not a regular file")
 	}
 	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
@@ -588,6 +589,10 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	}
 	defer func() { _ = s.Close() }()
 	tid := randHex(8)
+	// file.started names the transfer before its progress events, so apps can label them (local-api.md).
+	n.events.emit("file.started", Event{
+		"transfer": tid, "direction": "out", "contact": c.Short(), "name": filepath.Base(path), "size": fi.Size(),
+	})
 	offer, err := filex.SendFile(s, path, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
