@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Desktop app end-to-end (G1 + G2): two copies of the app (Wails server mode, driven by Playwright in a real
-# browser), Alice and Bob, each on its own node. First contact, chat, verify and remove all happen in the UI; so does
-# answering a 100 MiB file offer (Bob's node CLI starts the send: the OS file dialog can't be driven here).
+# Desktop app end-to-end (G1-G3): two copies of the app (Wails server mode, driven by Playwright in a real browser),
+# Alice and Bob, each on its own node. First contact, chat, verify and remove all happen in the UI; so does answering
+# a 100 MiB file offer (Bob's node CLI starts the send: the OS file dialog can't be driven here).
 #   go: no node runs, so each app starts belugad itself and must stop it on exit.
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
 # Go and Python share the app protocol, not the transport, so each run pairs two nodes of one implementation.
-#   bash beluga-go/desktop/frontend/e2e/run.sh [go|py ...]   (default: go py)
-set -euo pipefail
+#   beluga-go/desktop/frontend/e2e/run.sh [go|py ...]   (default: go py)
+# POSIX sh code run by bash; CI checks it with shellcheck --shell=sh.
+set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 front=$(dirname "$here"); desk=$(dirname "$front"); gomod=$(dirname "$desk"); repo=$(dirname "$gomod")
-impls=("$@"); [[ $# -eq 0 ]] && impls=(go py)
+[ $# -gt 0 ] || set -- go py
 tmp=$(mktemp -d /tmp/bge2e.XXXX) # short: Unix socket paths are limited to ~104 bytes
-pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; command rm -rf "$tmp"; }
+pids=""
+# shellcheck disable=SC2329 # called by the trap below
+cleanup() {
+  for p in $pids; do kill "$p" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+  command rm -rf "$tmp"
+}
 trap cleanup EXIT
 export BELUGA_PASSPHRASE="e2e passphrase, not a secret"
 
@@ -23,44 +29,62 @@ echo "building belugad, beluga, the bindings, the frontend and the app (server m
 (cd "$front" && pnpm run build >/dev/null)
 (cd "$desk" && CGO_ENABLED=0 go build -tags server -o "$tmp/bin/beluga-desktop-server" .)
 
-nodeflags=(--listen /ip4/127.0.0.1/tcp/0 --lan=false --dht=false --upnp=false)
-nodeargs=(); for f in "${nodeflags[@]}"; do nodeargs+=("--node-arg=$f"); done
-wait_sock() { for _ in $(seq 100); do [[ -S $1 ]] && return 0; sleep 0.1; done; echo "no socket $1" >&2; return 1; }
-cli() { # cli IMPL DIR ARGS…: the node's own CLI
-  local impl=$1 dir=$2; shift 2
-  if [[ $impl == go ]]; then "$tmp/bin/beluga" --data "$dir" "$@"; else uv run --project "$repo/beluga-py" beluga --data "$dir" "$@"; fi
+# retry N CMD...: run CMD up to N times, 0.2 s apart, until it succeeds.
+retry() {
+  n=$1; shift
+  while [ "$n" -gt 0 ]; do
+    if "$@"; then return 0; fi
+    n=$((n - 1)); sleep 0.2
+  done
+  return 1
 }
+# cli IMPL DIR ARGS...: the node's own CLI.
+cli() {
+  impl_=$1 dir_=$2; shift 2
+  if [ "$impl_" = go ]; then "$tmp/bin/beluga" --data "$dir_" "$@"
+  else uv run --project "$repo/beluga-py" beluga --data "$dir_" "$@"; fi
+}
+# A free-enough port: 34200-34899, from /dev/urandom ($RANDOM is not POSIX).
+pick_port() { echo $((34200 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 700)); }
+# start_app IMPL WHO: start WHO's node (Python only; the Go app starts its own) and app; sets app_pid and app_url.
+start_app() {
+  dir_="$tmp/$1-$2"; mkdir -p "$dir_"
+  if [ "$1" = py ]; then
+    (cd "$repo/beluga-py" && exec uv run beluga --data "$dir_" run --listen 127.0.0.1:0 --no-lan) 2>"$dir_.node.log" &
+    pids="$pids $!"
+    retry 50 test -S "$dir_/api.sock" || { echo "no socket in $dir_" >&2; return 1; }
+  fi
+  port=$(pick_port)
+  WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
+    --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
+    --node-arg=--upnp=false 2>"$dir_.app.log" &
+  app_pid=$!; pids="$pids $app_pid"
+  app_url="http://localhost:$port"
+  retry 100 curl -fs "$app_url/" >/dev/null || { echo "the app for $2 didn't start" >&2; return 1; }
+}
+# stop_app IMPL WHO PID: quit the app and check what happened to its node.
+stop_app() {
+  kill -TERM "$3"; wait "$3" 2>/dev/null || true
+  alive=no
+  if cli "$1" "$tmp/$1-$2" info >/dev/null 2>&1; then alive=yes; fi
+  case $1/$alive in
+    go/yes) echo "   $2: the belugad the app started still runs after it quit" >&2; return 1 ;;
+    py/no) echo "   $2: the app stopped a node it only attached to" >&2; return 1 ;;
+  esac
+}
+
 status=0
-for impl in "${impls[@]}"; do
-  [[ $impl == go || $impl == py ]] || { echo "unknown implementation $impl" >&2; exit 2; }
+for impl in "$@"; do
+  case $impl in go | py) ;; *) echo "unknown implementation $impl" >&2; exit 2 ;; esac
   echo "== two desktop apps on $impl nodes"
-  declare -A url=() pid=()
-  for who in alice bob; do
-    dir="$tmp/$impl-$who"; mkdir -p "$dir"
-    if [[ $impl == py ]]; then
-      (cd "$repo/beluga-py" && exec uv run beluga --data "$dir" run --listen 127.0.0.1:0 --no-lan) 2>"$dir.node.log" & pids+=($!)
-      wait_sock "$dir/api.sock"
-    fi
-    port=$((34200 + RANDOM % 700))
-    WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir" --belugad "$tmp/bin/belugad" \
-      "${nodeargs[@]}" 2>"$dir.app.log" & pid[$who]=$!; pids+=("${pid[$who]}")
-    url[$who]="http://localhost:$port"
-  done
-  for who in alice bob; do
-    for _ in $(seq 100); do curl -fs "${url[$who]}/" >/dev/null && break; sleep 0.2; done
-  done
-  if [[ $impl == go ]]; then bobcli=$(printf '["%s","--data","%s"]' "$tmp/bin/beluga" "$tmp/$impl-bob")
+  start_app "$impl" alice; alice_pid=$app_pid; alice_url=$app_url
+  start_app "$impl" bob; bob_pid=$app_pid; bob_url=$app_url
+  if [ "$impl" = go ]; then bobcli=$(printf '["%s","--data","%s"]' "$tmp/bin/beluga" "$tmp/$impl-bob")
   else bobcli=$(printf '["uv","run","--project","%s","beluga","--data","%s"]' "$repo/beluga-py" "$tmp/$impl-bob"); fi
-  if ALICE_URL=${url[alice]} BOB_URL=${url[bob]} ALICE_DATA="$tmp/$impl-alice" BOB_CLI="$bobcli" \
-    bash -c "cd '$front' && pnpm exec playwright test"; then r=ok; else r=FAILED; status=1; fi
-  for who in alice bob; do
-    kill -TERM "${pid[$who]}"; wait "${pid[$who]}" 2>/dev/null || true
-    alive=no; cli "$impl" "$tmp/$impl-$who" info >/dev/null 2>&1 && alive=yes
-    case $impl/$alive in
-      go/yes) echo "   $who: the belugad the app started still runs after it quit" >&2; r="$r, child left running"; status=1 ;;
-      py/no) echo "   $who: the app stopped a node it only attached to" >&2; r="$r, attached node stopped"; status=1 ;;
-    esac
-  done
+  if (cd "$front" && ALICE_URL=$alice_url BOB_URL=$bob_url ALICE_DATA="$tmp/$impl-alice" BOB_CLI=$bobcli \
+    pnpm exec playwright test); then r=ok; else r=FAILED; status=1; fi
+  stop_app "$impl" alice "$alice_pid" || { r="$r, node check failed"; status=1; }
+  stop_app "$impl" bob "$bob_pid" || { r="$r, node check failed"; status=1; }
   echo "   $impl: $r"
 done
 exit $status
