@@ -3,8 +3,11 @@ package node
 import (
 	"context"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
@@ -110,14 +113,38 @@ func TestFileSendingWaitsAfterRestart(t *testing.T) {
 	}
 }
 
+// mimeCases are the same in beluga-py/tests/unit/test_mime.py.
+var mimeCases = map[string]string{
+	"a.png": "image/png", "B.JPEG": "image/jpeg", "c.webp": "image/webp", "d": "", "e.txt": "text/plain",
+	"photo.heic": "image/heic", "backup.tar.gz": "application/gzip", "x.bz2": "application/x-bzip2", ".png": "",
+	"a.": "", "": "", "a.unknown": "", "a.g\u0130f": "", "a.m\u212av": "", "a b.PdF": "application/pdf", "dir.png/x": "",
+}
+
 func TestMimeOf(t *testing.T) {
 	t.Parallel()
-	for name, want := range map[string]string{
-		"a.png": "image/png", "B.JPEG": "image/jpeg", "c.webp": "image/webp", "d": "", "e.txt": "text/plain",
-	} {
+	for name, want := range mimeCases {
 		if got := mimeOf(name); got != want {
 			t.Errorf("mimeOf(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The table is the one in spec/local-api.md, so both nodes and every platform say the same.
+func TestMimeTableMatchesSpec(t *testing.T) {
+	t.Parallel()
+	spec := string(readFile(t, filepath.Join("..", "..", "..", "spec", "local-api.md")))
+	_, spec, ok := strings.Cut(strings.ReplaceAll(spec, "\r\n", "\n"), "### Media types")
+	if !ok {
+		t.Fatal("no Media types section")
+	}
+	want := map[string]string{}
+	for _, row := range regexp.MustCompile("(?m)^\\| `([^`]+/[^`]+)` \\| (.+) \\|$").FindAllStringSubmatch(spec, -1) {
+		for _, ext := range strings.Split(row[2], ", ") {
+			want[strings.Trim(ext, "`")] = row[1]
+		}
+	}
+	if len(want) < 40 || !maps.Equal(want, mimeTypes) {
+		t.Fatalf("spec %d entries, table %d", len(want), len(mimeTypes))
 	}
 }
 

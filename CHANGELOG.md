@@ -43,6 +43,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **A file's media type is the same on every system** (both nodes): `File.mime` comes from one small table in
+  `spec/local-api.md` instead of the platform's MIME database, where Go and Python (and Linux and Windows) disagreed
+  on `.heic`, `.gz` and others. Local API only.
 - **Shell scripts are POSIX sh** outside the testbed (the desktop e2e runner, the AppImage builder, the package hooks),
   with `#!/usr/bin/env bash` shebangs, or `#!/bin/sh` where bash may be missing; CI enforces it with
   `shellcheck --shell=sh` plus a shebang check. The testbed evaluation scripts stay Bash for now.

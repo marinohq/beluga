@@ -10,7 +10,6 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
-import mimetypes
 import os
 import secrets
 import shutil
@@ -30,6 +29,7 @@ from beluga.identity import Identity, file_version, safety_number
 from beluga.nat import punch
 from beluga.nat.relay import Pipe, RelayHint
 from beluga.node.limits import DISK_RESERVE, MAX_HANDSHAKES, Bucket, SeenIds, TransferSlots
+from beluga.node.mime import mime_of
 from beluga.node.outbox import Outbox
 from beluga.node.presence import Presence
 from beluga.node.relaying import Attachments, RelayService, connect_via
@@ -111,11 +111,6 @@ class Message:
         if self.file is not None:
             out["file"] = {**self.file, "mime": mime_of(self.file["name"])}
         return out
-
-
-def mime_of(name: str) -> str:
-    """A file's media type guessed from its name's extension, "" when unknown (local-api.md)."""
-    return mimetypes.guess_type("x" + Path(name).suffix.lower(), strict=False)[0] or ""
 
 
 @dataclass(slots=True)

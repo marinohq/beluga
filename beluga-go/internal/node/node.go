@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,16 +99,6 @@ func (m Message) Public() map[string]any {
 		out["file"] = file
 	}
 	return out
-}
-
-// mimeOf guesses a file's media type from its name's extension, without parameters; "" when unknown. Apps use it
-// to choose how to show the file, never to trust its content.
-func mimeOf(name string) string {
-	t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
-	if i := strings.IndexByte(t, ';'); i >= 0 {
-		t = t[:i]
-	}
-	return t
 }
 
 // Node is a running Beluga peer.

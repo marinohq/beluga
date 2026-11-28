@@ -67,9 +67,65 @@ A **file item** is a `Message` with `file` set and `text` "": every file sent wi
 FILE_OFFER becomes one, so apps show files in the conversation, in order with the messages. It is local to each node:
 nothing about it goes on the wire beyond the transfer itself (app-protocol §5.3), and each side gives it its own `id`
 and `sent_at_ms` (the receiver's is when the file arrived). `path` is where the file is on this machine: the sender's
-original, or where the receiver saved it. `mime` is guessed from the name's extension ("" when unknown); apps use it
-to choose a preview and never trust the content because of it. `transfer` links the item to the `file.*` events. A
+original, or where the receiver saved it. `mime` comes from the name's extension (below; "" when
+unknown); apps use it to choose a preview and never trust the content because of it. `transfer` links the item to the `file.*` events. A
 file still `sending` when the node stops is `waiting` at its next start, and goes when its contact shows up. Files fetched with `share.get` are not items.
+
+### Media types
+
+`File.mime` depends only on the name, so it is the same on every system: the part after the last dot, if the dot is not
+the first character, matched without regard to ASCII case in this table. Anything else is "".
+
+| `mime` | Extensions |
+|--------|------------|
+| `image/jpeg` | `jpg`, `jpeg` |
+| `image/png` | `png` |
+| `image/gif` | `gif` |
+| `image/webp` | `webp` |
+| `image/heic` | `heic` |
+| `image/heif` | `heif` |
+| `image/avif` | `avif` |
+| `image/bmp` | `bmp` |
+| `image/tiff` | `tif`, `tiff` |
+| `image/svg+xml` | `svg` |
+| `video/mp4` | `mp4`, `m4v` |
+| `video/quicktime` | `mov` |
+| `video/webm` | `webm` |
+| `video/x-matroska` | `mkv` |
+| `video/x-msvideo` | `avi` |
+| `video/3gpp` | `3gp` |
+| `audio/mpeg` | `mp3` |
+| `audio/mp4` | `m4a` |
+| `audio/aac` | `aac` |
+| `audio/ogg` | `ogg`, `oga`, `opus` |
+| `audio/flac` | `flac` |
+| `audio/wav` | `wav` |
+| `text/plain` | `txt` |
+| `text/markdown` | `md` |
+| `text/csv` | `csv` |
+| `text/html` | `html`, `htm` |
+| `application/json` | `json` |
+| `application/xml` | `xml` |
+| `application/pdf` | `pdf` |
+| `application/rtf` | `rtf` |
+| `application/epub+zip` | `epub` |
+| `application/msword` | `doc` |
+| `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `docx` |
+| `application/vnd.ms-excel` | `xls` |
+| `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | `xlsx` |
+| `application/vnd.ms-powerpoint` | `ppt` |
+| `application/vnd.openxmlformats-officedocument.presentationml.presentation` | `pptx` |
+| `application/vnd.oasis.opendocument.text` | `odt` |
+| `application/vnd.oasis.opendocument.spreadsheet` | `ods` |
+| `application/vnd.oasis.opendocument.presentation` | `odp` |
+| `application/zip` | `zip` |
+| `application/gzip` | `gz` |
+| `application/x-bzip2` | `bz2` |
+| `application/x-xz` | `xz` |
+| `application/x-tar` | `tar` |
+| `application/x-7z-compressed` | `7z` |
+| `application/vnd.rar` | `rar` |
+| `application/vnd.android.package-archive` | `apk` |
 
 `online` is what this node knows about its own link to the contact; nothing is announced to anyone. Go: a libp2p
 connection to it is open (direct or relayed). Python, which has one connection per stream: a stream with it succeeded
