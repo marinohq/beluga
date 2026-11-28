@@ -543,6 +543,9 @@ class Node:
                 await self._deliver(c, [m])
             except _UNDELIVERED:
                 self._outbox.wait(c.pub)
+            except Exception as e:  # B4: a bug must not strand a stored message
+                log.warning("delivery failed unexpectedly: %s", type(e).__name__)
+                self._outbox.wait(c.pub)
         return self._find_message(c.pub, m.id) or m
 
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
@@ -568,6 +571,10 @@ class Node:
             try:
                 await self._deliver(c, pending)
             except _UNDELIVERED:
+                self._outbox.wait(pub)
+                return
+            except Exception as e:  # B4: keep the contact scheduled, whatever broke
+                log.warning("delivery failed unexpectedly: %s", type(e).__name__)
                 self._outbox.wait(pub)
                 return
             self._outbox.done(pub)

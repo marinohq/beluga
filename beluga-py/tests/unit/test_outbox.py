@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from beluga.node import Config, Node
 
 
@@ -48,3 +50,30 @@ async def test_new_message_queues_behind_pending(tmp_path: Path) -> None:
         assert [m.text for m in alice.history(bob.ident.short)] == ["one", "two"]
     finally:
         await alice.close()
+
+
+async def test_unexpected_send_error_still_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B4: a delivery that breaks in a way the node didn't foresee leaves the message pending
+    and the contact on the outbox's schedule, so it is sent again later."""
+    alice, bob = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    try:
+        await bob.add_contact(alice.create_invite(), name="alice")
+        pub = bob.ident.public_key
+
+        async def broken(*_: object) -> None:
+            raise RuntimeError("unexpected")
+
+        monkeypatch.setattr(alice, "_deliver", broken)
+        m = await alice.send_chat(bob.ident.short, "hello")
+        assert m.state == "pending"
+        assert alice._outbox.is_waiting(pub)
+        await alice._flush(pub)  # the retry breaks the same way: still scheduled
+        assert alice._outbox.is_waiting(pub)
+        monkeypatch.undo()
+        await alice._flush(pub)
+        assert [x.state for x in alice.history(bob.ident.short)] == ["delivered"]
+    finally:
+        await alice.close()
+        await bob.close()
