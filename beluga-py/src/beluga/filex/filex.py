@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 WINDOW = 8
 STEP_TIMEOUT = 30.0
+DONE_TIMEOUT = 120.0  # a sender that served everything waits this long for FILE_DONE
+SYNC_EVERY = 32 << 20  # how much is left to write to the disk at the end, at most
 # How long a sender waits for FILE_ACCEPT: the receiver may ask its user first (§5.3, 0.2.0).
 ACCEPT_TIMEOUT = 600.0
 DEFAULT_MAX_SIZE = 4 << 30  # 4 GiB, local policy
@@ -47,6 +49,7 @@ class TransferError(Exception):
 class Received:
     path: Path
     offer: FileOffer
+    heard: bool = True  # False: the sender left before FILE_DONE, so it will send the file again
 
 
 def _hash_file(path: Path) -> tuple[int, bytes]:
@@ -86,7 +89,8 @@ async def send_file(
     sent = 0
     with path.open("rb") as f:
         while True:
-            async with asyncio.timeout(STEP_TIMEOUT):
+            # The receiver saves the file before it says FILE_DONE.
+            async with asyncio.timeout(DONE_TIMEOUT if sent >= size else STEP_TIMEOUT):
                 env = await stream.recv_message()
             if env.t == FileDone.TYPE:
                 done = FileDone.from_body(env.body)
@@ -172,6 +176,17 @@ async def decline(stream: SecureStream, offer: FileOffer, why: str) -> None:
     log.debug("incoming file declined: %s", why)
 
 
+async def already_have(stream: SecureStream, offer: FileOffer) -> None:
+    """Answer an offer for a file this side already has: accepted, and done without a chunk."""
+    await stream.send_message(FileAccept(offer.file_id, True).envelope())
+    await stream.send_message(FileDone(offer.file_id, True).envelope())
+
+
+def _sync(f: BinaryIO) -> None:
+    f.flush()
+    os.fsync(f.fileno())
+
+
 async def receive_file(
     stream: SecureStream,
     dest: Path,
@@ -179,8 +194,11 @@ async def receive_file(
     max_size: int = DEFAULT_MAX_SIZE,
     progress: Progress | None = None,
     offer: FileOffer | None = None,
+    keep: Callable[[Path], None] | None = None,
 ) -> Received:
-    """Accept an offer within `max_size`, pull every chunk, verify BLAKE3, save under `dest`.
+    """Accept an offer within `max_size`, pull every chunk, verify BLAKE3, save under `dest` and let
+    the caller `keep` (record) it. FILE_DONE goes out last: if saving or keeping fails, nothing
+    stays on disk and the sender hears no FILE_DONE, so it sends the file again.
 
     `offer` is the FILE_OFFER when the caller already read it (a browse stream, §5.4)."""
     if offer is None:
@@ -193,7 +211,7 @@ async def receive_file(
 
     part = dest / f".{secrets.token_hex(8)}.part"
     h = blake3.blake3()
-    got = 0
+    got = unsynced = 0
     pending: deque[int] = deque()
     next_index = 0
     try:
@@ -215,13 +233,29 @@ async def receive_file(
                 h.update(ch.data)
                 await asyncio.to_thread(f.write, ch.data)
                 got += len(ch.data)
+                unsynced += len(ch.data)
+                if unsynced >= SYNC_EVERY:
+                    unsynced = 0
+                    await asyncio.to_thread(_sync, f)
                 if progress:
                     progress(got, offer.size)
-        ok = hmac.compare_digest(h.digest(), offer.blake3)
-        await stream.send_message(FileDone(offer.file_id, ok).envelope())
-        if not ok:
+            await asyncio.to_thread(_sync, f)
+        if not hmac.compare_digest(h.digest(), offer.blake3):
+            await stream.send_message(FileDone(offer.file_id, False).envelope())
             raise TransferError("BLAKE3 mismatch")
-        final = await asyncio.to_thread(save, part, dest, offer.name)
+        # Saving and keeping run without an await between them, so a cancelled transfer leaves
+        # either both or neither.
+        final = save(part, dest, offer.name)
+        if keep is not None:
+            try:
+                keep(final)
+            except BaseException:
+                final.unlink(missing_ok=True)
+                raise
+        try:
+            await stream.send_message(FileDone(offer.file_id, True).envelope())
+        except ConnectionError, OSError, TimeoutError:
+            return Received(final, offer, heard=False)
         return Received(final, offer)
     finally:
         part.unlink(missing_ok=True)

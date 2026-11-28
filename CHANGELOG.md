@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   for " (1)" kept a processor busy until restart. Names are now cut on a character, and the search for a free one ends.
 - **Files with the same name arriving together no longer overwrite each other** (both nodes), and saving works on
   Windows, where the finished file was renamed while still open.
+- **"Delivered" now means saved, for files too** (both nodes): the receiver confirmed a file before writing it under its
+  name and recording it, so a full disk or a vanished folder lost a file its sender saw as delivered. Now nothing is
+  confirmed and nothing stays behind, and the sender sends it again. A resend after a lost confirmation makes no copy.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its

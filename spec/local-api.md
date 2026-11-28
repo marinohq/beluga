@@ -157,7 +157,7 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `file.offer` | `transfer, contact, name, size`, and `from` (the contact's name): an incoming file above 25 MiB waits for `file.accept`, at most 10 minutes, then is declined |
 | `file.started` | `transfer, direction ("out"), contact, name, size, id` (the file item), when an outgoing transfer begins (after the stream to the contact opened), before its first `file.progress` |
 | `file.progress` | `transfer, direction ("in" or "out"), done, total` |
-| `file.done` | `transfer, direction, contact, name, size`, `id` (the file item; not for `share.get`, nor when the item could not be stored), and `path` for incoming files. An incoming file item also comes as `chat.message`; an outgoing one as `chat.sent` when it starts and `chat.state` when it ends |
+| `file.done` | `transfer, direction, contact, name, size`, `id` (the file item; not for `share.get`), and `path` for incoming files. An incoming file item also comes as `chat.message`; an outgoing one as `chat.sent` when it starts and `chat.state` when it ends |
 | `file.failed` | `transfer, direction`, `id` for outgoing file items, and `contact` for incoming files (also when the user declined an offer) |
 
 A slow subscriber loses events instead of slowing the node (each subscriber has a bounded queue).

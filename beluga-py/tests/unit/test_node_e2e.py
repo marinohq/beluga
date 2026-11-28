@@ -7,15 +7,18 @@ import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import blake3
 import pytest
 
 from beluga.api import ApiError, Client, serve
 from beluga.discovery import Invite
 from beluga.identity import Identity
 from beluga.node import Config, Node, NodeError
+from beluga.node.limits import Unheard
 from beluga.node.node import Message
 from beluga.session import PROTO_CHAT, HandshakeError, initiate
 from beluga.transport import dial
+from beluga.wire.bodies import FileOffer
 
 
 async def _node(path: Path) -> Node:
@@ -313,3 +316,75 @@ async def test_cancelled_file_send_waits(
         await task
     assert [m.state for m in b.history("alice")] == ["waiting"]
     assert b._outbox.is_waiting(a.ident.public_key)
+
+
+async def test_delivered_means_recorded(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """QA H3: FILE_DONE comes after the file is saved and recorded."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+    for i in range(20):
+        await b.send_file("alice", src)
+        assert len(a.history(b.ident.short)) == i + 1
+
+
+async def test_unsaved_file_is_sent_again(
+    pair: tuple[Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+
+    def full(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(a, "_record", full)
+    out = await b.send_file("alice", src)
+    assert out["state"] == "waiting"
+    downloads = a._downloads()
+    assert list(downloads.iterdir()) == []
+    monkeypatch.undo()
+    monkeypatch.setattr("beluga.filex.filex.save", full)
+    assert (await b.retry_file("alice", out["id"]))["state"] == "waiting"
+    assert list(downloads.iterdir()) == []
+    monkeypatch.undo()
+    assert (await b.retry_file("alice", out["id"]))["state"] == "delivered"
+    assert len(a.history(b.ident.short)) == 1
+    assert len(list(downloads.iterdir())) == 1
+
+
+async def test_unheard_done_makes_no_second_copy(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+    await b.send_file("alice", src)
+    [item] = a.history(b.ident.short)
+    assert item.file is not None
+    offer = FileOffer(b"0" * 16, "notes.txt", 1, 61440, blake3.blake3(b"x").digest())
+    a._unheard.add(b.ident.public_key, offer, Path(item.file["path"]))
+    for want in (1, 2):  # only the resend is recognised, not a later copy
+        assert (await b.send_file("alice", src))["state"] == "delivered"
+        assert len(a.history(b.ident.short)) == want
+
+
+def test_unheard_is_bounded(tmp_path: Path) -> None:
+    u, now = Unheard(), 1000.0
+    path = tmp_path / "f"
+    path.touch()
+
+    def offer(i: int) -> FileOffer:
+        return FileOffer(b"0" * 16, "f", 0, 61440, i.to_bytes(32))
+
+    for i in range(2 * Unheard.MAX):
+        u.add(b"ana", offer(i), path, now)
+    assert not u.take(b"ana", offer(0), now)
+    assert u.take(b"ana", offer(2 * Unheard.MAX - 1), now)
+    last = offer(2 * Unheard.MAX - 2)
+    assert not u.take(b"bob", last, now)
+    assert not u.take(b"ana", last, now + Unheard.KEEP_S + 1)
+    u.add(b"ana", last, path, now)
+    path.unlink()
+    assert not u.take(b"ana", last, now)

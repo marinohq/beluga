@@ -28,7 +28,7 @@ from beluga.filex import share
 from beluga.identity import Identity, file_version, safety_number
 from beluga.nat import punch
 from beluga.nat.relay import Pipe, RelayHint
-from beluga.node.limits import DISK_RESERVE, MAX_HANDSHAKES, Bucket, SeenIds, TransferSlots
+from beluga.node.limits import DISK_RESERVE, MAX_HANDSHAKES, Bucket, SeenIds, TransferSlots, Unheard
 from beluga.node.mime import mime_of
 from beluga.node.outbox import Outbox
 from beluga.node.presence import Presence
@@ -187,6 +187,7 @@ class Node:
     _last_good: dict[bytes, str] = field(default_factory=dict, init=False)
     _seen: SeenIds = field(default_factory=SeenIds, init=False)
     _slots: TransferSlots = field(default_factory=TransferSlots, init=False)
+    _unheard: Unheard = field(default_factory=Unheard, init=False)
     _strangers: Bucket = field(default_factory=Bucket, init=False)
     _handshakes: int = field(default=0, init=False)
     _offers: dict[str, asyncio.Future[bool]] = field(default_factory=dict, init=False)
@@ -1056,6 +1057,8 @@ class Node:
             log.debug("stream %s ended: %s", stream.proto, type(e).__name__)
         except filex.TransferError as e:
             log.info("inbound transfer failed: %s", e)
+        except OSError as e:  # a disk that can't take the file: no FILE_DONE went out
+            log.warning("stream %s ended: %s", stream.proto, type(e).__name__)
 
     async def _serve_pipe(self, pipe: Pipe) -> None:
         """A connection relayed to this node: the same handshake and handlers as one over TCP."""
@@ -1106,6 +1109,9 @@ class Node:
             if not ok:
                 await filex.decline(stream, offer, "too many transfers at once")
                 return
+            if self._unheard.take(stream.peer_pub, offer):
+                await filex.already_have(stream, offer)
+                return
             if shutil.disk_usage(dest).free < offer.size + DISK_RESERVE:
                 await filex.decline(stream, offer, "not enough disk space")
                 return
@@ -1152,28 +1158,38 @@ class Node:
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="in", done=done, total=total)
 
+        # The file becomes an item of the conversation, like a message (local-api.md), before the
+        # sender hears that it is done: "delivered" means recorded.
+        kept: list[Message] = []
+
+        def keep(path: Path) -> None:
+            item = Message(
+                id=secrets.token_bytes(16),
+                contact=stream.peer_pub,
+                outgoing=False,
+                text="",
+                sent_at_ms=int(time.time() * 1000),
+                file={"name": path.name, "size": offer.size, "path": str(path), "transfer": tid},
+            )
+            self._record(item)
+            kept.append(item)
+
         try:
             got = await filex.receive_file(
-                stream, dest, max_size=self.cfg.max_file_size, progress=progress, offer=offer
+                stream,
+                dest,
+                max_size=self.cfg.max_file_size,
+                progress=progress,
+                offer=offer,
+                keep=keep,
             )
-        except Exception:
-            self.emit("file.failed", transfer=tid, direction="in", contact=who)
+        except BaseException:
+            if not kept:
+                self.emit("file.failed", transfer=tid, direction="in", contact=who)
             raise
-        # The file becomes an item of the conversation, like a message (local-api.md).
-        item = Message(
-            id=secrets.token_bytes(16),
-            contact=stream.peer_pub,
-            outgoing=False,
-            text="",
-            sent_at_ms=int(time.time() * 1000),
-            file={
-                "name": got.path.name,
-                "size": got.offer.size,
-                "path": str(got.path),
-                "transfer": tid,
-            },
-        )
-        self._record(item)
+        [item] = kept
+        if not got.heard:
+            self._unheard.add(stream.peer_pub, offer, got.path)
         self.emit(
             "file.done",
             transfer=tid,

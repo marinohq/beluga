@@ -7,11 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"lukechampine.com/blake3"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // A sent file is an item of the conversation on both sides, with the local path where the file is.
@@ -244,8 +249,9 @@ func TestResendOfStaleItemIsRefused(t *testing.T) {
 	}
 }
 
-// A received file whose item couldn't be stored has no item to point at.
-func TestUnstoredFileItemHasNoID(t *testing.T) {
+// QA H3: a file the receiver couldn't record isn't done. The sender keeps it waiting, nothing stays on the receiver's
+// disk, and the next attempt makes one item.
+func TestUnstoredFileIsSentAgain(t *testing.T) {
 	t.Parallel()
 	a, b := newNode(t), newNode(t)
 	befriend(t, a, b)
@@ -254,12 +260,99 @@ func TestUnstoredFileItemHasNoID(t *testing.T) {
 		t.Fatal(err)
 	}
 	execSQL(t, a, `CREATE TRIGGER full BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk'); END`)
-	events, stop := a.Subscribe()
-	defer stop()
+	out, err := b.SendFile(context.Background(), "alice", src)
+	if err != nil || out["state"] != store.StateWaiting {
+		t.Fatalf("%v %v", out, err)
+	}
+	dir := filepath.Join(a.cfg.DataDir, "downloads")
+	if des, _ := os.ReadDir(dir); len(des) != 0 {
+		t.Fatalf("left behind: %v", des)
+	}
+	execSQL(t, a, `DROP TRIGGER full`)
+	out, err = b.RetryFile(context.Background(), "alice", out["id"].(string))
+	if err != nil || out["state"] != store.StateDelivered {
+		t.Fatalf("%v %v", out, err)
+	}
+	if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != 1 {
+		t.Fatalf("%d items", len(h))
+	}
+	if des, _ := os.ReadDir(dir); len(des) != 1 {
+		t.Fatalf("files: %v", des)
+	}
+}
+
+// "Delivered" means the receiver has the file and its item, with nothing left to happen on its side.
+func TestDeliveredMeansRecorded(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if _, err := b.SendFile(context.Background(), "alice", src); err != nil {
+			t.Fatal(err)
+		}
+		if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != i+1 {
+			t.Fatalf("delivered %d, recorded %d", i+1, len(h))
+		}
+	}
+}
+
+// A file that was saved and recorded, but whose FILE_DONE didn't reach the sender, isn't received a second time.
+func TestUnheardDoneMakesNoSecondCopy(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := b.SendFile(context.Background(), "alice", src); err != nil {
 		t.Fatal(err)
 	}
-	if ev := waitEvent(t, events, "file.done"); ev["id"] != nil {
-		t.Fatalf("file.done names an item the history doesn't have: %v", ev)
+	h, _ := a.History(identity.Short(b.id.NodeID()))
+	sum := blake3.Sum256([]byte("x"))
+	offer := &wire.FileOffer{Name: "notes.txt", Size: 1, BLAKE3: sum[:]}
+	a.unheard.add(b.id.PublicKey(), offer, h[0].File.Path, time.Now()) // as if the FILE_DONE had been lost
+	for _, want := range []int{1, 2} {                                 // only the resend is recognised, not a later copy
+		if out, err := b.SendFile(context.Background(), "alice", src); err != nil || out["state"] != store.StateDelivered {
+			t.Fatalf("%v %v", out, err)
+		}
+		if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != want {
+			t.Fatalf("%d items, want %d", len(h), want)
+		}
+	}
+}
+
+func TestUnheardIsBounded(t *testing.T) {
+	t.Parallel()
+	var u unheard
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer := func(i int) *wire.FileOffer {
+		return &wire.FileOffer{Name: "f", BLAKE3: []byte(strconv.Itoa(i))}
+	}
+	for i := range 2 * maxUnheard {
+		u.add([]byte("ana"), offer(i), path, now)
+	}
+	if u.take([]byte("ana"), offer(0), now) || !u.take([]byte("ana"), offer(2*maxUnheard-1), now) {
+		t.Fatal("the newest are kept")
+	}
+	last := offer(2*maxUnheard - 2)
+	if u.take([]byte("bob"), last, now) {
+		t.Fatal("another contact's file")
+	}
+	if u.take([]byte("ana"), last, now.Add(unheardFor+time.Second)) {
+		t.Fatal("too old")
+	}
+	u.add([]byte("ana"), last, path, now)
+	_ = os.Remove(path)
+	if u.take([]byte("ana"), last, now) {
+		t.Fatal("the user deleted the file: it has to come again")
 	}
 }

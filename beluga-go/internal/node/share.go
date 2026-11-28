@@ -135,7 +135,7 @@ func (n *Node) ShareGet(ctx context.Context, ref, path string) (map[string]any, 
 	saved, offer, err := filex.GetRemote(s, path, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) { // saved is what counts here
 		if _, ok := errors.AsType[*filex.ShareFailed](err); !ok {
 			n.events.emit("file.failed", Event{"transfer": tid, "direction": "in"})
 		}

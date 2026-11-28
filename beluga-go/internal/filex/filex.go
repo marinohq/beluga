@@ -48,6 +48,9 @@ func step(rw io.ReadWriter) {
 // AcceptTimeout is how long a sender waits for FILE_ACCEPT: the receiver may ask its user first (§5.3, 0.2.0).
 const AcceptTimeout = 10 * time.Minute
 
+// doneTimeout is how long a sender that served everything waits for FILE_DONE.
+const doneTimeout = 2 * time.Minute
+
 // LongWaiter is implemented by streams that can hold one read open for longer than a normal step.
 type LongWaiter interface {
 	WaitDeadline(d time.Duration)
@@ -130,7 +133,11 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	var sent uint64
 	buf := make([]byte, offer.ChunkSize)
 	for {
-		step(rw)
+		if sent >= size {
+			waitLong(rw, doneTimeout) // the receiver saves the file before it says FILE_DONE
+		} else {
+			step(rw)
+		}
 		env, err := wire.ReadMessage(rw)
 		if err != nil {
 			return nil, fmt.Errorf("filex: read request: %w", err)
@@ -184,7 +191,7 @@ func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progres
 	if err != nil {
 		return "", nil, err
 	}
-	return ReceiveOffer(rw, offer, dest, maxSize, progress)
+	return ReceiveOffer(rw, offer, dest, maxSize, progress, nil)
 }
 
 // Decline refuses an offer the caller already read (FILE_ACCEPT false) and returns an error naming why, for the
@@ -200,9 +207,26 @@ func Decline(rw io.ReadWriter, offer *wire.FileOffer, why string) error {
 // sender reads the answer (a reset can overtake it, and the sender would then try again).
 var ErrWeDeclined = errors.New("filex: declined")
 
-// ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4).
+// ErrDoneNotSent: the file was saved and kept, but the sender left before it could be told, so it will send it again.
+var ErrDoneNotSent = errors.New("filex: saved, but the sender left")
+
+// AlreadyHave answers an offer for a file this side already has: accepted, and done without pulling a chunk.
+func AlreadyHave(rw io.ReadWriter, offer *wire.FileOffer) error {
+	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
+		return err
+	}
+	return send(rw, &wire.FileDone{FileID: offer.FileID, OK: true})
+}
+
+// syncEvery bounds how much is left to write to the disk at the end, while the sender waits for FILE_DONE.
+const syncEvery = 32 << 20
+
+// ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4). FILE_DONE goes
+// out last: after the file was verified, saved under dest, and kept (the caller recorded it; nil for nothing to
+// record). If saving or keeping fails, nothing stays on disk and the sender hears no FILE_DONE, so it sends the file
+// again.
 func ReceiveOffer(
-	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress,
+	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
 ) (string, *wire.FileOffer, error) {
 	if offer.Size > maxSize {
 		return "", offer, Decline(rw, offer, "above the local size limit")
@@ -226,6 +250,7 @@ func ReceiveOffer(
 	h := blake3.New(32, nil)
 	var got, next uint64
 	var pending []uint64
+	unsynced := 0
 	chunks := offer.Chunks()
 	for next < chunks || len(pending) > 0 {
 		for next < chunks && len(pending) < Window {
@@ -257,15 +282,20 @@ func ReceiveOffer(
 			return "", offer, fmt.Errorf("filex: write: %w", err)
 		}
 		got += uint64(len(ch.Data))
+		if unsynced += len(ch.Data); unsynced >= syncEvery {
+			unsynced = 0
+			if err := f.Sync(); err != nil {
+				return "", offer, fmt.Errorf("filex: write: %w", err)
+			}
+		}
 		if progress != nil {
 			progress(got, offer.Size)
 		}
 	}
-	ok := subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) == 1
-	if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: ok}); err != nil {
-		return "", offer, err
-	}
-	if !ok {
+	if subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) != 1 {
+		if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: false}); err != nil {
+			return "", offer, err
+		}
 		return "", offer, ErrCorrupt
 	}
 	if err := f.Sync(); err != nil {
@@ -275,5 +305,18 @@ func ReceiveOffer(
 		return "", offer, fmt.Errorf("filex: %w", err)
 	}
 	final, err := save(part, dest, offer.Name)
-	return final, offer, err
+	if err != nil {
+		return "", offer, err
+	}
+	if keep != nil {
+		if err := keep(final); err != nil {
+			_ = os.Remove(final)
+			return "", offer, err
+		}
+	}
+	step(rw)
+	if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: true}); err != nil {
+		return final, offer, fmt.Errorf("%w: %w", ErrDoneNotSent, err)
+	}
+	return final, offer, nil
 }

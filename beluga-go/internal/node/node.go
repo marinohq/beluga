@@ -125,6 +125,8 @@ type Node struct {
 	nearMu sync.Mutex
 	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
 
+	unheard unheard
+
 	strangers *bucket // contact-protocol streams from non-contacts
 
 	lan *lan.Service // nil unless cfg.LAN
@@ -911,6 +913,9 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		return filex.Decline(s, offer, "too many transfers at once")
 	}
 	defer release()
+	if n.unheard.take(pub, offer, time.Now()) {
+		return filex.AlreadyHave(s, offer)
+	}
 	if free, known := filex.FreeSpace(n.cfg.Downloads); known && (free < diskReserve || free-diskReserve < offer.Size) {
 		return filex.Decline(s, offer, "not enough disk space")
 	}
@@ -921,43 +926,44 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return filex.Decline(s, offer, "the user declined or did not answer")
 	}
-	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
-		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
-	})
-	if err != nil {
-		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
-		return err
-	}
-	// The file becomes an item of the conversation, like a message (local-api.md).
+	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
+	// is done: "delivered" means recorded.
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
 		return err
 	}
-	item := store.Message{
-		ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
-		File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
+	var item store.Message
+	keep := func(path string) error {
+		item = store.Message{
+			ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
+			File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
+		}
+		if _, err := n.store.AddMessage(n.life, item); err != nil {
+			slog.Warn("could not record a received file; not confirming it", "err", err)
+			return err
+		}
+		return nil
 	}
-	stored := true
-	if _, err := n.store.AddMessage(n.life, item); err != nil {
-		slog.Warn("could not record a received file", "err", err)
-		stored = false
+	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
+		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
+	}, keep)
+	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
+		return err
 	}
-	done := Event{
+	if err != nil {
+		n.unheard.add(pub, offer, path, time.Now())
+	}
+	n.events.emit("file.done", Event{
 		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
-		"size": offer.Size, "path": path,
-	}
-	if stored {
-		done["id"] = hex.EncodeToString(id)
-	}
-	n.events.emit("file.done", done)
+		"size": offer.Size, "path": path, "id": hex.EncodeToString(id),
+	})
 	name := ""
 	if c, ok := n.store.Get(pub); ok {
 		name = c.Name
 	}
-	if stored { // an item the history doesn't have would vanish on the next reload
-		n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name})
-	}
-	return nil
+	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name})
+	return err
 }
 
 // PeerID is the node's libp2p peer ID (for tests and diagnostics).

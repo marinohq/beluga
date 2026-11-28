@@ -193,7 +193,10 @@ One file per stream. The receiver pulls chunks, so it controls the pace.
 3. Receiver → CHUNK_REQ for indices `0 … ceil(size / chunk_size) − 1`, with at most 8 requests outstanding.
    Sender → CHUNK for each request, in request order. Chunk `i` holds bytes `[i·chunk_size, min(size, (i+1)·chunk_size))`.
    A request for an index out of range, or a chunk of the wrong length, ends the transfer.
-4. Receiver checks BLAKE3 over the received bytes → FILE_DONE `{1: ok}`. Both sides close.
+4. Receiver checks BLAKE3 over the received bytes → FILE_DONE `{1: ok}`. Both sides close. `ok: true` means the file is
+   verified, saved and recorded. A receiver that can't save or record it keeps nothing and closes without FILE_DONE, so
+   the sender tries again. A sender that served every chunk waits up to 2 minutes for FILE_DONE. A receiver that still
+   has the file from an attempt whose FILE_DONE got lost may answer FILE_ACCEPT and FILE_DONE without requesting chunks.
 
 All `file_id` values on a stream must equal the offer's. The default `chunk_size` is 61440, so a CHUNK fits the
 65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: above a local size limit,
