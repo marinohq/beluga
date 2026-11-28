@@ -58,10 +58,12 @@ export function contrast(a: string, b: string): number {
 
 /** The contrast gate (README "Contrast gate"), the same pairs as internal/theme. */
 const pairs: [Role, Role, number][] = [
-  ["text", "bg", 4.5], ["text", "panel", 4.5], ["text", "inBubble", 4.5], ["muted", "bg", 4.5], ["muted", "panel", 4.5],
-  ["accent", "bg", 4.5], ["accent", "panel", 4.5], ["onAccent", "accent", 4.5], ["onOutBubble", "outBubble", 4.5],
-  ["ok", "bg", 4.5], ["danger", "bg", 4.5], ["warn", "warnBg", 4.5],
-  ["warn", "bg", 3], ["me", "bg", 3], ["focus", "bg", 3],
+  ["text", "bg", 4.5], ["text", "panel", 4.5], ["text", "inBubble", 4.5], ["text", "hover", 4.5], ["text", "warnBg", 4.5],
+  ["muted", "bg", 4.5], ["muted", "panel", 4.5], ["muted", "inBubble", 4.5], ["muted", "hover", 4.5], ["accent", "bg", 4.5],
+  ["accent", "panel", 4.5], ["accent", "inBubble", 4.5], ["onAccent", "accent", 4.5], ["onOutBubble", "outBubble", 4.5], ["ok", "bg", 4.5],
+  ["ok", "panel", 4.5], ["ok", "inBubble", 4.5], ["danger", "bg", 4.5], ["danger", "panel", 4.5], ["warn", "bg", 4.5],
+  ["warn", "panel", 4.5], ["warn", "warnBg", 4.5],
+  ["me", "bg", 3], ["focus", "bg", 3], ["focus", "panel", 3],
 ];
 
 export interface Issue {
@@ -120,4 +122,15 @@ export function applyTheme(t: Theme, root: HTMLElement = document.documentElemen
   }
   for (const r of roleNames) root.style.setProperty(cssVar(r), t.roles[r]);
   root.style.colorScheme = t.dark ? "dark" : "light";
+}
+
+/** Where public/boot.js finds the colours of the last run, so the window opens in its theme. */
+export const BOOT_KEY = "beluga.theme";
+
+export function rememberTheme(t: Theme, store: Storage = localStorage): void {
+  try {
+    store.setItem(BOOT_KEY, JSON.stringify({ dark: t.dark, colors: Object.fromEntries(roleNames.map((r) => [cssVar(r), t.roles[r]])) }));
+  } catch {
+    // no storage: the next start shows Beluga's colours until the settings are read
+  }
 }

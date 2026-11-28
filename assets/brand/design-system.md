@@ -55,6 +55,9 @@ Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` 
 
 - Animate only `opacity` and `transform`. Never size, position, `box-shadow`, `filter`, `blur()` or
   `backdrop-filter`. No infinite animations; a waiting state is a static picture.
+- One exception: a theme change may fade the colour of a few large surfaces (window, sidebar, header, composer, dialog)
+  for `fast`, only while switching. Bubbles and text change at once, so the cost is the same for any conversation.
+  Android fades one full-screen layer's opacity instead.
 - A new message fades in and rises 0.5 rem, once. History loading, switching conversations and batches of more than
   three messages don't animate.
 - Never animated: the contact list order, unread badges, presence emotes, progress bars, the composer growing.

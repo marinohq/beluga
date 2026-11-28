@@ -26,6 +26,8 @@ desktop app and the Android app all read these same files:
 
 - A theme is data, never code. Unknown keys are refused. Colours are `#rrggbb` only.
 - `id`: lower-case letters, digits and `-`, at most 40 characters. `group`: `beluga`, `community` or `mine`.
+- A custom or imported theme is always in the `mine` group, whatever it says, and can't use a built-in's `id`.
+- Keys are exact: another spelling, or a key that comes twice, is refused.
 - `pair` (optional): the theme of the other brightness that goes with this one when the app follows the system.
 - `inherit` (custom themes only): a built-in id. The custom theme starts from it and sets only the roles it changes.
   Built-ins set every role.
@@ -63,8 +65,12 @@ the failing pair as the reason.
 
 | Minimum | Pairs (foreground / background) |
 |---------|----------------------------------|
-| 4.5:1 | text/bg, text/panel, text/inBubble, muted/bg, muted/panel, accent/bg, accent/panel, onAccent/accent, onOutBubble/outBubble, ok/bg, danger/bg, warn/warnBg |
-| 3:1 | warn/bg, me/bg, focus/bg |
+| 4.5:1 | text/bg, text/panel, text/inBubble, text/hover, text/warnBg, muted/bg, muted/panel, muted/inBubble, muted/hover, accent/bg, accent/panel, accent/inBubble, onAccent/accent, onOutBubble/outBubble, ok/bg, ok/panel, ok/inBubble, danger/bg, danger/panel, warn/bg, warn/panel, warn/warnBg |
+| 3:1 | me/bg, focus/bg, focus/panel |
+
+These are the pairs the apps draw. Text on a `danger` button is `bg`. A new pair in an app joins this table and all
+three implementations. A focus ring always keeps a 2 px gap from what it surrounds, so it shows against `bg` or `panel`
+and never against a bubble.
 
 Go (`internal/theme`), TypeScript (`lib/themes.ts`) and Kotlin (`ui/Themes.kt`) implement the same rule.
 `../contrast-vectors.json` holds shared test values for the ratio.

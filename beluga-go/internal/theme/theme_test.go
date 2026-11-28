@@ -103,32 +103,58 @@ func TestBuiltinCopyMatchesBrand(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	t.Parallel()
-	good := `{"format":"beluga-theme","version":1,"id":"mine","name":"Mine","group":"mine","inherit":"nord","roles":{"accent":"#88c0d0"}}`
+	good := `{"format":"beluga-theme","version":1,"id":"mine","name":"Mine","group":"mine","inherit":"nord","roles":{"accent":"#b4dbe6"}}`
 	th, err := Parse([]byte(good))
 	if err != nil {
 		t.Fatal(err)
 	}
 	nord, _ := Lookup("nord")
-	if !th.Dark || th.Roles.Bg != nord.Roles.Bg || th.Roles.Accent != "#88c0d0" || th.Inherit != "nord" {
+	if !th.Dark || th.Roles.Bg != nord.Roles.Bg || th.Roles.Accent != "#b4dbe6" || th.Inherit != "nord" {
 		t.Fatalf("inherit: %+v", th)
 	}
 	for name, body := range map[string]string{
 		"unknown key":    strings.Replace(good, `"group"`, `"colour":"x","group"`, 1),
 		"unknown role":   strings.Replace(good, `"accent"`, `"sparkle":"#000000","accent"`, 1),
-		"colour name":    strings.Replace(good, `"#88c0d0"`, `"blue"`, 1),
-		"short hex":      strings.Replace(good, `"#88c0d0"`, `"#888"`, 1),
+		"colour name":    strings.Replace(good, `"#b4dbe6"`, `"blue"`, 1),
+		"short hex":      strings.Replace(good, `"#b4dbe6"`, `"#888"`, 1),
 		"newer version":  strings.Replace(good, `"version":1`, `"version":2`, 1),
 		"wrong format":   strings.Replace(good, `beluga-theme`, `vscode`, 1),
 		"bad id":         strings.Replace(good, `"id":"mine"`, `"id":"../x"`, 1),
 		"unknown parent": strings.Replace(good, `"nord"`, `"nope"`, 1),
 		"no parent":      strings.Replace(good, `"inherit":"nord",`, ``, 1),
-		"low contrast":   strings.Replace(good, `"#88c0d0"`, `"#2f3541"`, 1),
+		"low contrast":   strings.Replace(good, `"#b4dbe6"`, `"#2f3541"`, 1),
 		"trailing data":  good + `{}`,
+		"key spelling":   strings.Replace(good, `"accent"`, `"Accent"`, 1),
+		"top spelling":   strings.Replace(good, `"name"`, `"Name"`, 1),
+		"repeated key":   strings.Replace(good, `"name"`, `"name":"Other","name"`, 1),
+		"repeated role":  strings.Replace(good, `"accent"`, `"accent":"#ffffff","accent"`, 1),
+		"nested value":   strings.Replace(good, `"name":"Mine"`, `"name":{}`, 1),
+		"not an object":  `[]`,
+		"built-in ID":    strings.Replace(good, `"id":"mine"`, `"id":"nord"`, 1),
+		"bidi in name":   strings.Replace(good, `"Mine"`, `"Mi\u202ene"`, 1),
 	} {
 		if _, err := Parse([]byte(body)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+// A custom theme can't pass for one of Beluga's.
+func TestParseForcesMine(t *testing.T) {
+	t.Parallel()
+	th, err := Parse([]byte(`{"format":"beluga-theme","version":1,"id":"x","name":"X","group":"beluga","inherit":"nord","roles":{}}`))
+	if err != nil || th.Group != GroupMine {
+		t.Fatalf("%+v %v", th, err)
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add([]byte(`{"format":"beluga-theme","version":1,"id":"x","name":"X","inherit":"nord","roles":{"accent":"#ffffff"}}`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if th, err := Parse(b); err == nil && (th.Validate() != nil || th.Group != GroupMine) {
+			t.Fatalf("Parse accepted %+v", th)
+		}
+	})
 }
 
 func TestCheckNamesThePair(t *testing.T) {

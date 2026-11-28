@@ -9,20 +9,26 @@
 /* The theme sets every colour role on <html> (lib/themes.ts, assets/brand/themes). These are Beluga light and dark, for
    the moment before the settings are read. Text pairs meet WCAG AA (4.5:1) in every theme; a test checks it. */
 :root {
-  --bg: #f6f8fb;
-  --panel: #ffffff;
-  --text: #1f2a3c;
-  --line: #dde3ec;
+  --bg: #f6f8fb; --panel: #ffffff; --line: #dde3ec; --text: #1f2a3c; --muted: #5b6678;
+  --accent: #2b64bd; --on-accent: #efffff; --in-bubble: #e8f6fe; --out-bubble: #2b64bd; --on-out-bubble: #efffff;
+  --me: #1f2a3c; --ok: #1d7a46; --warn: #b45309; --warn-bg: #fff4e5; --danger: #b42318;
+  --focus: #3982f5; --hover: #eef3f9;
   color-scheme: light dark;
   font: var(--belu-weight-regular) var(--belu-text-base)/var(--belu-leading-body) var(--belu-font-body);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #141b27; --panel: #1f2a3c; --text: #e6eef7; --line: #2f3b50; }
+  :root {
+    --bg: #141b27; --panel: #1f2a3c; --line: #2f3b50; --text: #e6eef7; --muted: #a3adbd;
+    --accent: #7ed3fc; --on-accent: #1f2a3c; --in-bubble: #2a3850; --out-bubble: #7ed3fc; --on-out-bubble: #1f2a3c;
+    --me: #a7e4fd; --ok: #4ade80; --warn: #fbbf24; --warn-bg: #3a2a10; --danger: #ff8a8a;
+    --focus: #7ed3fc; --hover: #26324a;
+  }
 }
 
-/* A theme change fades the large surfaces, colours only; nothing else on the page animates colour. */
-.theme-fade :is(body, .sidebar, .conv-head, .composer, .composer textarea, .bubble, .dialog, .contact.active) {
-  transition: background-color var(--belu-motion-fast) linear, color var(--belu-motion-fast) linear, border-color var(--belu-motion-fast) linear;
+/* The one colour animation (design-system.md "Motion"): for 120 ms after a theme change, a handful of large surfaces
+   fade. Never bubbles or text, so the cost doesn't grow with the conversation. */
+.theme-fade :is(body, .sidebar, .conv-head, .composer, .dialog, .look-preview) {
+  transition: background-color var(--belu-motion-fast) linear, border-color var(--belu-motion-fast) linear;
 }
 
 /* Text size: everything is in rem, so the root size scales the whole window. */

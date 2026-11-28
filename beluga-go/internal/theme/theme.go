@@ -147,13 +147,16 @@ var (
 // ValidID reports whether s can be a theme ID.
 func ValidID(s string) bool { return idRe.MatchString(s) }
 
-// Parse reads and checks one theme file: the format, every key, every colour and the contrast gate.
+// Parse reads and checks one custom theme: the format, every key, every colour and the contrast gate. The result is
+// always in the "mine" group, and it can't take a built-in's ID, so it can't pass for one.
 func Parse(b []byte) (Theme, error) {
 	if len(b) > MaxSize {
 		return Theme{}, errors.New("theme: the file is too large")
 	}
+	if err := strictKeys(b); err != nil {
+		return Theme{}, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
 	var f file
 	if err := dec.Decode(&f); err != nil {
 		return Theme{}, fmt.Errorf("theme: %w", err)
@@ -167,7 +170,10 @@ func Parse(b []byte) (Theme, error) {
 	if f.Version != Version {
 		return Theme{}, fmt.Errorf("theme: version %d is not supported (want %d)", f.Version, Version)
 	}
-	t := Theme{ID: f.ID, Name: f.Name, Group: f.Group, Pair: f.Pair, Inherit: f.Inherit}
+	if _, taken := Lookup(f.ID); taken {
+		return Theme{}, fmt.Errorf("theme: %q is a built-in theme; give yours another ID", f.ID)
+	}
+	t := Theme{ID: f.ID, Name: f.Name, Group: GroupMine, Pair: f.Pair, Inherit: f.Inherit}
 	if f.Inherit != "" {
 		p, ok := Lookup(f.Inherit)
 		if !ok {
@@ -186,6 +192,56 @@ func Parse(b []byte) (Theme, error) {
 		*p = strings.ToLower(v)
 	}
 	return t, t.Validate()
+}
+
+var fileKeys = []string{"format", "version", "id", "name", "group", "dark", "pair", "inherit", "roles"}
+
+// strictKeys refuses unknown, repeated or differently spelled keys. encoding/json alone matches keys without case and
+// keeps the last of a repeated one, so two apps could read one file differently.
+func strictKeys(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return errors.New("theme: not a JSON object")
+	}
+	if err := objectKeys(dec, fileKeys); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		return fmt.Errorf("theme: %w", err)
+	}
+	return nil
+}
+
+// objectKeys reads the members of an object up to its closing brace.
+func objectKeys(dec *json.Decoder, allowed []string) error {
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("theme: %w", err)
+		}
+		k, _ := t.(string)
+		if !slices.Contains(allowed, k) || seen[k] {
+			return fmt.Errorf("theme: unknown or repeated key %q", k)
+		}
+		seen[k] = true
+		v, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("theme: %w", err)
+		}
+		if d, nested := v.(json.Delim); nested {
+			if k != "roles" || d != '{' {
+				return fmt.Errorf("theme: %s must not be an object or a list", k)
+			}
+			if err := objectKeys(dec, RoleNames); err != nil {
+				return err
+			}
+			if _, err := dec.Token(); err != nil {
+				return fmt.Errorf("theme: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // Validate reports why a theme can't be used: a bad ID, name, group or colour, a missing role, or the first failing
@@ -223,15 +279,17 @@ func validName(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-// pairs is the contrast gate (README "Contrast gate").
+// pairs is the contrast gate: every text and background the apps draw together (README "Contrast gate").
 var pairs = []struct {
 	fg, bg string
 	least  float64
 }{
-	{"text", "bg", AA}, {"text", "panel", AA}, {"text", "inBubble", AA}, {"muted", "bg", AA}, {"muted", "panel", AA},
-	{"accent", "bg", AA}, {"accent", "panel", AA}, {"onAccent", "accent", AA}, {"onOutBubble", "outBubble", AA},
-	{"ok", "bg", AA}, {"danger", "bg", AA}, {"warn", "warnBg", AA},
-	{"warn", "bg", Large}, {"me", "bg", Large}, {"focus", "bg", Large},
+	{"text", "bg", AA}, {"text", "panel", AA}, {"text", "inBubble", AA}, {"text", "hover", AA}, {"text", "warnBg", AA},
+	{"muted", "bg", AA}, {"muted", "panel", AA}, {"muted", "inBubble", AA}, {"muted", "hover", AA}, {"accent", "bg", AA},
+	{"accent", "panel", AA}, {"accent", "inBubble", AA}, {"onAccent", "accent", AA}, {"onOutBubble", "outBubble", AA}, {"ok", "bg", AA},
+	{"ok", "panel", AA}, {"ok", "inBubble", AA}, {"danger", "bg", AA}, {"danger", "panel", AA}, {"warn", "bg", AA},
+	{"warn", "panel", AA}, {"warn", "warnBg", AA},
+	{"me", "bg", Large}, {"focus", "bg", Large}, {"focus", "panel", Large},
 }
 
 // Issue is one pair that is hard to read.

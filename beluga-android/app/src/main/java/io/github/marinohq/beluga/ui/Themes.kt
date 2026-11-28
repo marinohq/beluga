@@ -3,10 +3,11 @@ package io.github.marinohq.beluga.ui
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.json.JSONObject
 
 // Colour themes: the shared data (assets/brand/themes/*.json, format in its README), copied into the APK's assets by
-// the brandAssets Gradle task. The built-ins are checked by the Go and TypeScript tests; this only reads them.
+// the brandAssets Gradle task.
 
 /** App colour roles (assets/brand/themes/README.md); every text pair meets WCAG AA in every theme. */
 @Immutable
@@ -39,6 +40,27 @@ val BelugaDark = AppTheme(
     ),
 )
 
+/** WCAG 2 contrast ratio, 1 to 21. Compose's luminance() is the same relative luminance. */
+fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance()
+    val y = b.luminance()
+    return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+}
+
+/** The contrast gate (README "Contrast gate"), the same pairs as internal/theme. */
+fun readable(r: Roles): Boolean {
+    val body = listOf(
+        r.text to r.bg, r.text to r.panel, r.text to r.inBubble, r.text to r.hover,
+        r.text to r.warnBg, r.muted to r.bg, r.muted to r.panel, r.muted to r.inBubble,
+        r.muted to r.hover, r.accent to r.bg, r.accent to r.panel, r.accent to r.inBubble,
+        r.onAccent to r.accent, r.onOutBubble to r.outBubble, r.ok to r.bg, r.ok to r.panel,
+        r.ok to r.inBubble, r.danger to r.bg, r.danger to r.panel, r.warn to r.bg,
+        r.warn to r.panel, r.warn to r.warnBg,
+    )
+    val graphics = listOf(r.focus to r.bg, r.focus to r.panel)
+    return body.all { (f, b) -> contrast(f, b) >= 4.5f } && graphics.all { (f, b) -> contrast(f, b) >= 3f }
+}
+
 object Themes {
     private val id = Regex("[a-z0-9][a-z0-9-]{0,39}")
     private val cache = HashMap<String, AppTheme>()
@@ -66,7 +88,7 @@ object Themes {
         val t = synchronized(cache) {
             cache[name] ?: runCatching { parse(context.assets.open("themes/$name.json").bufferedReader().use { it.readText() }) }.getOrNull()?.also { cache[name] = it }
         }
-        return t?.takeIf { it.dark == dark } ?: fallback
+        return t?.takeIf { it.dark == dark && readable(it.roles) } ?: fallback
     }
 
     /** Every built-in: Beluga light and dark, then the other Beluga themes, then the community ones, each by name. */

@@ -18,6 +18,7 @@ export default defineConfig({
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   test: {
     include: ["src/**/*.test.ts"],
+    css: true, // app.css is checked against the themes
     environment: "jsdom",
   },
 });

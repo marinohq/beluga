@@ -29,7 +29,7 @@
   } from "./lib/chat";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
-  import { applyTheme, themeFor } from "./lib/themes";
+  import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
 
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
 
@@ -47,7 +47,10 @@
 
   $effect(() => applyAppearance(settings));
   $effect(() => {
-    if (ready) applyTheme(themeFor(settings, systemDark));
+    if (!ready) return;
+    const t = themeFor(settings, systemDark);
+    applyTheme(t);
+    rememberTheme(t);
   });
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);

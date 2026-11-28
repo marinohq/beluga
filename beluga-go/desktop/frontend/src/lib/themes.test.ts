@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../../../assets/brand/contrast-vectors.json";
 import { defaults } from "./settings";
-import { applyTheme, check, contrast, cssVar, findTheme, partnerHint, roleNames, themeFor, themes, themesFor } from "./themes";
+import css from "../app.css?raw";
+import boot from "../../public/boot.js?raw";
+import { applyTheme, check, contrast, cssVar, findTheme, partnerHint, rememberTheme, roleNames, themeFor, themes, themesFor } from "./themes";
 
 describe("themes", () => {
   it("computes the shared contrast vectors", () => {
@@ -66,5 +68,30 @@ describe("themes", () => {
     expect(root.classList.contains("theme-fade")).toBe(true);
     applyTheme(findTheme("beluga-light")!, root);
     expect(root.style.colorScheme).toBe("light");
+  });
+
+  it("restores the last theme before the first paint, colours only", () => {
+    const root = document.documentElement;
+    const run = () => new Function(boot)();
+    localStorage.clear();
+    run();
+    expect(root.getAttribute("style")).toBeNull();
+    rememberTheme(findTheme("nord")!);
+    run();
+    for (const r of roleNames) expect(root.style.getPropertyValue(cssVar(r))).toBe(findTheme("nord")!.roles[r]);
+    expect(root.style.colorScheme).toBe("dark");
+    root.removeAttribute("style");
+    localStorage.setItem("beluga.theme", JSON.stringify({ colors: { "--bg": "url(https://x)", background: "#000000" } }));
+    run();
+    expect(root.style.getPropertyValue("--bg")).toBe("");
+    expect(root.style.background).toBe("");
+    root.removeAttribute("style");
+  });
+
+  it("has Beluga's colours in app.css for the first start", () => {
+    for (const id of ["beluga-light", "beluga-dark"]) {
+      const roles = findTheme(id)!.roles;
+      for (const r of roleNames) expect(css, `${id} ${r}`).toContain(`${cssVar(r)}: ${roles[r]};`);
+    }
   });
 });
