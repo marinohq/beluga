@@ -88,6 +88,8 @@ class Store:
             self._invites = [Invite.from_uri(u) for u in json.loads(inf.read_text())]
         pf = self.dir / "profile.json"
         self._profile_name: str = json.loads(pf.read_text())["name"] if pf.exists() else ""
+        sf = self.dir / "settings.json"
+        self._settings: dict[str, Any] = json.loads(sf.read_text()) if sf.exists() else {}
 
     # profile: this node's own display name, sent to contacts on first contact
     @property
@@ -97,6 +99,15 @@ class Store:
     def set_profile_name(self, name: str) -> None:
         self._profile_name = name
         write_private(self.dir / "profile.json", json.dumps({"name": name}).encode())
+
+    # settings: local preferences, never sent to anyone
+    @property
+    def nearby(self) -> bool:
+        return bool(self._settings.get("nearby", False))
+
+    def set_nearby(self, on: bool) -> None:
+        self._settings["nearby"] = on
+        write_private(self.dir / "settings.json", json.dumps(self._settings).encode())
 
     def _save_contacts(self) -> None:
         data = [c.to_json() for c in self._contacts.values()]
@@ -140,6 +151,16 @@ class Store:
     def set_verified(self, pub: bytes, verified: bool) -> Contact:
         c = self._contacts[pub]
         c.verified = verified
+        self._save_contacts()
+        return c
+
+    def rename(self, pub: bytes, name: str) -> Contact:
+        """Give a contact a new local name. Raises ValueError if another contact has it, so names
+        stay usable as references."""
+        c = self._contacts[pub]
+        if any(o.name == name for o in self._contacts.values() if o.pub != pub):
+            raise ValueError(name)
+        c.name = name
         self._save_contacts()
         return c
 

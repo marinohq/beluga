@@ -85,6 +85,21 @@ async def _contact_verify(node: Node, p: dict[str, Any]) -> Any:
     return node.view(node.verify(_str(p, "contact"), verified))
 
 
+async def _contact_rename(node: Node, p: dict[str, Any]) -> Any:
+    return node.view(node.rename(_str(p, "contact"), _str(p, "name")))
+
+
+async def _nearby_get(node: Node, _: dict[str, Any]) -> Any:
+    return node.nearby()
+
+
+async def _nearby_set(node: Node, p: dict[str, Any]) -> Any:
+    on = p.get("on")
+    if not isinstance(on, bool):
+        raise RpcError(INVALID_PARAMS, "on: expected a boolean")
+    return await node.set_nearby(on)
+
+
 async def _chat_send(node: Node, p: dict[str, Any]) -> Any:
     return (await node.send_chat(_str(p, "contact"), _str(p, "text"))).public()
 
@@ -157,6 +172,9 @@ METHODS: dict[str, Handler] = {
     "contact.safety": _contact_safety,
     "contact.verify": _contact_verify,
     "contact.remove": _contact_remove,
+    "contact.rename": _contact_rename,
+    "nearby.get": _nearby_get,
+    "nearby.set": _nearby_set,
     "chat.send": _chat_send,
     "chat.history": _chat_history,
     "file.send": _file_send,

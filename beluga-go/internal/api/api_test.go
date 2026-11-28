@@ -129,11 +129,28 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("history: %v %v", hist, err)
 	}
 
-	codes := map[string]int{"chat.send": CodeNode, "invite.create": CodeInvalidParams, "no.such": CodeMethodNotFound}
+	var renamed map[string]any
+	if err := cb.Call("contact.rename", map[string]any{"contact": "alice", "name": "Alice B"}, &renamed); err != nil || renamed["name"] != "Alice B" {
+		t.Fatalf("rename: %v %v", renamed, err)
+	}
+	if err := cb.Call("contact.verify", map[string]any{"contact": "Alice B", "verified": true}, &ver); err != nil {
+		t.Fatal("new name is not a reference:", err)
+	}
+	var near map[string]any
+	if err := cb.Call("nearby.get", nil, &near); err != nil || near["on"] != false || near["available"] != false {
+		t.Fatalf("nearby.get: %v %v", near, err)
+	}
+
+	codes := map[string]int{
+		"chat.send": CodeNode, "invite.create": CodeInvalidParams, "no.such": CodeMethodNotFound,
+		"nearby.set": CodeNode, "contact.rename": CodeInvalidParams,
+	}
 	params := map[string]any{
-		"chat.send":     map[string]any{"contact": "nobody", "text": "x"},
-		"invite.create": map[string]any{"ttl_s": 1},
-		"no.such":       nil,
+		"chat.send":      map[string]any{"contact": "nobody", "text": "x"},
+		"invite.create":  map[string]any{"ttl_s": 1},
+		"no.such":        nil,
+		"nearby.set":     map[string]any{"on": true},
+		"contact.rename": map[string]any{"contact": "Alice B"},
 	}
 	for m, want := range codes {
 		var rpcErr *Error

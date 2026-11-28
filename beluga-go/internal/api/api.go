@@ -63,6 +63,9 @@ type Node interface {
 	RemoveContact(ctx context.Context, ref string) (map[string]any, error)
 	ExportBackup(ctx context.Context, path string) (map[string]any, error)
 	Verify(ctx context.Context, ref string, verified bool) (contact, error)
+	Rename(ctx context.Context, ref, name string) (contact, error)
+	Nearby() map[string]any
+	SetNearby(ctx context.Context, on bool) (map[string]any, error)
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
 	History(ref string) ([]map[string]any, error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
@@ -122,6 +125,23 @@ func (a adapter) Verify(ctx context.Context, ref string, verified bool) (contact
 		return nil, err
 	}
 	return a.n.View(c), nil
+}
+
+func (a adapter) Rename(ctx context.Context, ref, name string) (contact, error) {
+	c, err := a.n.Rename(ctx, ref, name)
+	if err != nil {
+		return nil, err
+	}
+	return a.n.View(c), nil
+}
+
+func (a adapter) Nearby() map[string]any { return a.n.Nearby() }
+
+func (a adapter) SetNearby(ctx context.Context, on bool) (map[string]any, error) {
+	if err := a.n.SetNearby(ctx, on); err != nil {
+		return nil, err
+	}
+	return a.n.Nearby(), nil
 }
 
 func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any, error) {
@@ -310,6 +330,8 @@ type params struct {
 	// file.accept
 	Transfer string `json:"transfer"`
 	Accept   *bool  `json:"accept"`
+	// nearby.set
+	On *bool `json:"on"`
 }
 
 func need(field, v string) error {
@@ -374,6 +396,18 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, &Error{CodeInvalidParams, "verified: expected a boolean"}
 		}
 		return s.n.Verify(ctx, p.Contact, *p.Verified)
+	case "contact.rename":
+		if err := errors.Join(need("contact", p.Contact), need("name", p.Name)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.Rename(ctx, p.Contact, p.Name)
+	case "nearby.get":
+		return s.n.Nearby(), nil
+	case "nearby.set":
+		if p.On == nil {
+			return nil, &Error{CodeInvalidParams, "on: expected a boolean"}
+		}
+		return s.n.SetNearby(ctx, *p.On)
 	case "backup.export":
 		if err := need("path", p.Path); err != nil {
 			return nil, err

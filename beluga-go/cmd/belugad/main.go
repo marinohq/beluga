@@ -79,15 +79,22 @@ func run(ctx context.Context, args []string) error {
 	if len(listen) == 0 {
 		listen = p2p.DefaultListen
 	}
-	var near nearby.Transport
+	if *btChannel < 1 || *btChannel > 30 {
+		return errors.New("--bt-channel must be 1-30")
+	}
+	// newNearby builds the transport when the user turns nearby mode on (flag at start, nearby.set later).
+	var newNearby func() nearby.Transport
 	switch {
 	case *nearbyTCP != "":
-		near = &nearby.TCP{Addr: *nearbyTCP, Advertise: *nearbyAdv}
-	case *useNearby:
-		if *btChannel < 1 || *btChannel > 30 {
-			return errors.New("--bt-channel must be 1-30")
-		}
-		near = &nearby.RFCOMM{Channel: uint8(*btChannel)} //nolint:gosec // checked above
+		newNearby = func() nearby.Transport { return &nearby.TCP{Addr: *nearbyTCP, Advertise: *nearbyAdv} }
+	case nearby.Supported:
+		newNearby = func() nearby.Transport { return &nearby.RFCOMM{Channel: uint8(*btChannel)} } //nolint:gosec // checked above
+	}
+	var near nearby.Transport
+	if (*useNearby || *nearbyTCP != "") && newNearby != nil {
+		near = newNearby()
+	} else if *useNearby {
+		return nearby.ErrUnsupported
 	}
 	pass, err := passphrase(*passFile)
 	if err != nil {
@@ -104,6 +111,7 @@ func run(ctx context.Context, args []string) error {
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: *data, Listen: listen, Downloads: *downloads, Passphrase: pass, LAN: *lan, DHT: *useDHT,
 		PortMap: *upnp, RelayService: *relay, BehindNAT: *behindNAT, NoHolePunch: !*holePunch, Nearby: near,
+		NewNearby:  newNearby,
 		AutoAccept: *autoAccept,
 	})
 	if err != nil {

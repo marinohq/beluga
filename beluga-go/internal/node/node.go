@@ -72,6 +72,9 @@ type Config struct {
 	NoHolePunch bool
 	// Nearby is the Bluetooth nearby channel (nearby.RFCOMM), or its TCP emulation for tests; nil is off.
 	Nearby nearby.Transport
+	// NewNearby makes a nearby transport when the user turns nearby mode on at runtime (nearby.set); nil means this
+	// node can't (no Bluetooth support on this system).
+	NewNearby func() nearby.Transport
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -102,6 +105,9 @@ type Node struct {
 	offers        map[string]chan bool // guarded by mu; incoming files waiting for the user, by transfer ID
 	pairSecrets   map[string][]byte    // guarded by mu; per contact (hex public key), for LAN beacons
 	relays        relays               // guarded by mu
+
+	nearMu sync.Mutex
+	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
 
 	strangers *bucket // contact-protocol streams from non-contacts
 
@@ -282,8 +288,8 @@ func (n *Node) Close() error {
 	if n.stop != nil {
 		n.stop()
 	}
-	if n.cfg.Nearby != nil {
-		_ = n.cfg.Nearby.Close()
+	if t := n.nearbyT(); t != nil {
+		_ = t.Close()
 	}
 	if n.lan != nil {
 		_ = n.lan.Close()
@@ -304,8 +310,8 @@ func (n *Node) Store() *store.Store { return n.store }
 // Hints are this node's addresses for invites.
 func (n *Node) Hints() []string {
 	out := p2p.Hints(n.host, wire.MaxHints, wire.MaxHintLen)
-	if n.cfg.Nearby != nil {
-		if h := n.cfg.Nearby.Hint(); h != "" && len(out) < wire.MaxHints {
+	if t := n.nearbyT(); t != nil {
+		if h := t.Hint(); h != "" && len(out) < wire.MaxHints {
 			out = append(out, h)
 		}
 	}
@@ -413,11 +419,12 @@ func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.
 
 // nearbyHint reports whether the nearby transport can dial one of the hints.
 func (n *Node) nearbyHint(hints []string) bool {
-	if n.cfg.Nearby == nil {
+	t := n.nearbyT()
+	if t == nil {
 		return false
 	}
 	for _, h := range hints {
-		if n.cfg.Nearby.Handles(h) {
+		if t.Handles(h) {
 			return true
 		}
 	}

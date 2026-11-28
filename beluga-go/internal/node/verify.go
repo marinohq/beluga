@@ -3,10 +3,14 @@ package node
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // Safety returns the safety number to compare with a contact (spec/app-protocol.md §1.2).
@@ -53,4 +57,21 @@ func (n *Node) RemoveContact(ctx context.Context, ref string) (map[string]any, e
 	pub := n.View(c)
 	n.events.emit("contact.removed", Event{"contact": pub})
 	return map[string]any{"contact": c.Short(), "name": c.Name, "removed": true}, nil
+}
+
+// Rename gives a contact a new local name. Nobody else sees it, and it stays when the contact re-redeems an invite.
+func (n *Node) Rename(ctx context.Context, ref, name string) (store.Contact, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !wire.ValidDisplayName(name) {
+		return store.Contact{}, userErr("name: 1 to 64 bytes, no control or direction characters")
+	}
+	c, err := n.find(ref)
+	if err != nil {
+		return store.Contact{}, err
+	}
+	c, err = n.store.Rename(ctx, c.Pub, name)
+	if errors.Is(err, store.ErrNameTaken) {
+		return store.Contact{}, userErr(fmt.Sprintf("another contact is already called %q", name))
+	}
+	return c, err
 }

@@ -63,6 +63,14 @@ type Store struct {
 	contacts map[string]*Contact // guarded by mu; key is the hex public key
 	invites  []*invite.Invite    // guarded by mu
 	profile  profile             // guarded by mu
+	settings Settings            // guarded by mu
+}
+
+// Settings are this node's local preferences, kept in the store so they survive restarts. Nothing here is sent to
+// anyone.
+type Settings struct {
+	// Nearby: the user turned Bluetooth nearby mode on (nearby.set, spec/local-api.md).
+	Nearby bool `json:"nearby,omitempty"`
 }
 
 // profile is this node's own display name, sent to contacts on first contact (spec §5.1).
@@ -144,16 +152,35 @@ func (s *Store) load(ctx context.Context) error {
 	if err := irows.Err(); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	pid := s.k.lookup("kv", []byte("profile"))
+	if err := s.loadKV(ctx, "profile", &s.profile); err != nil {
+		return err
+	}
+	return s.loadKV(ctx, "settings", &s.settings)
+}
+
+// loadKV reads the sealed kv row name into v; a missing row leaves v as it is.
+func (s *Store) loadKV(ctx context.Context, name string, v any) error {
+	id := s.k.lookup("kv", []byte(name))
 	var sealed []byte
-	switch err := s.db.QueryRowContext(ctx, `SELECT sealed FROM kv WHERE k = ?`, pid).Scan(&sealed); {
+	switch err := s.db.QueryRowContext(ctx, `SELECT sealed FROM kv WHERE k = ?`, id).Scan(&sealed); {
 	case errors.Is(err, sql.ErrNoRows):
+		return nil
 	case err != nil:
 		return fmt.Errorf("store: %w", err)
 	default:
-		if err := s.openJSON("kv", pid, sealed, &s.profile); err != nil {
-			return err
-		}
+		return s.openJSON("kv", id, sealed, v)
+	}
+}
+
+// saveKVLocked seals v into the kv row name. s.mu must be held.
+func (s *Store) saveKVLocked(ctx context.Context, name string, v any) error {
+	id := s.k.lookup("kv", []byte(name))
+	sealed, err := s.sealJSON("kv", id, v)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv (k, sealed) VALUES (?, ?)`, id, sealed); err != nil {
+		return fmt.Errorf("store: %w", err)
 	}
 	return nil
 }
@@ -369,15 +396,44 @@ func (s *Store) SetProfileName(ctx context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profile.Name = name
-	id := s.k.lookup("kv", []byte("profile"))
-	sealed, err := s.sealJSON("kv", id, s.profile)
-	if err != nil {
-		return err
+	return s.saveKVLocked(ctx, "profile", s.profile)
+}
+
+// Settings returns this node's local preferences.
+func (s *Store) Settings() Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings
+}
+
+// SetNearby records whether the user wants nearby mode on.
+func (s *Store) SetNearby(ctx context.Context, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.Nearby = on
+	return s.saveKVLocked(ctx, "settings", s.settings)
+}
+
+// ErrNameTaken is returned when a rename would give two contacts the same name.
+var ErrNameTaken = errors.New("store: another contact has that name")
+
+// Rename gives a contact a new local name (nobody else sees it) and returns the updated contact. The name must not
+// belong to another contact, so names stay usable as references.
+func (s *Store) Rename(ctx context.Context, pub []byte, name string) (Contact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := hex.EncodeToString(pub)
+	c, ok := s.contacts[k]
+	if !ok {
+		return Contact{}, ErrNotFound
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv (k, sealed) VALUES (?, ?)`, id, sealed); err != nil {
-		return fmt.Errorf("store: %w", err)
+	for other, o := range s.contacts {
+		if other != k && o.Name == name {
+			return Contact{}, ErrNameTaken
+		}
 	}
-	return nil
+	c.Name = name
+	return *c, s.saveContactLocked(ctx, c)
 }
 
 // UniqueName returns name, or "name 2", "name 3"… if another contact already has it, so names stay usable as

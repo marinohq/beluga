@@ -212,12 +212,12 @@ class Node:
             await self._lan.start()
             log.info("LAN beacon on: only contacts can tell this node's beacons apart")
         if self.cfg.nearby:
-            mac = bluetooth.local_address()
-            self._bt_server = await bluetooth.listen(self.cfg.bt_channel, self._on_conn)
-            self._bt_hint = str(bluetooth.BtHint(mac, self.cfg.bt_channel))
-            log.info(
-                "nearby mode on: listening on Bluetooth RFCOMM (the adapter stays non-discoverable)"
-            )
+            await self._start_bluetooth()
+        elif self.store.nearby and bluetooth.available():
+            try:
+                await self._start_bluetooth()
+            except OSError as e:  # the radio may be gone since the user turned it on
+                log.warning("nearby mode could not start: %s", e)
         if self.cfg.relay == "contacts":
             self._relay = RelayService(self.store.is_contact)
             log.info("relaying for contacts: they will see each other's traffic pass through here")
@@ -249,10 +249,7 @@ class Node:
             await self._attach.close()
         if self._lan is not None:
             await self._lan.close()
-        if self._bt_server is not None:
-            self._bt_server.close()
-            self._bt_server.close_clients()
-            await self._bt_server.wait_closed()
+        await self._stop_bluetooth()
         if self._server is not None:
             self._server.close()
             self._server.close_clients()  # relay attach streams would block wait_closed
@@ -413,6 +410,53 @@ class Node:
                 if isinstance(r, SecureStream) and r is not winner:
                     await r.close()  # a second attempt that finished in the same instant
         raise NodeError("peer unreachable") from (errors[-1] if errors else None)
+
+    async def _start_bluetooth(self) -> None:
+        mac = bluetooth.local_address()
+        self._bt_server = await bluetooth.listen(self.cfg.bt_channel, self._on_conn)
+        self._bt_hint = str(bluetooth.BtHint(mac, self.cfg.bt_channel))
+        log.info(
+            "nearby mode on: listening on Bluetooth RFCOMM (the adapter stays non-discoverable)"
+        )
+
+    async def _stop_bluetooth(self) -> None:
+        server, self._bt_server, self._bt_hint = self._bt_server, None, ""
+        if server is not None:
+            server.close()
+            server.close_clients()
+            await server.wait_closed()
+
+    def nearby(self) -> dict[str, bool]:
+        """nearby.get: whether nearby mode is on, and whether this system can turn it on."""
+        on = self._bt_server is not None
+        return {"on": on, "available": on or bluetooth.available()}
+
+    async def set_nearby(self, on: bool) -> dict[str, bool]:
+        """Turn nearby mode on or off while the node runs; the choice is kept for the next start."""
+        if on and self._bt_server is None:
+            if not bluetooth.available():
+                raise NodeError("nearby mode is not available on this system")
+            try:
+                await self._start_bluetooth()
+            except OSError as e:
+                log.debug("nearby listen failed: %s", e)
+                raise NodeError("Bluetooth is not available (is the adapter on?)") from e
+        elif not on and self._bt_server is not None:
+            await self._stop_bluetooth()
+            log.info("nearby mode off")
+        self.store.set_nearby(on)
+        return self.nearby()
+
+    def rename(self, ref: str, name: str) -> Contact:
+        """Give a contact a new local name; nobody else sees it."""
+        name = name.strip()
+        if not name or not valid_display_name(name):
+            raise NodeError("name: 1 to 64 bytes, no control or direction characters")
+        c = self._contact(ref)
+        try:
+            return self.store.rename(c.pub, name)
+        except ValueError as e:
+            raise NodeError(f"another contact is already called {name!r}") from e
 
     def set_name(self, name: str) -> str:
         """Set this node's display name, sent to new contacts (§5.1). Empty clears it."""

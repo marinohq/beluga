@@ -37,6 +37,9 @@ Default data directories (override with `--data`):
 | `contact.safety` | `{contact}` | `{contact: short, name, safety_number: text, verified: bool}`; the 60-digit number to compare (app-protocol §1.2), as twelve space-separated groups of five |
 | `contact.remove` | `{contact}` | `{contact: short, name, removed: true}`; deletes the contact, its conversation (history and pending messages) and its share permission. Its streams are refused from then on; it can return only with a new invite |
 | `contact.verify` | `{contact, verified: bool}` | `Contact`; records that the user compared the number (or takes it back). Kept across restarts and re-redeemed invites |
+| `contact.rename` | `{contact, name}` | `Contact`; gives the contact a new local name (1–64 bytes, same rules as `profile.set`, trimmed). Nobody else sees it, and a re-redeemed invite keeps it. An error if another contact already has that name |
+| `nearby.get` | none | `{on: bool, available: bool}`; whether nearby mode (Bluetooth, ADR 0006) is on, and whether this system can turn it on at all |
+| `nearby.set` | `{on: bool}` | like `nearby.get`; turns nearby mode on or off while the node runs, and the node remembers the choice for its next start (`--nearby` still turns it on at start). An error if the system has no Bluetooth or the adapter is off. Invites created while it is on carry the `bt:` hint |
 | `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
 | `chat.history` | `{contact}` | `{messages: [Message]}`, the last 1000, oldest first. Go keeps history in its store across restarts; Python keeps it in memory |
@@ -69,7 +72,8 @@ Implementation-specific `node.info` fields, for diagnostics and the testbed:
 - `punched` (Python): short IDs of contacts reached over a punched direct connection in this session.
 
 `file.send` reads `path` on the node's machine, which is the same machine as the client. The share settings are kept
-in `<data-dir>/share.json` (mode `0600`). `share.*` paths on a contact's folder use the §5.4 path rules.
+in `<data-dir>/share.json` (mode `0600`). The nearby choice is kept in the Go store (sealed like the profile) and in
+`<data-dir>/settings.json` (Python, mode `0600`). `share.*` paths on a contact's folder use the §5.4 path rules.
 
 ## Events
 

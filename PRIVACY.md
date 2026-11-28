@@ -20,7 +20,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 | A relay peer (one of your contacts, only when a direct connection fails) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
 | Peers in the lookup network (DHT, only if you turn it on with `--dht`) | That an encrypted record exists, when it is stored or fetched, and your IP address | Your messages, your addresses, whose record it is, or who is being looked for |
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
-| Bluetooth devices in range (only with `--nearby`) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
+| Bluetooth devices in range (only while nearby mode is on) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
 | Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
 | The Beluga developer | Nothing | Everything. There is nothing to see |
 
@@ -65,7 +65,7 @@ Beluga reduces what others can learn about you. It does not make you invisible.
 
 - A **direct connection** shows your IP address to your contact. A **relay** sees both IP addresses and the timing.
 - A **Bluetooth address** is a fixed hardware ID. Anyone in radio range can see it while nearby mode is on, so turn
-  nearby mode off when you don't need it.
+  nearby mode off when you don't need it (the desktop app's Settings has a switch; it stays as you left it).
 - A **global observer** who can watch large parts of the internet at once may still match traffic patterns. Defending
   against that needs a mixnet, which is outside this project's scope.
 - If **your device or your contact's device is compromised**, messages on it are exposed. Encryption protects data in
