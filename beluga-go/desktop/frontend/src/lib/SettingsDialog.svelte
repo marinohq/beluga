@@ -3,17 +3,21 @@
   // applies at once; there is no Save button to forget.
   import { onMount } from "svelte";
   import Dialog from "./Dialog.svelte";
+  import LookPreview from "./LookPreview.svelte";
+  import ThemePicker from "./ThemePicker.svelte";
   import * as node from "./node";
   import type { Nearby, Settings } from "./settings";
+  import { findTheme, partnerHint, themeFor } from "./themes";
 
   interface Props {
     name: string;
     settings: Settings;
+    systemDark?: boolean;
     onclose: () => void;
     onnamed: (info: node.Info) => void;
     onsettings: (s: Settings) => void;
   }
-  let { name, settings, onclose, onnamed, onsettings }: Props = $props();
+  let { name, settings, systemDark = false, onclose, onnamed, onsettings }: Props = $props();
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
   let nameNote = $state("");
@@ -57,7 +61,12 @@
     }
   }
 
-  const themes = [
+  const hint = $derived(partnerHint(settings));
+  // The accent choice belongs to the two default themes; the others bring their own.
+  const hasAccents = $derived(["beluga-light", "beluga-dark"].includes(themeFor(settings, systemDark).id));
+  const themeName = (id: string) => findTheme(id)?.name ?? id;
+
+  const modes = [
     ["system", "Same as my desktop"],
     ["light", "Light"],
     ["dark", "Dark"],
@@ -112,25 +121,47 @@
 
   <section class="setting" aria-labelledby="set-look">
     <h3 id="set-look">Appearance</h3>
+    <LookPreview />
     <fieldset>
-      <legend>Theme</legend>
-      {#each themes as [v, label] (v)}
+      <legend>Light or dark</legend>
+      {#each modes as [v, label] (v)}
         <label class="choice"><input type="radio" name="theme" value={v} checked={settings.theme === v} onchange={() => change("theme", v)} /> {label}</label>
       {/each}
     </fieldset>
-    <fieldset>
-      <legend>Accent colour</legend>
-      {#each accents as [v, label] (v)}
-        <label class="choice"><input type="radio" name="accent" value={v} checked={settings.accent === v} onchange={() => change("accent", v)} />
-          <span class="swatch swatch-{v}" aria-hidden="true"></span> {label}</label>
-      {/each}
-    </fieldset>
+    {#if settings.theme !== "dark"}
+      <details class="theme-fold" open={settings.theme === "light" || !systemDark}>
+        <summary>Light theme: <strong>{themeName(settings.light_theme)}</strong></summary>
+        <ThemePicker label="Light theme" dark={false} current={settings.light_theme} onpick={(id) => change("light_theme", id)} />
+      </details>
+    {/if}
+    {#if settings.theme !== "light"}
+      <details class="theme-fold" open={settings.theme === "dark" || systemDark}>
+        <summary>Dark theme: <strong>{themeName(settings.dark_theme)}</strong></summary>
+        <ThemePicker label="Dark theme" dark current={settings.dark_theme} onpick={(id) => change("dark_theme", id)} />
+      </details>
+    {/if}
+    {#if hint}
+      <p class="muted small">
+        {hint.key === "dark_theme" ? "For the night:" : "For the day:"}
+        <button type="button" class="link-btn" onclick={() => change(hint.key, hint.theme.id)}>use {hint.theme.name} too</button>
+      </p>
+    {/if}
+    {#if hasAccents}
+      <fieldset>
+        <legend>Accent colour</legend>
+        {#each accents as [v, label] (v)}
+          <label class="choice"><input type="radio" name="accent" value={v} checked={settings.accent === v} onchange={() => change("accent", v)} />
+            <span class="swatch swatch-{v}" aria-hidden="true"></span> {label}</label>
+        {/each}
+      </fieldset>
+    {/if}
     <fieldset>
       <legend>Text size</legend>
       {#each sizes as [v, label] (v)}
         <label class="choice"><input type="radio" name="text" value={v} checked={settings.text_size === v} onchange={() => change("text_size", v)} /> {label}</label>
       {/each}
     </fieldset>
-    <label class="choice"><input type="checkbox" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact contact list</label>
+    <label class="choice"><input type="checkbox" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact layout</label>
+    <label class="choice"><input type="checkbox" checked={settings.reduce_motion} onchange={(e) => change("reduce_motion", e.currentTarget.checked)} /> Reduce motion</label>
   </section>
 </Dialog>

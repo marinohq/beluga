@@ -71,6 +71,26 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSettingsThemes(t *testing.T) {
+	svc := &Service{SettingsPath: filepath.Join(t.TempDir(), "desktop.toml")}
+	if got := svc.Settings(); got.LightTheme != "beluga-light" || got.DarkTheme != "beluga-dark" || got.ReduceMotion {
+		t.Fatalf("defaults: %+v", got)
+	}
+	for _, c := range []struct{ name, light, dark, wantLight, wantDark string }{
+		{"both known", "catppuccin-latte", "nord", "catppuccin-latte", "nord"},
+		{"wrong brightness", "nord", "catppuccin-latte", "beluga-light", "beluga-dark"},
+		{"unknown", "nope", "../x", "beluga-light", "beluga-dark"},
+	} {
+		if _, err := svc.SaveSettings(Settings{LightTheme: c.light, DarkTheme: c.dark, ReduceMotion: true}); err != nil {
+			t.Fatal(err)
+		}
+		got := svc.Settings()
+		if got.LightTheme != c.wantLight || got.DarkTheme != c.wantDark || !got.ReduceMotion {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
 func TestNameRenameNearby(t *testing.T) {
 	f := &settingsNode{}
 	svc := &Service{API: f}

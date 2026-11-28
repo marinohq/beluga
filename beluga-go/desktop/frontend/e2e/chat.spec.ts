@@ -91,7 +91,10 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   // 3c. Settings: appearance applies at once and survives a reload; the Nearby switch answers either way.
   await alice.getByRole("button", { name: "Settings" }).click();
   await expect(alice.getByLabel("Your name")).toHaveValue("Alice");
-  await alice.getByLabel("Dark").check();
+  await alice.getByLabel("Dark", { exact: true }).check();
+  await alice.getByRole("radiogroup", { name: "Dark theme" }).getByLabel("Nord").check({ force: true });
+  const bg = () => alice.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg"));
+  await expect.poll(bg).toBe("#2e3440");
   await alice.getByLabel("Larger").check();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(alice.locator("html")).toHaveAttribute("data-text", "larger");
@@ -106,6 +109,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.keyboard.press("Escape");
   await alice.reload();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(bg).toBe("#2e3440");
   await expect(alice.getByRole("heading", { name: "Welcome to Beluga" })).toHaveCount(0);
   await contact(alice, "Bobby").click();
 

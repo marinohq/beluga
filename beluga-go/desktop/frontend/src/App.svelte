@@ -29,6 +29,7 @@
   } from "./lib/chat";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
+  import { applyTheme, themeFor } from "./lib/themes";
 
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
 
@@ -40,7 +41,14 @@
   let ready = $state(false); // contacts and settings loaded, so the welcome screens don't flash
   let welcome = $state(false);
 
+  // The desktop's own light/dark preference, for Settings > "Same as my desktop".
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  let systemDark = $state(darkQuery.matches);
+
   $effect(() => applyAppearance(settings));
+  $effect(() => {
+    if (ready) applyTheme(themeFor(settings, systemDark));
+  });
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
@@ -94,6 +102,8 @@
 
   onMount(() => {
     const off = node.onEvent((e) => (st = applyEvent(st, e)));
+    const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
+    darkQuery.addEventListener("change", scheme);
     Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
       .then(([i, cs, s]) => {
         me = i;
@@ -105,7 +115,10 @@
       })
       .catch((e) => (error = node.errorText(e)))
       .finally(() => (ready = true));
-    return off;
+    return () => {
+      off();
+      darkQuery.removeEventListener("change", scheme);
+    };
   });
 
   async function open(short: string) {
@@ -236,5 +249,5 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog name={me.name} {settings} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {/if}

@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import vectors from "../../../../../assets/brand/contrast-vectors.json";
+import { defaults } from "./settings";
+import { applyTheme, check, contrast, cssVar, findTheme, partnerHint, roleNames, themeFor, themes, themesFor } from "./themes";
+
+describe("themes", () => {
+  it("computes the shared contrast vectors", () => {
+    for (const v of vectors.contrast) {
+      const got = contrast(v.a, v.b);
+      expect(Math.abs(got - v.ratio), `${v.a} ${v.b}`).toBeLessThan(0.006);
+      expect(got >= 4.5).toBe(v.pass);
+    }
+    expect(contrast("blue", "#ffffff")).toBe(0);
+  });
+
+  it("bundles every brand theme, complete, readable, Beluga first", () => {
+    expect(themes.slice(0, 2).map((t) => t.id)).toEqual(["beluga-light", "beluga-dark"]);
+    expect(themes.length).toBeGreaterThanOrEqual(19);
+    for (const t of themes) {
+      expect(Object.keys(t.roles).sort(), t.id).toEqual([...roleNames].sort());
+      expect(check(t.roles), t.id).toEqual([]);
+      if (t.pair) expect(findTheme(t.pair)?.dark, t.id).toBe(!t.dark);
+    }
+    expect(themesFor(false).every((g) => g.themes.every((t) => !t.dark))).toBe(true);
+    expect(themesFor(true).map((g) => g.label)).toEqual(["Beluga", "Community"]);
+  });
+
+  it("names the pair that is hard to read", () => {
+    const roles = { ...findTheme("beluga-light")!.roles, muted: "#dddddd" };
+    expect(check(roles)[0]).toMatchObject({ fg: "muted", bg: "bg", wanted: 4.5 });
+  });
+
+  it("picks the theme for the mode, following the desktop only in system mode", () => {
+    const s = { ...defaults, light_theme: "catppuccin-latte", dark_theme: "nord" };
+    expect(themeFor(s, false).id).toBe("catppuccin-latte");
+    expect(themeFor(s, true).id).toBe("nord");
+    expect(themeFor({ ...s, theme: "light" }, true).id).toBe("catppuccin-latte");
+    expect(themeFor({ ...s, theme: "dark" }, false).id).toBe("nord");
+    expect(themeFor({ ...s, dark_theme: "gone" }, true).id).toBe("beluga-dark");
+  });
+
+  it("offers the partner theme only when it isn't in use yet", () => {
+    const s = { ...defaults, light_theme: "catppuccin-latte", dark_theme: "nord" };
+    expect(partnerHint(s)).toEqual({ key: "dark_theme", theme: findTheme("catppuccin-mocha") });
+    expect(partnerHint({ ...s, dark_theme: "catppuccin-mocha" })).toBeNull();
+    expect(partnerHint({ ...s, theme: "light" })).toBeNull(); // the other side isn't in use
+    expect(partnerHint(defaults)).toBeNull();
+  });
+
+  it("keeps the deep accent for the Beluga themes only", () => {
+    expect(themeFor({ ...defaults, accent: "deep" }, false).roles.accent).toBe("#1d4f9c");
+    expect(check(themeFor({ ...defaults, accent: "deep" }, true).roles)).toEqual([]);
+    expect(check(themeFor({ ...defaults, accent: "deep" }, false).roles)).toEqual([]);
+    expect(themeFor({ ...defaults, accent: "deep", dark_theme: "nord" }, true)).toBe(findTheme("nord"));
+  });
+
+  it("sets every role as a CSS variable", () => {
+    const root = document.createElement("html");
+    const t = findTheme("nord")!;
+    applyTheme(t, root);
+    expect(cssVar("onOutBubble")).toBe("--on-out-bubble");
+    for (const r of roleNames) expect(root.style.getPropertyValue(cssVar(r))).toBe(t.roles[r]);
+    expect(root.style.colorScheme).toBe("dark");
+    expect(root.classList.contains("theme-fade")).toBe(false); // nothing to fade from the first time
+    applyTheme(findTheme("beluga-light")!, root);
+    expect(root.classList.contains("theme-fade")).toBe(true);
+    applyTheme(findTheme("beluga-light")!, root);
+    expect(root.style.colorScheme).toBe("light");
+  });
+});

@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
   19 themes to start with: Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
   Rosé Pine, Solarized, Everforest, Kanagawa and One Dark. The terminal app now draws from the same files.
+- **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
+  or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
+  CSS variables. New "Reduce motion" switch; "Compact layout" now tightens the conversation too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
   in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
   restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is

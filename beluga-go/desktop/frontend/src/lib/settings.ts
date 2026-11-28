@@ -4,7 +4,10 @@
 export interface Settings {
   version: number;
   theme: "system" | "light" | "dark";
+  light_theme: string; // theme IDs (themes.ts): used while the window is light, and while it is dark
+  dark_theme: string;
   accent: "blue" | "deep";
+  reduce_motion: boolean;
   text_size: "normal" | "large" | "larger";
   compact: boolean;
   onboarded: boolean;
@@ -13,7 +16,10 @@ export interface Settings {
 export const defaults: Settings = {
   version: 1,
   theme: "system",
+  light_theme: "beluga-light",
+  dark_theme: "beluga-dark",
   accent: "blue",
+  reduce_motion: false,
   text_size: "normal",
   compact: false,
   onboarded: false,
@@ -24,11 +30,14 @@ export interface Nearby {
   available: boolean;
 }
 
-/** Applies the appearance to the document root; "system" leaves light/dark to the desktop. */
+/**
+ * Applies the appearance to the document root as data attributes; "system" leaves light/dark to the desktop. The
+ * colours themselves are set by applyTheme (themes.ts).
+ */
 export function applyAppearance(s: Settings, root: HTMLElement = document.documentElement): void {
   const set = (name: string, v: string | null) => (v === null ? root.removeAttribute(name) : root.setAttribute(name, v));
   set("data-theme", s.theme === "system" ? null : s.theme);
-  set("data-accent", s.accent === "blue" ? null : s.accent);
+  set("data-motion", s.reduce_motion ? "reduce" : null);
   set("data-text", s.text_size === "normal" ? null : s.text_size);
   set("data-compact", s.compact ? "" : null);
 }

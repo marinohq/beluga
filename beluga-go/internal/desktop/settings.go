@@ -14,6 +14,7 @@ import (
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/theme"
 )
 
 // G4: first run, the Nearby switch, local names and a small Appearance page. Plan §7, §9.
@@ -21,12 +22,16 @@ import (
 // Settings is desktop.toml: how the app looks, and whether the welcome screens were shown. It is local to this app;
 // the node keeps what the protocol needs (name, nearby mode). Every field is optional.
 type Settings struct {
-	Version   int    `toml:"version" json:"version"`
-	Theme     string `toml:"theme" json:"theme"`         // "system" (default), "light", "dark"
-	Accent    string `toml:"accent" json:"accent"`       // "blue" (default), "deep"
-	TextSize  string `toml:"text_size" json:"text_size"` // "normal" (default), "large", "larger"
-	Compact   bool   `toml:"compact" json:"compact"`     // a denser contact list
-	Onboarded bool   `toml:"onboarded" json:"onboarded"` // the welcome screens were finished or skipped
+	Version int    `toml:"version" json:"version"`
+	Theme   string `toml:"theme" json:"theme"` // "system" (default), "light", "dark"
+	// The colour themes (internal/theme IDs) used while the window is light and while it is dark.
+	LightTheme   string `toml:"light_theme" json:"light_theme"`
+	DarkTheme    string `toml:"dark_theme" json:"dark_theme"`
+	Accent       string `toml:"accent" json:"accent"`               // "blue" (default), "deep"; the Beluga light and dark themes only
+	ReduceMotion bool   `toml:"reduce_motion" json:"reduce_motion"` // no animations, whatever the desktop says
+	TextSize     string `toml:"text_size" json:"text_size"`         // "normal" (default), "large", "larger"
+	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
+	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
 }
 
 // SettingsVersion is the desktop.toml format version.
@@ -51,9 +56,22 @@ func (s Settings) normalize() Settings {
 	}
 	s.Version = SettingsVersion
 	s.Theme = pick(s.Theme, themes)
+	s.LightTheme = pickTheme(s.LightTheme, false)
+	s.DarkTheme = pickTheme(s.DarkTheme, true)
 	s.Accent = pick(s.Accent, accents)
 	s.TextSize = pick(s.TextSize, textSizes)
 	return s
+}
+
+// pickTheme keeps a theme that exists and has the wanted brightness, else the Beluga one.
+func pickTheme(id string, dark bool) string {
+	if t, ok := theme.Lookup(id); ok && t.Dark == dark {
+		return id
+	}
+	if dark {
+		return "beluga-dark"
+	}
+	return "beluga-light"
 }
 
 // LoadSettings reads desktop.toml, or returns the defaults when it doesn't exist.
