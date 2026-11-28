@@ -9,6 +9,7 @@ phone speaks the same API as the desktop app and the CLI. Plan and limits: `loca
 ```sh
 beluga-android/build-core.sh                       # Go core -> app/libs/beluga-core.aar (gomobile, Android NDK)
 cd beluga-android && ./gradlew assembleDebug       # -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest                         # JVM tests of the logic in core/ (plain JUnit 4)
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -21,8 +22,9 @@ Welcome (name, first invite), contacts with Balu presence, chat with pending/del
 share/copy link, add from a link (or a tapped `beluga://invite/…` link), verify (safety number), rename, remove,
 send and receive files as items of the conversation: pictures inline with a full-screen viewer (pinch-zoom, Share),
 other files with Open/Share, progress in the bubble and Retry when a send failed. Photos are resized (2048 px) and
-re-encoded before they go, which removes their metadata (location, camera); sent copies stay in the app's storage
-for previews and Retry, received files in `Android/data/io.github.marinohq.Beluga/files/Beluga`. The identity
+re-encoded before they go, which removes their metadata (location, camera), under a neutral name; sent copies stay in
+the app's storage (a folder per contact, deleted with the contact) for previews and Retry, received files in the app's
+internal storage (`files/received`). The identity
 passphrase is random and sealed by the Android Keystore; the app has no cloud backup.
 
 Not yet: a foreground service (the node stops when Android ends the app), notifications, QR scanning, and Nearby

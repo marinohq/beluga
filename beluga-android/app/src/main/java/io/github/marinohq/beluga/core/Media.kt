@@ -41,23 +41,37 @@ object Media {
 
     fun canPreview(f: FileItem): Boolean = f.mime in previewable && f.size in 1..MAX_PREVIEW_BYTES && f.path.isNotEmpty()
 
-    /** A file name from a content provider, made safe to use as one path element here (at most 200 bytes). */
-    fun safeName(raw: String?): String {
-        var n = clean(raw ?: "").replace('/', '_').replace('\\', '_').trimStart('.').trim()
-        while (n.toByteArray().size > 200) n = n.dropLast(1)
-        return n.ifEmpty { "file" }
+    fun safeName(raw: String?): String = MediaRules.safeName(raw)
+
+    fun sentRoot(context: Context): File = File(context.filesDir, "outgoing")
+
+    /** Deletes a copy made by [prepareOutgoing], with its own folder. */
+    fun deleteSent(context: Context, path: String) {
+        if (!MediaRules.isSentCopy(sentRoot(context), path)) return
+        File(path).delete()
+        File(path).parentFile?.delete() // only if empty
+    }
+
+    /** Deletes every copy of files sent to a contact who was removed. */
+    fun deleteSentTo(context: Context, contact: String) {
+        runCatching { MediaRules.sentDir(sentRoot(context), contact, "0").parentFile?.deleteRecursively() }
+    }
+
+    /** Deletes copies that were cut off when the app ended. */
+    fun sweepHalfCopies(context: Context) {
+        sentRoot(context).walkTopDown().maxDepth(3).filter { it.isFile && it.name == ".copy" }.forEach { it.delete() }
     }
 
     /** Kept free on the phone after copying a file to send. */
     private const val RESERVE = 64L shl 20
 
     /**
-     * Copies what the user picked into its own folder under filesDir/outgoing (so two picks with the same name never
-     * overwrite each other) and returns the file to send. Photos are recognised by their bytes, not by what the
+     * Copies what the user picked into its own folder under filesDir/outgoing/<contact> (so two picks with the same
+     * name never overwrite each other, and removing the contact removes them) and returns the file to send. Photos are recognised by their bytes, not by what the
      * provider says they are, and re-encoded, which drops their metadata; a photo that can't be re-encoded here is
      * refused rather than sent with its location (review H1). Runs on a background thread.
      */
-    fun prepareOutgoing(context: Context, uri: Uri): File {
+    fun prepareOutgoing(context: Context, contact: String, uri: Uri): File {
         val resolver = context.contentResolver
         var name: String? = null
         var size = -1L
@@ -67,7 +81,7 @@ object Media {
                 if (!c.isNull(1)) size = c.getLong(1)
             }
         }
-        val dir = File(context.filesDir, "outgoing/" + randomHex()).apply { mkdirs() }
+        val dir = MediaRules.sentDir(sentRoot(context), contact, randomHex(8)).apply { mkdirs() }
         if (size >= 0 && dir.usableSpace < size + RESERVE) {
             dir.delete()
             throw BelugaError("There isn't enough free space on this phone to send that file.")
@@ -75,21 +89,18 @@ object Media {
         val raw = File(dir, ".copy")
         try {
             (resolver.openInputStream(uri) ?: throw BelugaError("That file could not be read.")).use { input ->
-                raw.outputStream().use { input.copyTo(it) }
+                raw.outputStream().use { out -> MediaRules.copy(input, out, RESERVE) { dir.usableSpace } }
             }
-            var safe = safeName(name)
             if (sniff(raw) in photos) {
                 val (bitmap, format) = reencode(raw)
                     ?: throw BelugaError("This photo can't be sent without its location data on this phone, so it wasn't sent.")
-                val ext = if (format == Bitmap.CompressFormat.PNG) "png" else "jpg"
-                safe = safe.substringBeforeLast('.').ifEmpty { "photo" } + "." + ext
-                val out = File(dir, safe)
+                val out = File(dir, MediaRules.photoName(format == Bitmap.CompressFormat.PNG, randomHex(4)))
                 out.outputStream().use { bitmap.compress(format, JPEG_QUALITY, it) }
                 bitmap.recycle()
                 raw.delete()
                 return out
             }
-            val out = File(dir, safe)
+            val out = File(dir, safeName(name))
             if (!raw.renameTo(out)) throw BelugaError("That file could not be prepared.")
             return out
         } catch (e: Exception) {
@@ -103,13 +114,13 @@ object Media {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, bounds)
         bounds.outMimeType?.let { return it.lowercase() }
-        val head = ByteArray(12)
-        val n = f.inputStream().use { it.read(head) }
-        if (n == 12 && String(head, 4, 4, Charsets.US_ASCII) == "ftyp") {
-            val brand = String(head, 8, 4, Charsets.US_ASCII)
-            if (brand in setOf("heic", "heix", "hevc", "heim", "heis", "mif1", "msf1", "avif")) return "image/heif"
+        val head = f.inputStream().use { input ->
+            val buf = ByteArray(12)
+            var n = 0
+            while (n < buf.size) n += input.read(buf, n, buf.size - n).also { if (it < 0) return@use buf.copyOf(n) }
+            buf
         }
-        return null
+        return if (MediaRules.isHeif(head)) "image/heif" else null
     }
 
     private fun reencode(f: File): Pair<Bitmap, Bitmap.CompressFormat>? {
@@ -117,7 +128,7 @@ object Media {
         BitmapFactory.decodeFile(f.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 4 * MAX_PIXELS) return null
         val rotation = runCatching { orientation(ExifInterface(f.path)) }.getOrDefault(0)
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleAtLeast(bounds.outWidth, bounds.outHeight, SEND_EDGE) }
+        val opts = BitmapFactory.Options().apply { inSampleSize = MediaRules.sampleAtLeast(bounds.outWidth, bounds.outHeight, SEND_EDGE) }
         val decoded = BitmapFactory.decodeFile(f.path, opts) ?: return null
         // Transparency survives as PNG (a transparent WebP must not turn black); everything else is JPEG.
         val format = if (decoded.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
@@ -141,22 +152,8 @@ object Media {
         return fit(bitmap, edge, rotation).also { cache.put(key, it) }
     }
 
-    /**
-     * The power-of-two step down that brings the long edge to at most [edge] (between edge/2 and edge), so a decode
-     * never holds more than edge² pixels (review M5: a 40 MP square no longer decodes at full size in the viewer).
-     */
-    fun sample(w: Int, h: Int, edge: Int): Int {
-        var s = 1
-        while (max(w, h) / s > edge) s *= 2
-        return s
-    }
-
-    /** The largest power-of-two step down that keeps the long edge at or above [edge] (sending: full quality). */
-    private fun sampleAtLeast(w: Int, h: Int, edge: Int): Int {
-        var s = 1
-        while (max(w, h) / (s * 2) >= edge) s *= 2
-        return s
-    }
+    /** Between edge/2 and edge, so a decode never holds more than edge² pixels (review M5). */
+    fun sample(w: Int, h: Int, edge: Int): Int = MediaRules.sample(w, h, edge)
 
     private fun fit(b: Bitmap, edge: Int, rotation: Int): Bitmap {
         val long = max(b.width, b.height)
@@ -178,8 +175,8 @@ object Media {
     /** Width over height of a decoded picture, kept between 1:2.5 and 2.5:1 for the bubble (spec §2.2). */
     fun aspect(b: Bitmap): Float = (b.width.toFloat() / b.height).coerceIn(0.4f, 2.5f).let { (it * 100).roundToInt() / 100f }
 
-    private fun randomHex(): String {
-        val b = ByteArray(8).also { SecureRandom().nextBytes(it) }
+    private fun randomHex(bytes: Int): String {
+        val b = ByteArray(bytes).also { SecureRandom().nextBytes(it) }
         return b.joinToString("") { "%02x".format(it) }
     }
 }

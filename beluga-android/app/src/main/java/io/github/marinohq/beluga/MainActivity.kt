@@ -14,7 +14,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val beluga = (application as BelugaApp).beluga
         val prefs = getSharedPreferences("beluga-ui", Context.MODE_PRIVATE)
-        val link = intent?.data?.toString()?.takeIf { it.startsWith("beluga://invite/") }
+        // Only the first time: the same intent comes again when the screen turns.
+        val link = intent?.data?.toString()?.takeIf { savedInstanceState == null && it.startsWith("beluga://invite/") }
         setContent {
             BelugaTheme {
                 BelugaApp(

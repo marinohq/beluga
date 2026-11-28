@@ -31,7 +31,7 @@ data class Message(
             id = o.getString("id"),
             contact = o.getString("contact"),
             outgoing = o.optBoolean("outgoing"),
-            text = o.optString("text"),
+            text = cleanText(o.optString("text")),
             sentAtMs = o.optLong("sent_at_ms"),
             state = o.optString("state"),
             file = o.optJSONObject("file")?.let { FileItem.from(it) },
@@ -74,4 +74,16 @@ data class Safety(val name: String, val groups: List<String>, val verified: Bool
 /** Names come from contacts: drop control and bidi formatting characters before they reach the screen. */
 fun clean(s: String): String = s.filter { ch ->
     !Character.isISOControl(ch) && Character.getType(ch) != Character.FORMAT.toInt()
+}
+
+/**
+ * A message's text: lines stay, other control characters go, and so do the direction overrides that make text read
+ * backwards. Joiners stay: emoji and several scripts need them.
+ */
+fun cleanText(s: String): String = s.filter { ch ->
+    when (ch) {
+        '\n', '\t' -> true
+        in '\u202A'..'\u202E', in '\u2066'..'\u2069', '\u200E', '\u200F', '\u061C' -> false
+        else -> !Character.isISOControl(ch)
+    }
 }

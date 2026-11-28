@@ -19,9 +19,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** An API failure with a message that is safe to show (the node never puts keys or addresses in it). */
-class BelugaError(message: String) : Exception(message)
-
 /** Everything the screens show. One immutable value, replaced on every change. */
 data class AppState(
     val started: Boolean = false,
@@ -30,6 +27,7 @@ data class AppState(
     val short: String = "",
     val contacts: List<Contact> = emptyList(),
     val history: Map<String, List<Message>> = emptyMap(),
+    val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
     val unread: Map<String, Int> = emptyMap(),
     val offers: List<Offer> = emptyList(),
     val progress: Map<String, Progress> = emptyMap(), // running transfers, by transfer ID
@@ -50,7 +48,8 @@ class Beluga(private val context: Context) {
     /** Which conversation is on screen: its messages don't count as unread. */
     @Volatile var open: String? = null
 
-    val downloads: File get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "Beluga")
+    /** Received files, in the app's own storage: before Android 11 other apps can read the external one. */
+    val downloads: File get() = File(context.filesDir, "received")
 
     fun start() {
         if (node != null) return
@@ -58,6 +57,7 @@ class Beluga(private val context: Context) {
             try {
                 val dir = File(context.filesDir, "node").apply { mkdirs() }
                 downloads.mkdirs()
+                Media.sweepHalfCopies(context)
                 val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context))
                 node = n
                 val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -80,7 +80,7 @@ class Beluga(private val context: Context) {
         val out = try {
             n.call(method, params?.toString() ?: "")
         } catch (e: Exception) {
-            throw BelugaError(e.message ?: "something went wrong")
+            throw BelugaError.parse(e.message)
         }
         if (out.startsWith("[")) JSONObject().put("list", JSONArray(out)) else JSONObject(out)
     }
@@ -98,9 +98,33 @@ class Beluga(private val context: Context) {
     }
 
     suspend fun loadHistory(short: String) {
-        val ms = call("chat.history", JSONObject().put("contact", short)).getJSONArray("messages")
-        val list = (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) }
-        _state.update { it.copy(history = it.history + (short to list), unread = it.unread - short) }
+        val (list, more) = page(short, null)
+        _state.update {
+            it.copy(history = it.history + (short to list), older = if (more) it.older + short else it.older - short, unread = it.unread - short)
+        }
+    }
+
+    /** Loads the page before the oldest message on screen (AppState.older says whether there is one). */
+    suspend fun loadOlder(short: String) {
+        val first = _state.value.history[short]?.firstOrNull() ?: return
+        val (list, more) = page(short, first.id)
+        _state.update { s ->
+            val have = s.history[short] ?: emptyList()
+            val ids = have.mapTo(HashSet()) { it.id }
+            s.copy(
+                history = s.history + (short to list.filterNot { it.id in ids } + have),
+                older = if (more) s.older + short else s.older - short,
+            )
+        }
+    }
+
+    /** One page of a conversation, oldest first, and whether there are older ones (chat.history). */
+    private suspend fun page(short: String, before: String?): Pair<List<Message>, Boolean> {
+        val p = JSONObject().put("contact", short)
+        if (before != null) p.put("before", before)
+        val r = call("chat.history", p)
+        val ms = r.getJSONArray("messages")
+        return (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) } to r.optBoolean("more")
     }
 
     suspend fun send(short: String, text: String) {
@@ -110,13 +134,13 @@ class Beluga(private val context: Context) {
 
     /**
      * Sends a file the user picked. Preparing it (copy, photo re-encode) and the transfer run in the app's scope, so
-     * leaving the chat doesn't stop them; the file item in the conversation shows how it goes, so failures are not
-     * reported here beyond a file that couldn't be read.
+     * leaving the chat doesn't stop them; the file item in the conversation shows how it goes. A failure without an
+     * item is told, and its copy deleted.
      */
     fun sendFile(short: String, uri: android.net.Uri) {
         scope.launch(Dispatchers.IO) {
             val f = try {
-                Media.prepareOutgoing(context, uri)
+                Media.prepareOutgoing(context, short, uri)
             } catch (e: BelugaError) {
                 notice(e.message ?: "That file could not be sent.")
                 return@launch
@@ -125,7 +149,13 @@ class Beluga(private val context: Context) {
                 notice("That file could not be read.")
                 return@launch
             }
-            runCatching { call("file.send", JSONObject().put("contact", short).put("path", f.path)) }
+            try {
+                call("file.send", JSONObject().put("contact", short).put("path", f.path))
+            } catch (e: Exception) {
+                val hasItem = runCatching { page(short, null).first.any { it.file?.path == f.path } }.getOrDefault(true)
+                if (!hasItem) Media.deleteSent(context, f.path)
+                SendRules.sendNotice(e, hasItem)?.let { notice(it) }
+            }
         }
     }
 
@@ -133,7 +163,7 @@ class Beluga(private val context: Context) {
     fun retryFile(short: String, id: String) {
         scope.launch(Dispatchers.IO) {
             runCatching { call("file.retry", JSONObject().put("contact", short).put("id", id)) }
-                .onFailure { if (it.message?.contains("no longer there") == true) notice("That file is no longer on this phone.") }
+                .onFailure { notice(SendRules.retryNotice(it)) }
         }
     }
 
@@ -154,8 +184,11 @@ class Beluga(private val context: Context) {
     fun QR(text: String): ByteArray = Mobile.qrCode(text)
 
     private fun upsert(m: Message) = _state.update { s ->
-        val list = (s.history[m.contact] ?: emptyList()).filterNot { it.id == m.id } + m
-        s.copy(history = s.history + (m.contact to list.sortedBy { it.sentAtMs }))
+        val have = s.history[m.contact] ?: emptyList()
+        val at = have.indexOfFirst { it.id == m.id }
+        // A new message is the newest (the node's order is arrival); a changed one keeps its place.
+        val list = if (at < 0) have + m else have.toMutableList().also { it[at] = m }
+        s.copy(history = s.history + (m.contact to list))
     }
 
     private fun upsertContact(c: Contact) = _state.update { s ->
@@ -167,7 +200,15 @@ class Beluga(private val context: Context) {
             "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
             "contact.removed" -> {
                 val short = e.getJSONObject("contact").getString("short")
-                _state.update { s -> s.copy(contacts = s.contacts.filterNot { it.short == short }, history = s.history - short) }
+                val copies = _state.value.history[short].orEmpty().filter { it.outgoing }.mapNotNull { it.file?.path }
+                _state.update { s ->
+                    s.copy(
+                        contacts = s.contacts.filterNot { it.short == short }, history = s.history - short,
+                        older = s.older - short, unread = s.unread - short,
+                    )
+                }
+                copies.forEach { Media.deleteSent(context, it) } // copies from before they had a folder per contact
+                Media.deleteSentTo(context, short)
             }
             "contact.presence" -> _state.update { s ->
                 val short = e.optString("contact")

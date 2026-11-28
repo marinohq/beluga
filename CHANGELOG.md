@@ -47,6 +47,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   16 KB, or 12 hostile ones) could not be read and left the app's connection out of step, so later sends reported errors.
   `chat.history` now answers in pages of at most 900 KiB (`before`, `limit`, `more`), a node never sends a line above
   the limit, and clients skip an oversize answer and reconnect after a broken one.
+- **Android:** an error without a message bubble is shown instead of lost; a missing file is recognised by error code; camera
+  names (which carry the capture time) are replaced on re-encoded photos; names are cut without breaking characters; a
+  picked file can no longer fill the phone; removing a contact deletes the copies of files sent to them; received files
+  go to the app's internal storage (Android 8–10 let other apps read the old place); message text loses direction
+  overrides; turning the phone no longer opens an invite link again. First JVM unit tests.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its
