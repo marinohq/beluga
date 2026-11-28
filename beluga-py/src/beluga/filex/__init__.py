@@ -9,7 +9,6 @@ from beluga.filex.filex import (
     decline,
     receive_file,
     send_file,
-    unique_path,
 )
 
 __all__ = [
@@ -21,5 +20,4 @@ __all__ = [
     "decline",
     "receive_file",
     "send_file",
-    "unique_path",
 ]

@@ -36,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A file is no longer sent twice** (both nodes) when "try now" delivers it while a round of automatic retries still
   holds it as waiting. Python: a cancelled send leaves the file waiting instead of "sending" forever.
 - **Terminal app:** an incoming file is announced once, as "X sent a file", instead of also as a message without words.
+- **A contact could hang the receiving node with a long file name** (both nodes): a second file whose name left no room
+  for " (1)" kept a processor busy until restart. Names are now cut on a character, and the search for a free one ends.
+- **Files with the same name arriving together no longer overwrite each other** (both nodes), and saving works on
+  Windows, where the finished file was renamed while still open.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its

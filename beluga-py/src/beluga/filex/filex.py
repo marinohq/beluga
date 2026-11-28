@@ -113,14 +113,56 @@ def _same_file(offer: FileOffer, file_id: bytes) -> None:
         raise WireError("file_id does not match the offer")
 
 
-def unique_path(dest: Path, name: str) -> Path:
-    p = dest / name
-    stem, suffix = p.stem, p.suffix
-    i = 1
-    while p.exists():
-        p = dest / f"{stem} ({i}){suffix}"
-        i += 1
-    return p
+MAX_NAME_BYTES = 255  # the longest file name of the usual file systems
+NUMBERED = 100  # how many "name (i)" are tried before a random suffix
+
+
+def _with_suffix(name: str, suffix: str, limit: int) -> str:
+    """`suffix` before the name's extension, the stem cut on a character boundary to fit."""
+    i = name.rfind(".")
+    ext = name[i:] if i > 0 else ""  # ".hidden" has none
+    if len(ext.encode()) > 32:  # not a real extension
+        ext = ""
+    stem = name[: len(name) - len(ext)].encode()
+    stem = stem[: max(0, limit - len(suffix.encode()) - len(ext.encode()))]
+    return stem.decode(errors="ignore") + suffix + ext
+
+
+def candidate_name(name: str, i: int, limit: int) -> str:
+    """The i-th name to try for `name`, at most `limit` bytes."""
+    return _with_suffix(name, f" ({i})" if i else "", limit)
+
+
+def save(part: Path, dest: Path, name: str) -> Path:
+    """Move a finished part into `dest` under `name`, or "stem (i).ext" when that is taken. It never
+    replaces a file: the final name is created exclusively first (so parallel transfers can't agree
+    on one), then the part is renamed over that empty file. Mirrors save in beluga-go/filex."""
+    limit, i = MAX_NAME_BYTES, 0
+    while i < NUMBERED + 16:
+        if i <= NUMBERED:
+            cand = candidate_name(name, i, limit)
+        else:
+            cand = _with_suffix(name, f" ({secrets.token_hex(4)})", limit)
+        size, p = len(cand.encode()), dest / cand
+        try:
+            os.close(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            i += 1
+            continue
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if size <= 64 or limit <= 64:
+                raise
+            limit = max(64, min(limit, size) * 3 // 4)  # a file system with a lower limit
+            continue
+        try:
+            os.replace(part, p)
+        except OSError:
+            p.unlink(missing_ok=True)  # our own empty file
+            raise
+        return p
+    raise OSError("no free file name")
 
 
 async def decline(stream: SecureStream, offer: FileOffer, why: str) -> None:
@@ -179,8 +221,7 @@ async def receive_file(
         await stream.send_message(FileDone(offer.file_id, ok).envelope())
         if not ok:
             raise TransferError("BLAKE3 mismatch")
-        final = unique_path(dest, offer.name)
-        os.replace(part, final)
+        final = await asyncio.to_thread(save, part, dest, offer.name)
         return Received(final, offer)
     finally:
         part.unlink(missing_ok=True)

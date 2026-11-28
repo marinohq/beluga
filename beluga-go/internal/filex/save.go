@@ -1,0 +1,76 @@
+package filex
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"unicode/utf8"
+)
+
+// maxNameBytes is the longest file name of the usual file systems (and of the protocol, wire.MaxName).
+const maxNameBytes = 255
+
+// numbered is how many "name (i)" are tried before a random suffix: enough to read well, few enough that a folder
+// full of image.jpg costs nothing.
+const numbered = 100
+
+// save moves a finished part into dest under name, or under "stem (i).ext" when the name is taken. It never replaces
+// a file: the final name is created exclusively first (so parallel transfers can't agree on one), then the part is
+// renamed over that empty file. Names too long for the file system are cut on a character boundary.
+func save(part, dest, name string) (string, error) {
+	limit := maxNameBytes
+	for i := 0; i < numbered+16; {
+		cand := candidateName(name, i, limit)
+		if i > numbered {
+			b := make([]byte, 4)
+			if _, err := rand.Read(b); err != nil {
+				return "", fmt.Errorf("filex: %w", err)
+			}
+			cand = withSuffix(name, " ("+hex.EncodeToString(b)+")", limit)
+		}
+		p := filepath.Join(dest, cand)
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // name is one checked path element
+		switch {
+		case errors.Is(err, os.ErrExist):
+			i++
+			continue
+		case err != nil && len(cand) > 64 && limit > 64 && !errors.Is(err, os.ErrNotExist):
+			limit = max(64, min(limit, len(cand))*3/4) // a file system with a lower limit
+			continue
+		case err != nil:
+			return "", fmt.Errorf("filex: save: %w", err)
+		}
+		_ = f.Close()
+		if err := os.Rename(part, p); err != nil {
+			_ = os.Remove(p) // our own empty file
+			return "", fmt.Errorf("filex: save: %w", err)
+		}
+		return p, nil
+	}
+	return "", errors.New("filex: save: no free name")
+}
+
+// candidateName is the i-th name to try for name, at most limit bytes.
+func candidateName(name string, i, limit int) string {
+	if i == 0 {
+		return withSuffix(name, "", limit)
+	}
+	return withSuffix(name, fmt.Sprintf(" (%d)", i), limit)
+}
+
+// withSuffix puts suffix before name's extension and cuts the stem, on a character boundary, to fit limit bytes.
+func withSuffix(name, suffix string, limit int) string {
+	ext := filepath.Ext(name)
+	if len(ext) == len(name) || len(ext) > 32 { // ".hidden", or no real extension
+		ext = ""
+	}
+	stem := name[:len(name)-len(ext)]
+	n := min(len(stem), limit-len(suffix)-len(ext))
+	for n > 0 && n < len(stem) && !utf8.RuneStart(stem[n]) {
+		n--
+	}
+	return stem[:n] + suffix + ext
+}

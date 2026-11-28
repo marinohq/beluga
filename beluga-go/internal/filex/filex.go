@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"lukechampine.com/blake3"
@@ -173,19 +172,6 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	}
 }
 
-// UniquePath returns dest/name, or dest/"stem (i).ext" if that exists.
-func UniquePath(dest, name string) string {
-	p := filepath.Join(dest, name)
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 1; ; i++ {
-		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
-			return p
-		}
-		p = filepath.Join(dest, fmt.Sprintf("%s (%d)%s", stem, i, ext))
-	}
-}
-
 // ReceiveFile accepts an offer within maxSize, pulls every chunk, verifies BLAKE3 and saves the
 // file under dest. It returns the final path.
 func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progress) (string, *wire.FileOffer, error) {
@@ -285,9 +271,9 @@ func ReceiveOffer(
 	if err := f.Sync(); err != nil {
 		return "", offer, fmt.Errorf("filex: %w", err)
 	}
-	final := UniquePath(dest, offer.Name)
-	if err := os.Rename(part, final); err != nil {
+	if err := f.Close(); err != nil { // Windows can't rename an open file
 		return "", offer, fmt.Errorf("filex: %w", err)
 	}
-	return final, offer, nil
+	final, err := save(part, dest, offer.Name)
+	return final, offer, err
 }
