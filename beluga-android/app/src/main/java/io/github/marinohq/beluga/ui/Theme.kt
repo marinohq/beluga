@@ -1,20 +1,40 @@
 package io.github.marinohq.beluga.ui
 
+import android.app.Activity
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.marinohq.beluga.R
 
 // The design system (assets/brand/system.json, roles in design-system.md) in Compose terms: 1 rem = 16 sp/dp.
@@ -29,29 +49,19 @@ object Radius {
     val sm = 6.dp; val md = 10.dp; val lg = 14.dp
 }
 
-/** App colour roles on top of the palette (assets/brand/tokens.json); every text pair meets WCAG AA. */
-@Immutable
-data class Roles(
-    val bg: Color, val panel: Color, val text: Color, val muted: Color, val line: Color,
-    val accent: Color, val onAccent: Color, val inBubble: Color, val ok: Color, val warn: Color, val warnBg: Color,
-)
+/** assets/brand/system.json motion_ms and ease. Opacity and transforms only (design-system.md "Motion"). */
+object Motion {
+    const val FAST = 120
+    const val BASE = 180
+    const val SLOW = 240
+    val EaseOut = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val EaseIn = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+}
 
-private val abyss = Color(0xFF1F2A3C)
-private val sky = Color(0xFF7ED3FC)
-private val white = Color(0xFFEFFFFF)
+val LocalRoles = staticCompositionLocalOf { BelugaLight.roles }
 
-val LightRoles = Roles(
-    bg = Color(0xFFF6F8FB), panel = Color.White, text = abyss, muted = Color(0xFF5B6678), line = Color(0xFFDDE3EC),
-    accent = Color(0xFF2B64BD), onAccent = white, inBubble = Color(0xFFE8F6FE), ok = Color(0xFF1D7A46),
-    warn = Color(0xFFB45309), warnBg = Color(0xFFFFF4E5),
-)
-val DarkRoles = Roles(
-    bg = Color(0xFF141B27), panel = abyss, text = Color(0xFFE6EEF7), muted = Color(0xFFA3ADBD), line = Color(0xFF2F3B50),
-    accent = sky, onAccent = abyss, inBubble = Color(0xFF2A3850), ok = Color(0xFF4ADE80),
-    warn = Color(0xFFFBBF24), warnBg = Color(0xFF3A2A10),
-)
-
-val LocalRoles = staticCompositionLocalOf { LightRoles }
+/** True when the phone's "remove animations" or Settings > Appearance > Reduce motion is on. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
 
 /** Type roles: Belu Hand for text the app writes, the system sans for anything a person typed. */
 object Type {
@@ -76,15 +86,64 @@ object Type {
 
 @Composable
 fun BelugaTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val r = if (dark) DarkRoles else LightRoles
-    val scheme = if (dark) {
-        darkColorScheme(primary = r.accent, onPrimary = r.onAccent, background = r.bg, surface = r.panel, onSurface = r.text, onBackground = r.text, outline = r.line)
-    } else {
-        lightColorScheme(primary = r.accent, onPrimary = r.onAccent, background = r.bg, surface = r.panel, onSurface = r.text, onBackground = r.text, outline = r.line)
+    val context = LocalContext.current
+    Look.load(context)
+    val look = Look.current
+    val dark = when (look.mode) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
     }
+    val theme = remember(look.lightTheme, look.darkTheme, dark) { Themes.find(context, if (dark) look.darkTheme else look.lightTheme, dark) }
+    val r = theme.roles
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = r.accent, onPrimary = r.onAccent, background = r.bg, onBackground = r.text, surface = r.panel, onSurface = r.text,
+        onSurfaceVariant = r.muted, outline = r.line, outlineVariant = r.line, error = r.danger, onError = r.bg,
+        surfaceContainerLowest = r.panel, surfaceContainerLow = r.panel, surfaceContainer = r.panel, surfaceContainerHigh = r.panel, surfaceContainerHighest = r.panel,
+        secondaryContainer = r.inBubble, onSecondaryContainer = r.text, surfaceTint = r.panel,
+    )
     val typography = Typography(bodyLarge = Type.body, bodyMedium = Type.body, labelLarge = Type.label, titleLarge = Type.name)
-    androidx.compose.runtime.CompositionLocalProvider(LocalRoles provides r) {
-        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+
+    // Read on every resume: the user may have changed it in the system settings meanwhile.
+    var systemReduced by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        systemReduced = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        onPauseOrDispose {}
     }
+    val reduced = systemReduced || look.reduceMotion
+
+    // Dark status and navigation icons on a light theme and the other way round, whatever the system theme is.
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? Activity)?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalRoles provides r, LocalReduceMotion provides reduced) {
+        MaterialTheme(colorScheme = scheme, typography = typography) {
+            Box {
+                content()
+                ThemeFade(theme, reduced)
+            }
+        }
+    }
+}
+
+/** A change of theme fades in from the new background in 120 ms: one layer's opacity, nothing recomposes per frame. */
+@Composable
+private fun ThemeFade(theme: AppTheme, reduced: Boolean) {
+    val cover = remember { Animatable(0f) }
+    var shown by remember { mutableStateOf(theme.id) }
+    LaunchedEffect(theme.id) {
+        if (theme.id == shown) return@LaunchedEffect
+        shown = theme.id
+        if (reduced) return@LaunchedEffect
+        cover.snapTo(0.7f)
+        cover.animateTo(0f, tween(Motion.FAST, easing = LinearEasing))
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover.value }.background(theme.roles.bg))
 }

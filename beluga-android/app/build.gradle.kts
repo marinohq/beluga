@@ -29,6 +29,7 @@ android {
         compose = true
     }
     sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand/res"))
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/brand/assets"))
     packaging {
         jniLibs.useLegacyPackaging = false
     }
@@ -53,7 +54,16 @@ val brandRes = tasks.register<Sync>("brandRes") {
         rename { it.replace('-', '_') }
     }
 }
-tasks.named("preBuild") { dependsOn(brandRes) }
+
+// The colour themes (assets/brand/themes/README.md), read by ui/Themes.kt.
+val brandAssets = tasks.register<Sync>("brandAssets") {
+    into(layout.buildDirectory.dir("generated/brand/assets"))
+    from(rootProject.file("../assets/brand/themes")) {
+        include("*.json")
+        into("themes")
+    }
+}
+tasks.named("preBuild") { dependsOn(brandRes, brandAssets) }
 
 dependencies {
     implementation(files("libs/beluga-core.aar"))

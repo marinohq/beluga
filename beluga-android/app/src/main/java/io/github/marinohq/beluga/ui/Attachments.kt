@@ -79,7 +79,7 @@ private fun rememberPicture(path: String, edge: Int): Picture {
 fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -> Unit, onOpen: () -> Unit) {
     val r = LocalRoles.current
     val out = m.outgoing
-    val shape = RoundedCornerShape(Radius.lg, Radius.lg, if (out) Radius.sm else Radius.lg, if (out) Radius.lg else Radius.sm)
+    val shape = bubbleShape(out)
     val loading = if (Media.canPreview(f)) rememberPicture(f.path, Media.THUMB_EDGE) else Picture(true, null)
     val picture = loading.bitmap
     Column(horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
@@ -94,19 +94,19 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
             )
         } else {
             Row(
-                Modifier.width(260.dp).background(if (out) r.accent else r.inBubble, shape)
+                Modifier.width(260.dp).background(if (out) r.outBubble else r.inBubble, shape)
                     .then(if (m.state == "failed") Modifier.border(1.dp, r.warn, shape) else Modifier)
                     .clickable(enabled = m.state != "sending" && m.state != "failed", onClick = onOpen)
                     .padding(Space.s3)
                     .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}. Open." },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
             ) {
-                Box(Modifier.size(40.dp).background(if (out) r.onAccent else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {
-                    Text(ext(f.name), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = r.accent)
+                Box(Modifier.size(40.dp).background(if (out) r.onOutBubble else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {
+                    Text(ext(f.name), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = if (out) r.outBubble else r.accent)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(f.name, style = Type.label, color = if (out) r.onAccent else r.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    Text(size(f.size), style = Type.small, color = if (out) r.onAccent else r.muted)
+                    Text(f.name, style = Type.label, color = if (out) r.onOutBubble else r.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    Text(size(f.size), style = Type.small, color = if (out) r.onOutBubble else r.muted)
                 }
             }
         }

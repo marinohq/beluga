@@ -402,12 +402,7 @@ private fun Bubble(
         if (f != null) {
             FileBubbleContent(m, f, progress, onView, onOpen)
         } else {
-            Text(
-                m.text, style = Type.body, color = if (m.outgoing) r.onAccent else r.text,
-                modifier = Modifier.widthIn(max = 300.dp)
-                    .background(if (m.outgoing) r.accent else r.inBubble, RoundedCornerShape(Radius.lg, Radius.lg, if (m.outgoing) Radius.sm else Radius.lg, if (m.outgoing) Radius.lg else Radius.sm))
-                    .padding(horizontal = Space.s3, vertical = Space.s2),
-            )
+            TextBubble(m.text, m.outgoing, Modifier.widthIn(max = 300.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display)
@@ -584,6 +579,8 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
                 }
             })
             Text(note ?: "Friends see it when they add you.", style = Type.caption, color = r.muted)
+            HorizontalDivider(color = r.line)
+            AppearanceSettings()
             HorizontalDivider(color = r.line)
             Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Row(verticalAlignment = Alignment.CenterVertically) {

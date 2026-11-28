@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
   or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
   CSS variables. New "Reduce motion" switch; "Compact layout" now tightens the conversation too.
+- **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
+  icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
   in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
   restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is
