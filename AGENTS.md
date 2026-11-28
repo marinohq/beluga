@@ -9,6 +9,8 @@ Mascot: **Balu**.
 |---------------|-------|------------|
 | Go node | `beluga-go/` | [`beluga-go/AGENTS.md`](beluga-go/AGENTS.md) |
 | Desktop app (Wails) | `beluga-go/desktop/` + `beluga-go/internal/{client,desktop}` | `localspace/plans/gui-research-and-plan.md` |
+| Android app (Compose + gomobile) | `beluga-android/` + `beluga-go/mobile/` | [`beluga-android/README.md`](beluga-android/README.md) |
+| Design system (type, spacing, colour roles) | `assets/brand/system.css` + `design-system.md` | [`assets/brand/design-system.md`](assets/brand/design-system.md) |
 | Python prototype | `beluga-py/` | [`beluga-py/AGENTS.md`](beluga-py/AGENTS.md) |
 | App protocol (messages, invites, identity) | `spec/` **+ both impls** | [`spec/README.md`](spec/README.md) |
 | Local control API (CLI ↔ node) | `spec/local-api.md` **+ both impls** | [`spec/local-api.md`](spec/local-api.md) |
@@ -35,6 +37,7 @@ beluga/
 ├── spec/          # wire protocol + vectors/ (source of truth)
 ├── beluga-go/     # cmd/, internal/<layer>/
 ├── beluga-py/     # src/beluga/<layer>/, tests/
+├── beluga-android/ # Compose app; the Go core is beluga-go/mobile (gomobile AAR, built by build-core.sh)
 ├── beluga-web/    # landing + docs site (Astro + Starlight)
 ├── docs/          # architecture, adr/, standards/ (design docs only)
 ├── assets/        # brand/, emotes/, icons/, fonts/, glyphs/, tools/ (generated)

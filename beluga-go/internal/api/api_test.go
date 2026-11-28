@@ -159,3 +159,20 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestDispatchInProcess(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t)
+	ctx := context.Background()
+	res, err := Dispatch(ctx, Adapt(n), "node.info", nil)
+	if err != nil || res.(map[string]any)["impl"] != "beluga-go" {
+		t.Fatalf("node.info: %v %v", res, err)
+	}
+	var rpcErr *Error
+	if _, err := Dispatch(ctx, Adapt(n), "chat.send", []byte(`{"contact":"nobody","text":"x"}`)); !errors.As(err, &rpcErr) || rpcErr.Code != CodeNode {
+		t.Fatalf("chat.send: %v", err)
+	}
+	if _, err := Dispatch(ctx, Adapt(n), "events.subscribe", nil); !errors.As(err, &rpcErr) || rpcErr.Code != CodeMethodNotFound {
+		t.Fatalf("subscribe: %v", err)
+	}
+}

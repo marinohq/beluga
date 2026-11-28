@@ -496,3 +496,22 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 	}
 	return nil, &Error{CodeMethodNotFound, "unknown method " + method}
 }
+
+// Dispatch runs one API method in-process, for an app that holds the node itself (Android, beluga-go/mobile) and
+// so has no socket. It has the same methods, checks and error codes as the socket; events.subscribe is not one of
+// them (the caller subscribes with Node.Subscribe).
+func Dispatch(ctx context.Context, n Node, method string, params json.RawMessage) (any, error) {
+	if method == "events.subscribe" {
+		return nil, &Error{CodeMethodNotFound, "events.subscribe is not available in-process"}
+	}
+	s := &Server{n: n}
+	res, err := s.call(ctx, method, params)
+	if err != nil {
+		var rpcErr *Error
+		if !errors.As(err, &rpcErr) {
+			rpcErr = nodeError(err)
+		}
+		return nil, rpcErr
+	}
+	return res, nil
+}

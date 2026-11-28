@@ -47,6 +47,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Android app (`beluga-android/`, first version):** a Jetpack Compose app with the Go node inside, built with
+  gomobile from `beluga-go/mobile`. It calls the local API's methods in-process (`api.Dispatch`). Screens: welcome,
+  contacts with presence, chat, invite (QR + share), add (also from a tapped `beluga://invite/` link), verify, rename,
+  remove, files. The identity passphrase is random and sealed by the Android Keystore; no cloud backup. Not yet:
+  background service, notifications, QR scanning, Bluetooth.
+- **Design system** (`assets/brand/system.css`, `system.json`, `design-system.md`): font roles (Belu Hand only for
+  text the app writes), a type scale, spacing and radii, shared by the desktop app, the docs site and the Android app.
 - **Desktop app, first run and Settings (G4):** a fresh install opens on two welcome screens (your name, then
   a first invite or link; both can be skipped). A Settings dialog sets your name, the **Nearby** switch and the
   appearance (light/dark/system, two brand accents, three text sizes, a compact contact list; kept in
