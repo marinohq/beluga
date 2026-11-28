@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import json
 import logging
 import os
 import secrets
@@ -883,6 +884,28 @@ class Node:
 
     def history(self, ref: str) -> list[Message]:
         return list(self._history.get(self._contact(ref).pub, []))
+
+    def history_page(
+        self, ref: str, before: bytes | None, limit: int, max_bytes: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The last messages older than `before` (None: the newest), oldest first: at most `limit`
+        of them and `max_bytes` of JSON, but at least one. Also whether older ones exist."""
+        h = self._history.get(self._contact(ref).pub, [])
+        end = len(h)
+        if before is not None:
+            end = next((i for i, m in enumerate(h) if m.id == before), -1)
+            if end < 0:
+                raise NodeError("no such message")
+        page: list[dict[str, Any]] = []
+        size, start = 0, end
+        while start > 0 and len(page) < limit:
+            m = h[start - 1].public()
+            size += len(json.dumps(m, separators=(",", ":"))) + 1
+            if page and size > max_bytes:
+                break
+            page.append(m)
+            start -= 1
+        return page[::-1], start > 0
 
     def _record(self, m: Message) -> None:
         h = self._history.setdefault(m.contact, [])

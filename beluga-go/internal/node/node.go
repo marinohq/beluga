@@ -784,19 +784,32 @@ func (n *Node) setItemState(pub, id []byte, state string) {
 
 // History returns the last historyLimit messages with a contact, oldest first.
 func (n *Node) History(ref string) ([]Message, error) {
+	ms, _, err := n.HistoryPage(ref, nil, historyLimit, nil)
+	return ms, err
+}
+
+// HistoryPage returns one page of a conversation (store.HistoryPage).
+func (n *Node) HistoryPage(ref string, before []byte, limit int, fits func(Message) bool) ([]Message, bool, error) {
 	c, err := n.find(ref)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ms, err := n.store.History(n.life, c.Pub, historyLimit)
+	var f func(store.Message) bool
+	if fits != nil {
+		f = func(m store.Message) bool { return fits(Message{m}) }
+	}
+	ms, more, err := n.store.HistoryPage(n.life, c.Pub, before, limit, f)
+	if errors.Is(err, store.ErrNoMessage) {
+		return nil, false, userErr("no such message")
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]Message, len(ms))
 	for i, m := range ms {
 		out[i] = Message{m}
 	}
-	return out, nil
+	return out, more, nil
 }
 
 func randHex(nb int) string {

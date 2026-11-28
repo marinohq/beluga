@@ -25,6 +25,9 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR, FILE
     1,
     2,
 )
+# One chat.history answer holds at most this many messages and bytes of them, so that it always
+# fits in MAX_LINE (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
+MAX_HISTORY, MAX_HISTORY_BYTES = 1000, 900 << 10
 TTL_MIN, TTL_MAX = 60, 30 * 86_400
 
 
@@ -106,7 +109,15 @@ async def _chat_send(node: Node, p: dict[str, Any]) -> Any:
 
 
 async def _chat_history(node: Node, p: dict[str, Any]) -> Any:
-    return {"messages": [m.public() for m in node.history(_str(p, "contact"))]}
+    limit = p.get("limit", MAX_HISTORY)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_HISTORY:
+        raise RpcError(INVALID_PARAMS, f"limit: expected 1..{MAX_HISTORY}")
+    try:
+        before = bytes.fromhex(_str(p, "before", required=False)) or None
+    except ValueError as e:
+        raise RpcError(INVALID_PARAMS, "before: expected a message id") from e
+    ms, more = node.history_page(_str(p, "contact"), before, limit, MAX_HISTORY_BYTES)
+    return {"messages": ms, "more": more}
 
 
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
@@ -201,7 +212,10 @@ def _reply(rid: Any, result: Any = None, error: RpcError | None = None) -> bytes
         msg["result"] = result
     else:
         msg["error"] = {"code": error.code, "message": str(error)}
-    return json.dumps(msg, separators=(",", ":")).encode() + b"\n"
+    line = json.dumps(msg, separators=(",", ":")).encode() + b"\n"
+    if len(line) > MAX_LINE and error is None:  # a client may close on a longer line
+        return _reply(rid, error=RpcError(NODE_ERROR, "the answer is too large"))
+    return line
 
 
 async def _write(writer: asyncio.StreamWriter, data: bytes) -> None:

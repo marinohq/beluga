@@ -2,10 +2,13 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -68,7 +71,7 @@ type Node interface {
 	Nearby() map[string]any
 	SetNearby(ctx context.Context, on bool) (map[string]any, error)
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
-	History(ref string) ([]map[string]any, error)
+	History(ref string, before []byte, limit int) (messages []map[string]any, more bool, err error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
@@ -154,16 +157,27 @@ func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any
 	return m.Public(), nil
 }
 
-func (a adapter) History(ref string) ([]map[string]any, error) {
-	ms, err := a.n.History(ref)
+// maxHistory is the most messages in one chat.history answer, and maxHistoryBytes their size on the line, so that an
+// answer always fits in MaxLine (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
+const (
+	maxHistory      = 1000
+	maxHistoryBytes = 900 << 10
+)
+
+func (a adapter) History(ref string, before []byte, limit int) ([]map[string]any, bool, error) {
+	size := 0
+	ms, more, err := a.n.HistoryPage(ref, before, limit, func(m node.Message) bool {
+		size += len(encodeLine(m.Public()))
+		return size <= maxHistoryBytes
+	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]map[string]any, 0, len(ms))
 	for _, m := range ms {
 		out = append(out, m.Public())
 	}
-	return out, nil
+	return out, more, nil
 }
 
 func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
@@ -255,11 +269,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	}()
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), MaxLine)
-	enc := json.NewEncoder(conn)
+	write := func(r response) error {
+		_, err := conn.Write(encodeResponse(r))
+		return err
+	}
 	for sc.Scan() {
 		var req request
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
-			_ = enc.Encode(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
+			_ = write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
 			continue
 		}
 		id := req.ID
@@ -267,14 +284,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			id = json.RawMessage("null")
 		}
 		if req.JSONRPC != "2.0" || req.Method == "" {
-			_ = enc.Encode(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
+			_ = write(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
 			continue
 		}
 		if req.Method == "events.subscribe" {
-			if err := enc.Encode(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
+			if err := write(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
 				return
 			}
-			s.stream(ctx, enc)
+			s.stream(ctx, conn)
 			return
 		}
 		result, err := s.call(ctx, req.Method, req.Params)
@@ -286,13 +303,37 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			}
 			resp.Result, resp.Error = nil, rpcErr
 		}
-		if err := enc.Encode(resp); err != nil {
+		if err := write(resp); err != nil {
 			return
 		}
 	}
 }
 
-func (s *Server) stream(ctx context.Context, enc *json.Encoder) {
+// encodeLine is v as one line of JSON, without Go's HTML escapes (they would make six bytes of every "<"). Nil if v
+// can't be encoded.
+func encodeLine(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		slog.Debug("api: encode", "err", err)
+		return nil
+	}
+	return b.Bytes()
+}
+
+// encodeResponse is r as a line of at most MaxLine bytes: a client may close on a longer one, so an answer that
+// doesn't fit becomes an error.
+func encodeResponse(r response) []byte {
+	line := encodeLine(r)
+	if line == nil || len(line) > MaxLine {
+		r.Result, r.Error = nil, &Error{CodeNode, "the answer is too large"}
+		line = encodeLine(r)
+	}
+	return line
+}
+
+func (s *Server) stream(ctx context.Context, w io.Writer) {
 	events, cancel := s.n.Subscribe()
 	defer cancel()
 	for {
@@ -300,7 +341,7 @@ func (s *Server) stream(ctx context.Context, enc *json.Encoder) {
 		case <-ctx.Done():
 			return
 		case ev := <-events:
-			if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "event", "params": ev}); err != nil {
+			if _, err := w.Write(encodeLine(map[string]any{"jsonrpc": "2.0", "method": "event", "params": ev})); err != nil {
 				return
 			}
 		}
@@ -336,6 +377,9 @@ type params struct {
 	// contact.verify
 	Verified *bool  `json:"verified"`
 	Offset   *int64 `json:"offset"`
+	// chat.history
+	Before string `json:"before"`
+	Limit  *int   `json:"limit"`
 	// file.retry
 	ID string `json:"id"`
 	// file.accept
@@ -433,11 +477,25 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		if err := need("contact", p.Contact); err != nil {
 			return nil, err
 		}
-		ms, err := s.n.History(p.Contact)
+		limit := maxHistory
+		if p.Limit != nil {
+			limit = *p.Limit
+		}
+		if limit < 1 || limit > maxHistory {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("limit: expected 1..%d", maxHistory)}
+		}
+		var before []byte
+		if p.Before != "" {
+			var err error
+			if before, err = hex.DecodeString(p.Before); err != nil {
+				return nil, &Error{CodeInvalidParams, "before: expected a message id"}
+			}
+		}
+		ms, more, err := s.n.History(p.Contact, before, limit)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"messages": ms}, nil
+		return map[string]any{"messages": ms, "more": more}, nil
 	case "file.send":
 		if err := errors.Join(need("contact", p.Contact), need("path", p.Path)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}

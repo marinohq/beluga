@@ -15,6 +15,8 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 type focus int
@@ -139,13 +141,11 @@ func loadContacts(a API) tea.Cmd {
 
 func loadHistory(a API, short string) tea.Cmd {
 	return func() tea.Msg {
-		var r struct {
-			Messages []Message `json:"messages"`
-		}
-		if err := a.Call("chat.history", map[string]any{"contact": short}, &r); err != nil {
+		ms, err := client.History(a, short)
+		if err != nil {
 			return errMsg{err}
 		}
-		return historyMsg{short, r.Messages}
+		return historyMsg{short, ms}
 	}
 }
 

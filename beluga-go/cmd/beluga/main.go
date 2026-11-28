@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
@@ -103,7 +104,18 @@ func run(args []string) error {
 		}
 	}
 	var result map[string]any
-	if err := c.Call(method, params, &result); err != nil {
+	if method == "chat.history" { // in as many answers as it takes
+		who, _ := params["contact"].(string)
+		ms, err := client.Pages(c, who, func(m map[string]any) string { id, _ := m["id"].(string); return id })
+		if err != nil {
+			return plain(err, params)
+		}
+		all := make([]any, len(ms))
+		for i, m := range ms {
+			all[i] = m
+		}
+		result = map[string]any{"messages": all}
+	} else if err := c.Call(method, params, &result); err != nil {
 		return plain(err, params)
 	}
 	if *asJSON {

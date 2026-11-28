@@ -43,6 +43,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **"Delivered" now means saved, for files too** (both nodes): the receiver confirmed a file before writing it under its
   name and recording it, so a full disk or a vanished folder lost a file its sender saw as delivered. Now nothing is
   confirmed and nothing stays behind, and the sender sends it again. A resend after a lost confirmation makes no copy.
+- **A long conversation can be opened again** (both nodes and all socket clients): an answer above 1 MiB (64 messages of
+  16 KB, or 12 hostile ones) could not be read and left the app's connection out of step, so later sends reported errors.
+  `chat.history` now answers in pages of at most 900 KiB (`before`, `limit`, `more`), a node never sends a line above
+  the limit, and clients skip an oversize answer and reconnect after a broken one.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its

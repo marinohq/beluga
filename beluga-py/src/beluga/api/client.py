@@ -9,7 +9,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from beluga.api.server import MAX_LINE
+MAX_ANSWER = 16 << 20  # nodes keep under 1 MiB; older ones didn't
+HISTORY_LIMIT = 1000  # messages that Client.history loads
 
 
 class ApiError(Exception):
@@ -25,7 +26,7 @@ class Client:
 
     @classmethod
     async def connect(cls, path: Path) -> Client:
-        r, w = await asyncio.open_unix_connection(str(path), limit=MAX_LINE)
+        r, w = await asyncio.open_unix_connection(str(path), limit=MAX_ANSWER)
         return cls(r, w)
 
     async def close(self) -> None:
@@ -33,9 +34,18 @@ class Client:
         await self._w.wait_closed()
 
     async def _read(self) -> dict[str, Any]:
-        line = await self._r.readline()
-        if not line:
-            raise ApiError(0, "node closed the connection")
+        skipped = False
+        while True:
+            try:
+                line = await self._r.readuntil(b"\n")
+                break
+            except asyncio.LimitOverrunError as e:  # skip to the end of it and stay usable
+                skipped = True
+                await self._r.readexactly(e.consumed)
+            except asyncio.IncompleteReadError as e:
+                raise ApiError(0, "node closed the connection") from e
+        if skipped:
+            raise ApiError(0, "the answer is too large")
         obj: dict[str, Any] = json.loads(line)
         return obj
 
@@ -48,6 +58,18 @@ class Client:
         if "error" in resp:
             raise ApiError(resp["error"]["code"], resp["error"]["message"])
         return resp["result"]
+
+    async def history(self, contact: str) -> list[dict[str, Any]]:
+        """The last HISTORY_LIMIT messages, oldest first, in as many answers as it takes."""
+        out: list[dict[str, Any]] = []
+        while True:
+            params: dict[str, Any] = {"contact": contact, "limit": HISTORY_LIMIT - len(out)}
+            if out:
+                params["before"] = out[0]["id"]
+            r = await self.call("chat.history", params)
+            out = r["messages"] + out
+            if not r.get("more") or not r["messages"] or len(out) >= HISTORY_LIMIT:
+                return out[-HISTORY_LIMIT:]
 
     async def subscribe(self) -> AsyncIterator[dict[str, Any]]:
         """Subscribe, then return the event stream. Events after this call returns are delivered."""

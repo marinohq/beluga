@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -23,15 +24,11 @@ func (m *mediaNode) Call(method string, _, out any) error {
 	if method != "chat.history" {
 		return nil
 	}
-	r := out.(*struct {
-		Messages []client.Message `json:"messages"`
-	})
-	r.Messages = append([]client.Message(nil), m.items...)
-	for i := range r.Messages {
-		f := *r.Messages[i].File
-		r.Messages[i].File = &f
+	b, err := json.Marshal(map[string]any{"messages": m.items})
+	if err != nil {
+		return err
 	}
-	return nil
+	return json.Unmarshal(b, out)
 }
 
 func writePNG(t *testing.T, path string) {

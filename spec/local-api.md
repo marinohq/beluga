@@ -13,7 +13,9 @@ same methods, so either CLI works against either node.
   Socket paths are limited to 104 bytes (the smallest `sun_path` among supported systems), so nodes refuse to start
   when `<data-dir>/api.sock` is longer.
 - **Framing:** newline-delimited JSON. Each line is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification)
-  object. Lines longer than 1 MiB close the connection.
+  object. Request lines longer than 1 MiB close the connection. A node never sends a longer line: an answer that
+  wouldn't fit becomes an error (code 1). Clients should still skip a line they find too long, and open a new connection
+  after a read error instead of reading on.
 - Requests on one connection are answered in order. Batches are not supported.
 
 Default data directories (override with `--data`):
@@ -42,7 +44,7 @@ Default data directories (override with `--data`):
 | `nearby.set` | `{on: bool}` | like `nearby.get`; turns nearby mode on or off while the node runs, and the node remembers the choice for its next start (`--nearby` still turns it on at start). An error if the system has no Bluetooth or the adapter is off. Invites created while it is on carry the `bt:` hint |
 | `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
-| `chat.history` | `{contact}` | `{messages: [Message]}`, the last 1000, oldest first. Go keeps history in its store across restarts; Python keeps it in memory |
+| `chat.history` | `{contact, before?: hex, limit?: int}` (limit 1 to 1000, default 1000) | `{messages: [Message], more: bool}`, the last messages, oldest first: those older than the message with id `before`, or the newest without it. An answer holds at most 900 KiB of messages (and always at least one, if there is one), so it can hold fewer than `limit`; `more` says that older ones exist: ask again with the first message's `id` as `before`. An unknown `before` is an error. Go keeps history in its store across restarts; Python keeps it in memory |
 | `file.send` | `{contact, path}` | `{transfer, name, size, contact, id, state}` when the attempt ends. The file is an item of the conversation from the start (`id` is its `Message`, below). `state` is `delivered`, or `waiting` when the contact couldn't be reached or the transfer broke: the node keeps the item and sends it by itself when the contact shows up (like a pending message, `chat.state` events), which is not an error. An error when retrying can't help: the contact declined (the item is then `failed`), or a transfer of it broke 5 times. Waits up to 10 minutes if the contact's node asks its user first |
 | `file.retry` | `{contact, id}` | like `file.send`; sends a `waiting` or `failed` outgoing file item again now ("try now"), as the same item (`sending` again, with a new `transfer`). An error if the item is not such a file, its file is gone (it becomes `failed`), or it is being sent right now |
 | `file.accept` | `{transfer, accept: bool}` | `{transfer, accept}`; answers a `file.offer` event. An error if no such offer is waiting |

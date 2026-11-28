@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -30,10 +31,11 @@ func (f *fakeNode) Call(method string, params, out any) error {
 		})
 		r.Contacts = []client.Contact{{Short: alice, Name: "Al\u202eice", Online: true}}
 	case "chat.history":
-		r := out.(*struct {
-			Messages []client.Message `json:"messages"`
-		})
-		r.Messages = []client.Message{{ID: "m1", Contact: alice, Text: "hi\nthere\x07"}}
+		b, err := json.Marshal(map[string]any{"messages": []client.Message{{ID: "m1", Contact: alice, Text: "hi\nthere\x07"}}})
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(b, out)
 	case "chat.send":
 		p := params.(map[string]any)
 		*out.(*client.Message) = client.Message{ID: "m2", Contact: p["contact"].(string), Outgoing: true, Text: p["text"].(string), State: "pending"}

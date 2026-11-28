@@ -252,7 +252,7 @@ func (p *plain) history() {
 	var r struct {
 		Messages []Message `json:"messages"`
 	}
-	if err := p.api.Call("chat.history", map[string]any{"contact": cur.Short}, &r); err != nil {
+	if err := p.api.Call("chat.history", map[string]any{"contact": cur.Short, "limit": 20}, &r); err != nil {
 		p.say("error: %v", err)
 		return
 	}

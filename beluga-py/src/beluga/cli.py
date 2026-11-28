@@ -416,7 +416,11 @@ async def _client(data: Path, args: argparse.Namespace) -> int:
             return 0
         key = f"share {args.share_cmd}" if args.cmd == "share" else args.cmd
         method, params, show = calls[key]
-        result = await client.call(method, params)
+        result: Any
+        if method == "chat.history":
+            result = {"messages": await client.history(params["contact"])}
+        else:
+            result = await client.call(method, params)
         print(json.dumps(result, indent=2)) if args.json else show(result)
         return 0
     except ApiError as e:

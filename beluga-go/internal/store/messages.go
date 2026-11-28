@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 )
 
 // Message states (spec/local-api.md). Outgoing messages are pending until the contact ACKs them, then delivered.
@@ -164,6 +166,54 @@ func (s *Store) History(ctx context.Context, contact []byte, limit int) ([]Messa
 	conv := s.k.lookup("conv", contact)
 	return s.query(ctx, `SELECT conv, mid, sealed FROM (SELECT seq, conv, mid, sealed FROM messages WHERE conv = ?
 		ORDER BY seq DESC LIMIT ?) ORDER BY seq`, conv, limit)
+}
+
+// HistoryPage returns the last messages with a contact, oldest first: those older than before (nil for the newest),
+// at most limit, and only as many as fits accepts, newest first (nil accepts all; the newest one is always taken).
+// more reports whether older ones exist. ErrNoMessage if before isn't in the conversation.
+func (s *Store) HistoryPage(
+	ctx context.Context, contact, before []byte, limit int, fits func(Message) bool,
+) (page []Message, more bool, err error) {
+	conv := s.k.lookup("conv", contact)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seq := int64(math.MaxInt64)
+	if before != nil {
+		err := s.db.QueryRowContext(ctx, `SELECT seq FROM messages WHERE conv = ? AND mid = ?`, conv, s.k.lookup("msg", before)).Scan(&seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, ErrNoMessage
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("store: %w", err)
+		}
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT mid, sealed FROM messages WHERE conv = ? AND seq < ? ORDER BY seq DESC LIMIT ?`, conv, seq, limit+1)
+	if err != nil {
+		return nil, false, fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	page = []Message{}
+	for rows.Next() {
+		var mid, sealed []byte
+		if err := rows.Scan(&mid, &sealed); err != nil {
+			return nil, false, fmt.Errorf("store: %w", err)
+		}
+		m, err := s.openMessage(sealed, ad("messages", append(append([]byte{}, conv...), mid...)))
+		if err != nil {
+			return nil, false, err
+		}
+		if len(page) == limit || (fits != nil && !fits(m) && len(page) > 0) {
+			more = true
+			break
+		}
+		page = append(page, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("store: %w", err)
+	}
+	slices.Reverse(page)
+	return page, more, nil
 }
 
 // Pending returns the outgoing messages that still wait for their contact, oldest first. With contact set, only

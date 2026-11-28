@@ -100,19 +100,14 @@ func (s *Service) History(short string) ([]client.Message, error) {
 	if !shortRe.MatchString(short) {
 		return nil, errors.New("not a contact ID")
 	}
-	var r struct {
-		Messages []client.Message `json:"messages"`
-	}
-	if err := s.API.Call("chat.history", map[string]any{"contact": short}, &r); err != nil {
+	ms, err := client.History(s.API, short)
+	if err != nil {
 		return nil, err
 	}
-	for i := range r.Messages {
-		s.track(&r.Messages[i])
+	for i := range ms {
+		s.track(&ms[i])
 	}
-	if r.Messages == nil {
-		r.Messages = []client.Message{}
-	}
-	return r.Messages, nil
+	return ms, nil
 }
 
 // Send sends a message. A contact who is offline is not an error: the message stays pending (spec/local-api.md).

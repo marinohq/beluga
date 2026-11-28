@@ -4,7 +4,9 @@
 package client
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"sync"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
@@ -52,18 +54,90 @@ type File struct {
 }
 
 // Conn serialises calls on one connection: apps call from many goroutines, and one API connection carries one
-// request at a time.
+// request at a time. A connection that broke (the node restarted, an answer was cut) is opened again for the next
+// call; the call that failed is not repeated, since it may have reached the node.
 type Conn struct {
-	mu     sync.Mutex
-	c      *api.Client // guarded by mu
+	mu     sync.Mutex // one call at a time
 	socket string
+
+	st     sync.Mutex  // never held during a call, so closing ends a call that waits
+	c      *api.Client // guarded by st; nil after it broke
+	closed bool        // guarded by st
 }
 
 // Call runs one request on the shared connection.
 func (l *Conn) Call(method string, params, out any) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.c.Call(method, params, out)
+	c, err := l.conn()
+	if err != nil {
+		return err
+	}
+	err = c.Call(method, params, out)
+	if _, answered := errors.AsType[*api.Error](err); err != nil && !answered && !errors.Is(err, api.ErrTooLarge) {
+		_ = c.Close()
+		l.st.Lock()
+		l.c = nil
+		l.st.Unlock()
+	}
+	return err
+}
+
+func (l *Conn) conn() (*api.Client, error) {
+	l.st.Lock()
+	defer l.st.Unlock()
+	if l.closed {
+		return nil, net.ErrClosed
+	}
+	if l.c == nil {
+		c, err := api.Dial(l.socket)
+		if err != nil {
+			return nil, err
+		}
+		l.c = c
+	}
+	return l.c, nil
+}
+
+func (l *Conn) close() {
+	l.st.Lock()
+	defer l.st.Unlock()
+	l.closed = true
+	if l.c != nil {
+		_ = l.c.Close()
+		l.c = nil
+	}
+}
+
+// HistoryLimit is how many messages History loads.
+const HistoryLimit = 1000
+
+// History loads the last HistoryLimit messages with a contact, oldest first, page by page (chat.history answers are
+// bounded in size).
+func History(a API, contact string) ([]Message, error) {
+	return Pages(a, contact, func(m Message) string { return m.ID })
+}
+
+// Pages is History for any JSON shape of a message; id returns a message's id.
+func Pages[M any](a API, contact string, id func(M) string) ([]M, error) {
+	out := []M{}
+	for {
+		p := map[string]any{"contact": contact, "limit": HistoryLimit - len(out)}
+		if len(out) > 0 {
+			p["before"] = id(out[0])
+		}
+		var r struct {
+			Messages []M  `json:"messages"`
+			More     bool `json:"more"`
+		}
+		if err := a.Call("chat.history", p, &r); err != nil {
+			return nil, err
+		}
+		out = append(r.Messages, out...)
+		if !r.More || len(r.Messages) == 0 || len(out) >= HistoryLimit {
+			return out[max(0, len(out)-HistoryLimit):], nil
+		}
+	}
 }
 
 // CallLong runs a call on a fresh connection, for calls that can take minutes (file.send, contact.add), so the
@@ -104,8 +178,9 @@ func Connect(socket string) (calls *Conn, events Events, closeAll func(), err er
 		_ = ev.Close()
 		return nil, nil, nil, err
 	}
-	closeAll = func() { _ = c.Close(); _ = ev.Close() }
-	return &Conn{c: c, socket: socket}, ev, closeAll, nil
+	calls = &Conn{c: c, socket: socket}
+	closeAll = func() { _ = ev.Close(); calls.close() }
+	return calls, ev, closeAll, nil
 }
 
 // Body is how a terminal shows a message: its text, or for a file item "[file: name, size]". The caller cleans it
