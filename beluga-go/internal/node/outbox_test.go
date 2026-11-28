@@ -90,3 +90,63 @@ func TestHistorySurvivesRestart(t *testing.T) {
 		t.Fatalf("history after restart: %+v %v", hist, err)
 	}
 }
+
+// holdFlush takes the per-contact flush lock, as a long-running flush would, until the returned func is called.
+func holdFlush(n *Node, pub []byte) (release func()) {
+	lock := n.contactLock(pub)
+	_ = lock.lock(context.Background())
+	return lock.unlock
+}
+
+// B2: a send while a flush to the same contact is stuck answers "pending" when the caller's context ends, instead of
+// waiting for the flush to finish. The message isn't lost: the contact stays on the outbox's schedule.
+func TestSendChatDuringStalledFlushHonoursContext(t *testing.T) {
+	t.Parallel()
+	alice := newNode(t)
+	bob := newNode(t)
+	befriend(t, bob, alice)
+	bobID := identity.Short(bob.id.NodeID())
+	pub := bob.id.PublicKey()
+	_ = bob.Close()
+	alice.wait(pub) // bob has pending messages, so a send goes through flush
+	release := holdFlush(alice, pub)
+	released := false
+	defer func() {
+		if !released {
+			release()
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	type result struct {
+		m   Message
+		err error
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		m, err := alice.SendChat(ctx, bobID, "are you there?")
+		done <- result{m, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil || r.m.State != store.StatePending {
+			t.Fatalf("send: %v %v", r.m.State, r.err)
+		}
+		if el := time.Since(start); el > 2*time.Second {
+			t.Fatalf("send took %v", el)
+		}
+	case <-time.After(3 * time.Second):
+		release()
+		released = true
+		<-done
+		t.Fatal("SendChat waited for the stalled flush instead of its context")
+	}
+	if !alice.isWaiting(pub) {
+		t.Fatal("contact dropped from the outbox schedule")
+	}
+	if p, _ := alice.store.Pending(context.Background(), pub); len(p) != 1 {
+		t.Fatalf("pending: %d", len(p))
+	}
+}

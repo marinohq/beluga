@@ -31,14 +31,14 @@ const (
 type outbox struct {
 	waiting map[string]time.Time     // contacts with pending messages -> next attempt
 	backoff map[string]time.Duration // current backoff per waiting contact
-	locks   map[string]*sync.Mutex   // one flush per contact at a time
+	locks   map[string]flushLock     // one flush per contact at a time
 	files   map[string]*sync.Mutex   // one round of file retries per contact at a time
 	kick    chan []byte              // a contact showed up
 }
 
 func newOutbox() outbox {
 	return outbox{
-		waiting: map[string]time.Time{}, backoff: map[string]time.Duration{}, locks: map[string]*sync.Mutex{},
+		waiting: map[string]time.Time{}, backoff: map[string]time.Duration{}, locks: map[string]flushLock{},
 		files: map[string]*sync.Mutex{},
 		kick:  make(chan []byte, 64),
 	}
@@ -115,10 +115,14 @@ func (n *Node) delivered(m Message) {
 }
 
 // flush sends a contact's pending messages, oldest first, on one stream. Only one flush per contact runs at a time.
+// Waiting for a running flush honours ctx (B2): a caller that gives up leaves the contact on the schedule, and the
+// running flush picks up messages stored while it was sending before it calls the contact done.
 func (n *Node) flush(ctx context.Context, pub []byte) error {
 	lock := n.contactLock(pub)
-	lock.Lock()
-	defer lock.Unlock()
+	if err := lock.lock(ctx); err != nil {
+		return err
+	}
+	defer lock.unlock()
 	pending, err := n.store.Pending(ctx, pub)
 	if err != nil {
 		return err
@@ -144,16 +148,29 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 		n.wait(pub)
 		return err
 	}
-	for _, m := range pending {
-		s.ExtendDeadline()
-		if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+	sent := map[string]bool{}
+	for len(pending) > 0 {
+		for _, m := range pending {
+			s.ExtendDeadline()
+			if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+				n.wait(pub)
+				return err
+			}
+			sent[string(m.ID)] = true
+			n.delivered(Message{m})
+		}
+		// A send that gave up waiting for this flush left its message pending: send it too.
+		if pending, err = n.unsent(ctx, pub, sent); err != nil {
 			n.wait(pub)
 			return err
 		}
-		n.delivered(Message{m})
+	}
+	if left, err := n.store.Pending(ctx, pub); err != nil || len(left) > 0 {
+		n.wait(pub) // sent, but an ACK couldn't be recorded: try again later
+		return err
 	}
 	n.done(pub)
-	slog.Debug("pending messages delivered", "count", len(pending))
+	slog.Debug("pending messages delivered", "count", len(sent))
 	n.retryFiles(pub) // messages first, then files
 	return nil
 }
@@ -196,13 +213,42 @@ func (n *Node) retryFiles(pub []byte) {
 	}()
 }
 
-func (n *Node) contactLock(pub []byte) *sync.Mutex {
+// unsent returns pub's pending messages that this flush hasn't sent yet.
+func (n *Node) unsent(ctx context.Context, pub []byte, sent map[string]bool) ([]store.Message, error) {
+	all, err := n.store.Pending(ctx, pub)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Message
+	for _, m := range all {
+		if !sent[string(m.ID)] {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// flushLock is a one-slot semaphore: unlike sync.Mutex, waiting for it can be given up when a context ends.
+type flushLock chan struct{}
+
+func (l flushLock) lock(ctx context.Context) error {
+	select {
+	case l <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l flushLock) unlock() { <-l }
+
+func (n *Node) contactLock(pub []byte) flushLock {
 	k := hex.EncodeToString(pub)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l, ok := n.out.locks[k]
 	if !ok {
-		l = &sync.Mutex{}
+		l = make(flushLock, 1)
 		n.out.locks[k] = l
 	}
 	return l
