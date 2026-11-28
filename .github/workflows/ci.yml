@@ -32,7 +32,9 @@ jobs:
       - name: Cross-compile for every release target
         run: |
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 android/arm64 freebsd/amd64; do
-            echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/...
+            # android: wlynxg/anet links to a Go internal, which Go 1.23+ allows only with -checklinkname=0.
+            ld=""; if [ "${t%/*}" = android ]; then ld="-checklinkname=0"; fi
+            echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -ldflags="$ld" -o /dev/null ./cmd/...
           done
 
   go-platforms:

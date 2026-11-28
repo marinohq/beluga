@@ -66,7 +66,9 @@ jobs:
         run: |
           name="beluga-${VERSION}-${GOOS}-${GOARCH}"
           mkdir -p "dist/$name"
-          go build -trimpath -ldflags="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}" \
+          # wlynxg/anet (libp2p's Android interface lookup) links to a Go internal; Go 1.23+ needs this to allow it.
+          extra=""; if [ "$GOOS" = android ]; then extra="-checklinkname=0"; fi
+          go build -trimpath -ldflags="-s -w $extra -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}" \
             -o "dist/$name/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui
           cp ../LICENSE ../README.md ../PRIVACY.md "dist/$name/"
           if [ "$GOOS" = windows ]; then (cd dist && zip -qr "$name.zip" "$name"); else tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
