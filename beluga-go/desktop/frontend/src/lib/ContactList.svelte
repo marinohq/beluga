@@ -43,7 +43,7 @@
           aria-current={c.short === selected ? "true" : undefined}
           onclick={() => onselect(c.short)}
         >
-          <img class="presence" src={emote(c, n)} alt="" />
+          <img class="presence" class:away={!c.online && !n} src={emote(c, n)} alt="" />
           <span class="cname">{displayName(c)}{#if c.verified}<span class="tick" aria-hidden="true"> ✓</span>{/if}</span>
           <span class="sr">{c.verified ? ", verified" : ""}, {c.online ? "online" : "offline"}{n ? `, ${n} unread` : ""}</span>
           {#if n}<span class="badge" aria-hidden="true">{n}</span>{/if}

@@ -24,9 +24,9 @@ data class AppTheme(val id: String, val name: String, val group: String, val dar
 val BelugaLight = AppTheme(
     "beluga-light", "Beluga light", "beluga", false, "beluga-dark",
     Roles(
-        bg = Color(0xFFF6F8FB), panel = Color.White, line = Color(0xFFDDE3EC), text = Color(0xFF1F2A3C), muted = Color(0xFF5B6678),
-        accent = Color(0xFF2B64BD), onAccent = Color(0xFFEFFFFF), inBubble = Color(0xFFE8F6FE), outBubble = Color(0xFF2B64BD),
-        onOutBubble = Color(0xFFEFFFFF), ok = Color(0xFF1D7A46), warn = Color(0xFFB45309), warnBg = Color(0xFFFFF4E5),
+        bg = Color(0xFFF6F8FB), panel = Color(0xFFFFFFFF), line = Color(0xFFD9DFE8), text = Color(0xFF1F2A3C), muted = Color(0xFF5B6678),
+        accent = Color(0xFF2B64BD), onAccent = Color(0xFFEFFFFF), inBubble = Color(0xFFD2E8F9), outBubble = Color(0xFF2B64BD),
+        onOutBubble = Color(0xFFEFFFFF), ok = Color(0xFF1C7543), warn = Color(0xFFB45309), warnBg = Color(0xFFFFF4E5),
         danger = Color(0xFFB42318), focus = Color(0xFF3982F5), hover = Color(0xFFEEF3F9),
     ),
 )
@@ -58,7 +58,8 @@ fun readable(r: Roles): Boolean {
         r.warn to r.panel, r.warn to r.warnBg,
     )
     val graphics = listOf(r.focus to r.bg, r.focus to r.panel)
-    return body.all { (f, b) -> contrast(f, b) >= 4.5f } && graphics.all { (f, b) -> contrast(f, b) >= 3f }
+    val edges = listOf(r.inBubble to r.bg, r.inBubble to r.panel, r.outBubble to r.bg, r.line to r.bg) // must show
+    return edges.all { (f, b) -> contrast(f, b) >= 1.15f } && body.all { (f, b) -> contrast(f, b) >= 4.5f } && graphics.all { (f, b) -> contrast(f, b) >= 3f }
 }
 
 object Themes {

@@ -74,16 +74,18 @@ def waves(rnd: random.Random) -> list[str]:
 
 
 def depths(rnd: random.Random) -> list[str]:
-    """Depth contours of a sea chart: lines that repeat after one tile both ways."""
-    size, lines, steps = 200, 6, 16
+    """Depth contours of a sea chart: a wide tile, and no two lines alike, so the repeat doesn't show as rows."""
+    w, h = TILES["depths"][1]
+    lines, steps = 6, 18
+    waves = [(1, rnd.uniform(0, TAU), 11), (2, rnd.uniform(0, TAU), 6), (3, rnd.uniform(0, TAU), 3.5)]
     out = []
     for k in range(lines):
-        ph = TAU * k / lines
-        def y(x: float, k: int = k, ph: float = ph) -> float:
-            a = TAU * x / size
-            return size * (k + 0.5) / lines + 9 * math.sin(a + 0.6) + (4 + 2 * math.sin(ph)) * math.sin(2 * a + ph) + 2.5 * math.sin(3 * a - ph)
-        pts = [(size * i / steps, y(size * i / steps)) for i in range(-1, steps + 2)]
-        out.append(smooth(pts))
+        drift = TAU * k / lines
+        own = [(f, p + math.sin(drift + f) * 1.4, a * (1 + 0.45 * math.sin(drift * f + p))) for f, p, a in waves]
+        base = h * (k + 0.5) / lines + rnd.uniform(-3, 3)
+        out.append(smooth([
+            (w * i / steps, base + sum(a * math.sin(f * TAU * i / steps + p) for f, p, a in own)) for i in range(-1, steps + 2)
+        ]))
     return out
 
 
@@ -101,34 +103,42 @@ def chart(rnd: random.Random) -> list[str]:
 
 
 def carved(rnd: random.Random) -> list[str]:
-    """Short gouge marks that follow a swirl, as in a block print."""
-    size, cells = 168, 8
+    """Gouge marks of a block print, few and calm, that follow a swirl."""
+    size, cells = 240, 7
     step = size / cells
     out = []
     for j in range(cells):
         for i in range(cells):
-            x = (i + 0.5 + (0.5 if j % 2 else 0)) * step % size + rnd.uniform(-2, 2)
-            y = (j + 0.5) * step + rnd.uniform(-2, 2)
+            x = (i + 0.5 + 0.5 * math.sin(TAU * j / cells)) * step % size + rnd.uniform(-4, 4)
+            y = (j + 0.5) * step + rnd.uniform(-4, 4)
             a = 0.9 * math.sin(TAU * x / size) + 0.9 * math.cos(TAU * y / size) + 0.3
-            h = step * rnd.uniform(0.28, 0.4)
+            h = step * rnd.uniform(0.2, 0.3)
             dx, dy = h * math.cos(a), h * math.sin(a)
-            bend = rnd.uniform(1, 2.2)
-            x = min(max(x, abs(dx) + 1), size - abs(dx) - 1)
-            y = min(max(y, abs(dy) + 2), size - abs(dy) - 2)
+            bend = rnd.uniform(1, 2)
+            x = min(max(x, abs(dx) + 2), size - abs(dx) - 2)
+            y = min(max(y, abs(dy) + 3), size - abs(dy) - 3)
             out.append(f"M{n(x - dx)} {n(y - dy)}Q{n(x - dy / h * bend)} {n(y + dx / h * bend)} {n(x + dx)} {n(y + dy)}")
     return out
 
 
-TILES = {"signals": (signals, 160, 2.2), "bubbles": (bubbles, 160, 2), "waves": (waves, 160, 2.2), "depths": (depths, 200, 1.8), "chart": (chart, 160, 1.2), "carved": (carved, 168, 2)}
+# name: (how to draw it, (width, height), line width)
+TILES = {
+    "signals": (signals, (160, 160), 2.2),
+    "bubbles": (bubbles, (160, 160), 2),
+    "waves": (waves, (160, 160), 2.2),
+    "depths": (depths, (400, 252), 1.8),
+    "chart": (chart, (160, 160), 1.2),
+    "carved": (carved, (240, 240), 1.7),
+}
 
 
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "assets/brand/wallpapers")
-    for name, (draw, size, width) in TILES.items():
+    for name, (draw, (w, h), width) in TILES.items():
         paths = draw(random.Random(name))
         body = "".join(f'  <path d="{d}"/>\n' for d in paths)
         (out / f"{name}.svg").write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}" fill="none" '
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" fill="none" '
             f'stroke="currentColor" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">\n{body}</svg>\n'
         )
 

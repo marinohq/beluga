@@ -46,9 +46,11 @@ Motion says "this is new" or "this opened", nothing more. It must stay smooth on
 | Token | Value | Use |
 |-------|-------|-----|
 | `--belu-motion-fast` | 120 ms | hover and press, the switch knob, menus, anything leaving, theme change |
-| `--belu-motion-base` | 180 ms | a new message, a dialog or the picture viewer opening |
-| `--belu-motion-slow` | 240 ms | a screen push (Android only) |
+| `--belu-motion-base` | 180 ms | a dialog, a conversation or the picture viewer opening |
+| `--belu-motion-slow` | 240 ms | a message arriving, the send button's plane, a screen push (Android) |
+| `--belu-motion-moment` | 600 ms | Balu's hello when the very first contact is added, once |
 | `--belu-ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | everything entering |
+| `--belu-ease-spring` | `cubic-bezier(0.3, 1.35, 0.5, 1)` | a message or the send button arriving: a hint of overshoot |
 | `--belu-ease-in` | `cubic-bezier(0.3, 0, 1, 1)` | everything leaving (with `fast`) |
 
 Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` and `ease`.
@@ -58,7 +60,7 @@ Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` 
 - One exception: a theme change may fade the colour of a few large surfaces (window, sidebar, header, composer, dialog)
   for `fast`, only while switching. Bubbles and text change at once, so the cost is the same for any conversation.
   Android fades one full-screen layer's opacity instead.
-- A new message fades in and rises 0.5 rem, once. History loading, switching conversations and batches of more than
+- A new message fades in, rises and grows from its tail corner, once; your own comes from the composer. History loading, switching conversations and batches of more than
   three messages don't animate.
 - Never animated: the contact list order, unread badges, presence emotes, progress bars, the composer growing.
 - Reduced motion (the system setting, or Settings > Appearance > Reduce motion) turns every animation off.

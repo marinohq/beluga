@@ -51,13 +51,15 @@ private val attr = { name: String -> Regex(" $name=\"([0-9.]+)\"") }
 
 private fun tile(context: Context, name: String, tint: Color, density: Density, dir: LayoutDirection): ImageBitmap? {
     val svg = runCatching { context.assets.open("wallpapers/$name.svg").bufferedReader().use { it.readText() } }.getOrNull() ?: return null
-    val units = attr("width").find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
+    val w = attr("width").find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
+    val h = attr("height").find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
     val stroke = attr("stroke-width").find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
-    val px = (units * density.density).roundToInt().coerceIn(1, 1024)
-    val bitmap = ImageBitmap(px, px)
+    // At most 1200 px wide (a few MB): very dense screens get a slightly softer line.
+    val zoom = minOf(density.density, 1200f / maxOf(w, h))
+    val bitmap = ImageBitmap((w * zoom).roundToInt().coerceAtLeast(1), (h * zoom).roundToInt().coerceAtLeast(1))
     val paths = drawing(context, "wallpapers/$name.svg").map { addPathNodes(it).toPath() }
-    CanvasDrawScope().draw(density, dir, Canvas(bitmap), Size(px.toFloat(), px.toFloat())) {
-        scale(px / units, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+    CanvasDrawScope().draw(density, dir, Canvas(bitmap), Size(bitmap.width.toFloat(), bitmap.height.toFloat())) {
+        scale(bitmap.width / w, bitmap.height / h, pivot = androidx.compose.ui.geometry.Offset.Zero) {
             paths.forEach { drawPath(it, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
         }
     }

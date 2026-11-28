@@ -139,6 +139,45 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
+// The TypeScript reader (lib/themes.ts) has the same cases.
+func TestThemeVectors(t *testing.T) {
+	t.Parallel()
+	b, err := fs.ReadFile(os.DirFS(brand), "theme-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct {
+			Name  string
+			OK    bool
+			Theme json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(b, &v); err != nil || len(v.Cases) < 20 {
+		t.Fatalf("%d cases, %v", len(v.Cases), err)
+	}
+	for _, c := range v.Cases {
+		th, err := Parse(c.Theme)
+		if (err == nil) != c.OK {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		if !c.OK {
+			continue
+		}
+		// What is written reads back the same.
+		out, err := th.JSON()
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+		}
+		again, err := Parse(out)
+		th.Inherit = "" // written complete
+		if err != nil || again != th {
+			t.Errorf("%s: wrote %s, read %+v (%v)", c.Name, out, again, err)
+		}
+	}
+}
+
 // A custom theme can't pass for one of Beluga's.
 func TestParseForcesMine(t *testing.T) {
 	t.Parallel()

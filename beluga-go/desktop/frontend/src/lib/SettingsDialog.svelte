@@ -5,6 +5,7 @@
   import Dialog from "./Dialog.svelte";
   import ProtectionCard from "./ProtectionCard.svelte";
   import LookPreview from "./LookPreview.svelte";
+  import Tabs from "./Tabs.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import WallpaperPicker from "./WallpaperPicker.svelte";
   import * as node from "./node";
@@ -15,6 +16,9 @@
 
   interface Props {
     name: string;
+    short?: string;
+    /** Which section opens first. */
+    section?: string;
     settings: Settings;
     systemDark?: boolean;
     protection?: Protection | null;
@@ -24,13 +28,22 @@
     onnamed: (info: node.Info) => void;
     onsettings: (s: Settings) => void;
   }
-  let { name, settings, systemDark = false, protection = null, protectionActions = {}, onprotection = () => {}, onclose, onnamed, onsettings }: Props = $props();
+  let { name, short = "", section = "look", settings, systemDark = false, protection = null, protectionActions = {}, onprotection = () => {}, onclose, onnamed, onsettings }: Props = $props();
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
   let nameNote = $state("");
   let near: Nearby | null = $state(null);
   let nearBusy = $state(false);
   let error = $state("");
+  // svelte-ignore state_referenced_locally
+  let tab = $state(section);
+  const tabs = $derived([
+    { id: "look", label: "Appearance" },
+    { id: "you", label: "You" },
+    ...(protection ? [{ id: "protection", label: "Protection" }] : []),
+    { id: "nearby", label: "Nearby" },
+    { id: "about", label: "About" },
+  ]);
 
   onMount(() => {
     node.nearby().then((n) => (near = n)).catch((e) => (error = node.errorText(e)));
@@ -95,48 +108,13 @@
   ] as const;
 </script>
 
-<Dialog title="Settings" {onclose}>
+<Dialog title="Settings" {onclose} wide>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-
-  <section class="setting" aria-labelledby="set-you">
-    <h3 id="set-you">You</h3>
-    <form class="name-row" onsubmit={saveName}>
-      <label for="set-name">Your name</label>
-      <input id="set-name" type="text" maxlength="64" autocomplete="nickname" bind:value={draft} />
-      <button type="submit" disabled={draft.trim() === name}>Save</button>
-    </form>
-    <p class="muted small" aria-live="polite">{nameNote || "Friends see it when they add you. Contacts you already have keep the name they gave you."}</p>
-  </section>
-
-  {#if protection}<ProtectionCard {protection} actions={protectionActions} onchanged={onprotection} />{/if}
-
-  <section class="setting" aria-labelledby="set-nearby">
-    <h3 id="set-nearby">Nearby</h3>
-    <div class="switch-row">
-      <span id="nearby-label">Chat with contacts in Bluetooth range, with no network</span>
-      <button
-        type="button"
-        role="switch"
-        class="switch"
-        aria-checked={near?.on ?? false}
-        aria-labelledby="nearby-label"
-        aria-describedby="nearby-note"
-        disabled={!near || !near.available || nearBusy}
-        onclick={toggleNearby}
-      ><span class="knob" aria-hidden="true"></span></button>
-    </div>
-    <p id="nearby-note" class="muted small">
-      {#if near && !near.available}
-        This computer has no Bluetooth that Beluga can use.
-      {:else}
-        Your computer stays invisible to strangers. Contacts you invite while this is on can reach you by Bluetooth. It also shows them your Bluetooth address.
-      {/if}
-    </p>
-  </section>
-
-  <section class="setting" aria-labelledby="set-look">
-    <h3 id="set-look">Appearance</h3>
-    <LookPreview />
+  <Tabs label="Settings" {tabs} current={tab} onselect={(id) => (tab = id)}>
+  {#if tab === "look"}
+  <section class="setting look">
+      {#key theme.id}<LookPreview />{/key}
+      <div class="look-choices">
     <fieldset>
       <legend>Light or dark</legend>
       {#each modes as [v, label] (v)}
@@ -188,5 +166,48 @@
     </fieldset>
     <label class="choice"><input type="checkbox" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact layout</label>
     <label class="choice"><input type="checkbox" checked={settings.reduce_motion} onchange={(e) => change("reduce_motion", e.currentTarget.checked)} /> Reduce motion</label>
+    </div>
   </section>
+  {:else if tab === "you"}
+  <section class="setting">
+    <form class="name-row" onsubmit={saveName}>
+      <label for="set-name">Your name</label>
+      <input id="set-name" type="text" maxlength="64" autocomplete="nickname" bind:value={draft} />
+      <button type="submit" disabled={draft.trim() === name}>Save</button>
+    </form>
+    <p class="muted small" aria-live="polite">{nameNote || "Friends see it when they add you. Contacts you already have keep the name they gave you."}</p>
+  </section>
+  {:else if tab === "protection" && protection}
+  <ProtectionCard {protection} actions={protectionActions} onchanged={onprotection} />
+  {:else if tab === "nearby"}
+  <section class="setting">
+    <div class="switch-row">
+      <span id="nearby-label">Chat with contacts in Bluetooth range, with no network</span>
+      <button
+        type="button"
+        role="switch"
+        class="switch"
+        aria-checked={near?.on ?? false}
+        aria-labelledby="nearby-label"
+        aria-describedby="nearby-note"
+        disabled={!near || !near.available || nearBusy}
+        onclick={toggleNearby}
+      ><span class="knob" aria-hidden="true"></span></button>
+    </div>
+    <p id="nearby-note" class="muted small">
+      {#if near && !near.available}
+        This computer has no Bluetooth that Beluga can use.
+      {:else}
+        Your computer stays invisible to strangers. Contacts you invite while this is on can reach you by Bluetooth. It also shows them your Bluetooth address.
+      {/if}
+    </p>
+  </section>
+  {:else}
+  <section class="setting">
+    <p>Beluga sends messages and files straight to your contacts' devices. There is no account and no company server in the middle.</p>
+    <p class="small">Your ID: <code>{short}</code></p>
+    <p class="muted small">Community themes are the work of their authors (Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night, Rosé Pine, Solarized, Everforest, Kanagawa, One Dark), used under the MIT licence, some with slightly darker or lighter shades so that text stays readable.</p>
+  </section>
+  {/if}
+  </Tabs>
 </Dialog>

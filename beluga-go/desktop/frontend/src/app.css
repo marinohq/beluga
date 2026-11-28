@@ -9,9 +9,9 @@
 /* The theme sets every colour role on <html> (lib/themes.ts, assets/brand/themes). These are Beluga light and dark, for
    the moment before the settings are read. Text pairs meet WCAG AA (4.5:1) in every theme; a test checks it. */
 :root {
-  --bg: #f6f8fb; --panel: #ffffff; --line: #dde3ec; --text: #1f2a3c; --muted: #5b6678;
-  --accent: #2b64bd; --on-accent: #efffff; --in-bubble: #e8f6fe; --out-bubble: #2b64bd; --on-out-bubble: #efffff;
-  --me: #1f2a3c; --ok: #1d7a46; --warn: #b45309; --warn-bg: #fff4e5; --danger: #b42318;
+  --bg: #f6f8fb; --panel: #ffffff; --line: #d9dfe8; --text: #1f2a3c; --muted: #5b6678;
+  --accent: #2b64bd; --on-accent: #efffff; --in-bubble: #d2e8f9; --out-bubble: #2b64bd; --on-out-bubble: #efffff;
+  --me: #1f2a3c; --ok: #1c7543; --warn: #b45309; --warn-bg: #fff4e5; --danger: #b42318;
   --focus: #3982f5; --hover: #eef3f9;
   color-scheme: light dark;
   font: var(--belu-weight-regular) var(--belu-text-base)/var(--belu-leading-body) var(--belu-font-body);
@@ -70,7 +70,10 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 }
 .contact:hover { background: var(--hover); }
 .contact.active { background: var(--in-bubble); }
-.presence { width: 2rem; height: 2rem; flex: none; }
+/* Balu is white with a fine outline: the palette's sky behind him reads on every theme (dimmed while offline). */
+.presence, .status-emote { background: var(--belu-sky); border-radius: 50%; object-fit: contain; flex: none; }
+.presence { width: 2.4rem; height: 2.4rem; padding: 0.25rem; }
+.presence.away, .status-emote { background: color-mix(in srgb, var(--belu-tide) 70%, var(--panel)); }
 .cname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge {
   min-width: 1.4rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent);
@@ -90,13 +93,11 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .conv-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
 .conv-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status { color: var(--muted); font-size: var(--belu-text-sm); white-space: nowrap; display: flex; align-items: center; gap: 0.35rem; overflow: hidden; }
-.status-emote { width: 1.4rem; height: 1.4rem; flex: none; }
+.status-emote { width: 1.6rem; height: 1.6rem; padding: 0.15rem; }
 
-.log-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
-.log {
-  list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); overflow-y: auto; flex: 1; min-width: 0;
-  display: flex; flex-direction: column; animation: fade-in var(--belu-motion-fast) linear;
-}
+.log-wrap { position: relative; overflow: hidden; flex: 1; min-height: 0; display: flex; }
+.log-scroll { flex: 1; min-width: 0; overflow-y: auto; animation: rise var(--belu-motion-base) var(--belu-ease-out); }
+.log { list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); min-height: 100%; display: flex; flex-direction: column; }
 .log::before { content: ""; margin-top: auto; } /* a short conversation sits above the composer */
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: min(75%, 40rem); margin-top: 0.7rem; }
 .msg.cont { margin-top: 0.2rem; }
@@ -135,6 +136,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 }
 .slot:hover:not(:disabled) { background: var(--hover); color: var(--accent); }
 .slot.send { background: var(--hover); transform: scale(0.88); }
+.slot.send { transition: transform var(--belu-motion-base) var(--belu-ease-spring); }
 .slot.send.ready { background: var(--accent); color: var(--on-accent); transform: none; }
 .slot.send.ready:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); color: var(--on-accent); }
 .slot.send.ready:active:not(:disabled) { transform: scale(0.92); }
@@ -154,10 +156,23 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 /* Motion (design-system.md): opacity and transform only, short, once. */
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(0.5rem); } }
-@keyframes pop { from { opacity: 0; transform: scale(0.98); } }
-.msg.arrive { animation: rise var(--belu-motion-base) var(--belu-ease-out); }
+@keyframes pop { from { opacity: 0; transform: translateY(0.4rem) scale(0.96); } }
+@keyframes arrive-in { from { opacity: 0; transform: translateY(0.5rem) scale(0.94); } }
+@keyframes arrive-out { from { opacity: 0; transform: translateY(1.2rem) scale(0.9); } }
+@keyframes nudge { from { transform: scale(0.95); } }
+@keyframes fly { from { opacity: 1; transform: none; } 55% { opacity: 0; transform: translate(0.7rem, -0.7rem) scale(0.8); } 56% { opacity: 0; transform: translate(-0.5rem, 0.5rem) scale(0.8); } to { opacity: 1; transform: none; } }
+@keyframes hello { from { opacity: 0; transform: translateY(1.5rem) scale(0.6) rotate(-12deg); } 60% { opacity: 1; transform: translateY(-0.4rem) scale(1.06) rotate(4deg); } to { transform: none; } }
+.msg.arrive { animation: arrive-in var(--belu-motion-slow) var(--belu-ease-spring); transform-origin: 0 100%; }
+.msg.out.arrive { animation-name: arrive-out; transform-origin: 100% 100%; }
+.plane { display: block; }
+.plane.fly { animation: fly var(--belu-motion-slow) var(--belu-ease-out); }
+.hello { animation: hello var(--belu-motion-moment) var(--belu-ease-out); }
 button { transition: transform var(--belu-motion-fast) var(--belu-ease-out); }
-button:active:not(:disabled, .contact, .pic) { transform: scale(0.97); }
+button:active:not(:disabled, .contact, .pic, .slot) { transform: scale(0.96); }
+.contact:active, .pic:active { transform: scale(0.985); }
+.slot:active:not(:disabled) { transform: scale(0.88); }
+.theme-mini { transition: transform var(--belu-motion-fast) var(--belu-ease-spring); }
+.theme-card:active .theme-mini { transform: scale(0.94); }
 
 /* buttons (shared) */
 button { font: inherit; color: inherit; }
@@ -187,9 +202,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* dialogs */
 .dialog {
-  border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: 0; width: min(36rem, 92vw);
-  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: 0; width: min(36rem, 94vw);
+  background: var(--panel); color: var(--text); flex-direction: column; overflow: hidden; max-height: 92vh;
 }
+.dialog[open] { display: flex; }
+.dialog.wide { width: min(48rem, 96vw); height: min(40rem, 92vh); }
 .dialog[open] { animation: pop var(--belu-motion-base) var(--belu-ease-out); }
 .dialog[open]::backdrop { animation: fade-in var(--belu-motion-base) linear; }
 /* Closing: the dialog is closed (the page takes keys again) and fades out on top where the webview supports it. */
@@ -204,7 +221,35 @@ button:disabled { opacity: 0.5; cursor: default; }
 .dialog-head h2 { margin: 0; font-family: var(--belu-font-display); font-weight: var(--belu-weight-regular); font-size: var(--belu-text-xl); line-height: var(--belu-leading-display); }
 .icon-btn { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0; width: 2.4rem; height: 2.4rem; border-radius: var(--belu-radius-md); display: grid; place-items: center; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
-.dialog-body { padding: 0.3rem 1.2rem 1.1rem; }
+.dialog-head { flex: none; }
+.dialog-body { padding: 0.3rem 1.2rem 1.1rem; overflow-y: auto; min-height: 0; flex: 1; }
+.dialog.wide .dialog-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.dialog.wide .error { padding: 0 1.2rem; }
+
+/* sections of a dialog */
+.tabs { display: grid; grid-template-columns: 10rem 1fr; flex: 1; min-height: 0; border-top: 1px solid var(--line); margin-top: var(--belu-space-2); }
+.tab-list { display: flex; flex-direction: column; gap: var(--belu-space-1); padding: var(--belu-space-3); border-right: 1px solid var(--line); overflow: auto; outline-offset: -3px; }
+.tab-list button { border: 0; background: none; text-align: left; padding: 0.5rem 0.75rem; border-radius: var(--belu-radius-md); cursor: pointer; white-space: nowrap; flex: none; }
+.tab-list button:hover { background: var(--hover); }
+.tab-list button[aria-selected="true"] { background: var(--in-bubble); font-weight: var(--belu-weight-strong); }
+.tab-list button:focus-visible { outline-offset: -3px; }
+.tab-panel { min-width: 0; min-height: 0; overflow-y: auto; padding: var(--belu-space-4); animation: fade-in var(--belu-motion-fast) linear; }
+.tab-panel:has(> .look) { padding: 0; display: flex; }
+.look { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.setting.look { padding: 0; }
+.look > .look-preview .msg { animation: nudge var(--belu-motion-base) var(--belu-ease-spring); transform-origin: 0 100%; }
+.look-preview .msg.out { transform-origin: 100% 100%; }
+.look-preview { flex: none; margin: var(--belu-space-3) var(--belu-space-4) 0; }
+.look-choices { flex: 1; min-height: 0; overflow-y: auto; padding: var(--belu-space-3) var(--belu-space-4) var(--belu-space-4); }
+@media (max-height: 32rem) { /* little height: the preview scrolls with the choices */
+  .look { display: block; overflow-y: auto; }
+  .look-choices { overflow: visible; }
+}
+@media (max-width: 34rem) {
+  .tabs { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .tab-list { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--belu-space-2) var(--belu-space-3); }
+  .theme-grid { grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); }
+}
 .dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
 .muted { color: var(--muted); }
 .error { color: var(--warn); }
@@ -324,13 +369,8 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .mini-in { border-bottom-left-radius: 0.15rem; }
 .mini-out { align-self: flex-end; width: 56%; border-bottom-right-radius: 0.15rem; }
 .mini-in span, .mini-out span { display: block; height: 0.2rem; border-radius: 1rem; opacity: 0.85; }
-/* Stays in view while the choices below it scroll. */
-@media (min-height: 34rem) {
-  .look-preview { position: sticky; top: 0.4rem; z-index: 1; }
-  .dialog { scroll-padding-top: 10.5rem; } /* a focused choice never hides under it */
-}
-.look-preview .log { animation: none; padding: var(--belu-space-2) var(--belu-space-4) var(--belu-space-3); }
-.look-preview { border: 1px solid var(--line); border-radius: var(--belu-radius-md); overflow: hidden; background: var(--bg); margin-bottom: var(--belu-space-3); }
+.look-preview .log { min-height: 0; padding: var(--belu-space-2) var(--belu-space-4) var(--belu-space-3); }
+.look-preview { border: 1px solid var(--line); border-radius: var(--belu-radius-md); overflow: hidden; background-color: var(--bg); }
 
 /* protection card and the recovery reminder */
 .protect { display: flex; gap: var(--belu-space-3); align-items: flex-start; }
@@ -351,7 +391,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 
 /* compact layout */
 :root[data-compact] .contact { padding: 0.25rem 0.5rem; gap: 0.45rem; }
-:root[data-compact] .presence { width: 1.4rem; height: 1.4rem; }
+:root[data-compact] .presence { width: 1.7rem; height: 1.7rem; padding: 0.15rem; }
 :root[data-compact] .contacts { padding: 0.25rem; }
 :root[data-compact] .msg { margin-top: 0.4rem; }
 :root[data-compact] .msg.cont { margin-top: 0.1rem; }

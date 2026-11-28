@@ -11,6 +11,7 @@
   import VerifyDialog from "./lib/VerifyDialog.svelte";
   import Welcome from "./lib/Welcome.svelte";
   import sleeping from "../../../../assets/emotes/belu-sleeping.svg";
+  import singing from "../../../../assets/emotes/belu-singing.svg";
   import signal from "../../../../assets/emotes/belu-signal.svg";
   import {
     answerOffer,
@@ -41,9 +42,11 @@
   let me = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
+  let settingsSection = $state("look");
   let settings: Settings = $state(defaults);
   let ready = $state(false); // contacts and settings loaded, so the welcome screens don't flash
   let welcome = $state(false);
+  let hello: string | null = $state(null); // the first contact ever, while its conversation is still empty
 
   // The desktop's own light/dark preference, for Settings > "Same as my desktop".
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -128,7 +131,11 @@
   }
 
   onMount(() => {
-    const off = node.onEvent((e) => (st = applyEvent(st, e)));
+    const off = node.onEvent((e) => {
+      const before = st.contacts.length;
+      st = applyEvent(st, e);
+      if (ready && before === 0 && st.contacts.length === 1) hello = st.contacts[0].short;
+    });
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
     darkQuery.addEventListener("change", scheme);
     Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
@@ -175,6 +182,7 @@
   }
 
   function added(c: Contact) {
+    if (st.contacts.length === 0) hello = c.short;
     st = upsertContact(st, c);
     dialog = null;
     open(c.short);
@@ -212,7 +220,10 @@
     onselect={open}
     oninvite={() => (dialog = "invite")}
     onadd={() => (dialog = "add")}
-    onsettings={() => (dialog = "settings")}
+    onsettings={() => {
+      settingsSection = "look";
+      dialog = "settings";
+    }}
   />
   <main class="main">
     {#if st.stopped}
@@ -228,6 +239,7 @@
       <BackupNudge
         onsave={() => {
           nudged();
+          settingsSection = "protection";
           dialog = "settings";
         }}
         ondismiss={nudged}
@@ -237,6 +249,7 @@
       <Conversation
         contact={current}
         messages={st.history[current.short] ?? []}
+        hello={hello === current.short}
         loaded={!!st.loaded[current.short]}
         onsend={send}
         onverify={() => (dialog = "verify")}
@@ -262,8 +275,8 @@
             <button type="button" onclick={() => (dialog = "add")}>Add a friend's link</button>
           </div>
         {:else}
-          <img class="empty-emote" src={signal} alt="" />
-          <h1>Pick a contact</h1>
+          <img class="empty-emote" class:hello={!!hello} src={hello ? singing : signal} alt="" />
+          <h1>{hello ? "You're connected" : "Pick a contact"}</h1>
           <p>Messages go straight to your contact. If they are offline, Beluga sends them when they come online.</p>
         {/if}
       </section>
@@ -290,5 +303,5 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog {protection} {protectionActions} onprotection={(p) => (protection = p)} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog short={me.short} section={settingsSection} {protection} {protectionActions} onprotection={(p) => (protection = p)} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {/if}

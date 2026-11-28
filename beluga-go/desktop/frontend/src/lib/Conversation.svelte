@@ -8,6 +8,7 @@
   import Menu from "./Menu.svelte";
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
+  import { pushUp, span } from "./motion";
   import { arrivals, atBottom, rows } from "./log";
   import { displayName, mediaURL, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
@@ -17,6 +18,8 @@
     disabled: boolean;
     /** The history is in [messages]; until then nothing counts as a new message. */
     loaded?: boolean;
+    /** The very first contact was just added: a one-shot hello from Balu. */
+    hello?: boolean;
     onsend: (text: string) => Promise<boolean>;
     onverify?: () => void;
     onremove?: () => void;
@@ -34,6 +37,7 @@
     messages,
     disabled,
     loaded = true,
+    hello = false,
     onsend,
     onverify,
     onremove,
@@ -59,7 +63,9 @@
   let drafts: Record<string, string> = $state({});
   const draft = $derived(drafts[contact.short] ?? "");
   let busy = $state(false);
-  let log: HTMLElement | undefined = $state();
+  let sent = $state(0); // counts sends, so the plane flies once for each
+  let log: HTMLElement | undefined = $state(); // scrolls
+  let list: HTMLElement | undefined = $state(); // the messages in it
   let field: HTMLTextAreaElement | undefined = $state();
 
   const name = $derived(displayName(contact));
@@ -88,15 +94,19 @@
       if (opened || (grew && last.outgoing)) stuck = true;
       if (stuck) behind = 0;
       else if (grew) behind += messages.filter((m) => !m.outgoing && added.has(m.id)).length || 1;
-      if (stuck) toEnd();
+      if (stuck) toEnd(grew && added.size > 0 ? span(list) : null);
     });
   });
 
-  function toEnd() {
+  /** Scrolls to the end. [before]: the height the messages had, to push them up instead of jumping. */
+  function toEnd(before: number | null = null) {
     stuck = true;
     behind = 0;
     tick().then(() => {
-      if (log) log.scrollTop = log.scrollHeight;
+      if (!log) return;
+      log.scrollTop = log.scrollHeight;
+      const grown = before === null ? 0 : span(list) - before;
+      if (list && grown > 0 && grown < log.clientHeight) pushUp(list, grown);
     });
   }
 
@@ -122,7 +132,9 @@
     if (!text || busy) return;
     busy = true;
     // The contact may have changed while this was on its way: clear only the draft it came from, unless edited.
-    if ((await onsend(text)) && drafts[short] === typed) drafts[short] = "";
+    const ok = await onsend(text);
+    if (ok) sent++;
+    if (ok && drafts[short] === typed) drafts[short] = "";
     busy = false;
     field?.focus();
   }
@@ -155,7 +167,8 @@
   </header>
   <div class="log-wrap">
   {#key contact.short}
-  <ol class="log" role="log" aria-live="polite" bind:this={log} onscroll={scrolled}>
+  <div class="log-scroll" bind:this={log} onscroll={scrolled}>
+  <ol class="log" role="log" aria-live="polite" bind:this={list}>
     {#each layout as row (row.key)}
       {#if row.kind === "day"}
         <li class="day"><span>{row.label}</span></li>
@@ -200,15 +213,16 @@
       {/if}
     {:else}
       <li class="hint">
-        <img class="hint-emote" src={singing} alt="" />
-        <span>No messages yet. Say hello to {name}.</span>
+        <img class="hint-emote" class:hello src={singing} alt="" />
+        <span>{hello ? `You and ${name} are connected. Say hello!` : `No messages yet. Say hello to ${name}.`}</span>
         {#if !contact.online}<span class="small">Messages wait on your computer until {name} is online.</span>{/if}
       </li>
     {/each}
   </ol>
+  </div>
   {/key}
   {#if behind > 0}
-    <button type="button" class="new-pill" onclick={toEnd}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
+    <button type="button" class="new-pill" onclick={() => toEnd()}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
   {/if}
   </div>
   <Transfers {transfers} {name} {onanswer} {onshow} />
@@ -235,6 +249,8 @@
       {disabled}
       placeholder="Write a message"
     ></textarea>
-    <button type="submit" class="slot send" class:ready={!!draft.trim()} disabled={disabled || busy || !draft.trim()} aria-label="Send" title="Send (Enter)"><Icon name="send" /></button>
+    <button type="submit" class="slot send" class:ready={!!draft.trim()} disabled={disabled || busy || !draft.trim()} aria-label="Send" title="Send (Enter)">
+      {#key sent}<span class="plane" class:fly={sent > 0}><Icon name="send" /></span>{/key}
+    </button>
   </form>
 </section>

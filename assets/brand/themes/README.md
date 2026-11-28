@@ -67,12 +67,14 @@ the failing pair as the reason.
 |---------|----------------------------------|
 | 4.5:1 | text/bg, text/panel, text/inBubble, text/hover, text/warnBg, muted/bg, muted/panel, muted/inBubble, muted/hover, accent/bg, accent/panel, accent/inBubble, onAccent/accent, onOutBubble/outBubble, ok/bg, ok/panel, ok/inBubble, danger/bg, danger/panel, warn/bg, warn/panel, warn/warnBg |
 | 3:1 | me/bg, focus/bg, focus/panel |
+| 1.15:1 | inBubble/bg, inBubble/panel, outBubble/bg, line/bg (edges that must show: bubbles, the selected row, lines) |
 
 These are the pairs the apps draw. Text on a `danger` button is `bg`. A new pair in an app joins this table and all
 three implementations. A focus ring always keeps a 2 px gap from what it surrounds, so it shows against `bg` or `panel`
 and never against a bubble.
 
 Go (`internal/theme`), TypeScript (`lib/themes.ts`) and Kotlin (`ui/Themes.kt`) implement the same rule.
+`../theme-vectors.json` holds custom themes the Go and TypeScript readers must accept or refuse alike.
 `../contrast-vectors.json` holds shared test values for the ratio.
 
 On some palettes a role fell short of the gate in its published shade (mostly yellows, greens and greys on the light

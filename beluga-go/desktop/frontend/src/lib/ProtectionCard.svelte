@@ -72,8 +72,7 @@
   }
 </script>
 
-<section class="setting" aria-labelledby="set-protect">
-  <h3 id="set-protect">Protection</h3>
+<section class="setting" aria-label="Protection">
   <div class="protect">
     <img class="emote" src={emote} alt="" />
     <div class="protect-main" aria-live="polite">

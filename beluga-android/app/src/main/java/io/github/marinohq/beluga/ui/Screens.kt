@@ -284,7 +284,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
                             .semantics(mergeDescendants = true) { contentDescription = desc },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
                     ) {
-                        Emote(emote, 40.dp)
+                        Presence(emote, 44.dp, away = !c.online && n == 0)
                         Text(c.display + if (c.verified) " ✓" else "", style = Type.body, color = r.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (n > 0) {
                             Text("$n", style = Type.small, color = r.onAccent, modifier = Modifier.background(r.accent, RoundedCornerShape(50)).padding(horizontal = Space.s2, vertical = 2.dp))
@@ -362,7 +362,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                     // A contact's name is text someone typed: the sans-serif "name" role, never Belu Hand.
                     Text(contact.display, style = Type.name, color = r.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                        if (!contact.online) Emote(R.drawable.belu_sleeping, 20.dp)
+                        if (!contact.online) Presence(R.drawable.belu_sleeping, 22.dp, away = true)
                         Text(if (contact.online) "Online" else "Offline · messages will wait", style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

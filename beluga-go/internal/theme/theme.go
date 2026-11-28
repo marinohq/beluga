@@ -31,6 +31,8 @@ const (
 	// AA is the WCAG 2 minimum for body text; Large is the one for large text and graphics.
 	AA    = 4.5
 	Large = 3.0
+	// Edge is the least difference at which a bubble, a selected row or a line still shows against what is behind it.
+	Edge = 1.15
 	// MaxSize is the largest theme file Parse reads.
 	MaxSize = 16 << 10
 )
@@ -133,9 +135,9 @@ type file struct {
 	ID      string            `json:"id"`
 	Name    string            `json:"name"`
 	Group   string            `json:"group"`
-	Dark    *bool             `json:"dark"`
-	Pair    string            `json:"pair"`
-	Inherit string            `json:"inherit"`
+	Dark    *bool             `json:"dark,omitempty"`
+	Pair    string            `json:"pair,omitempty"`
+	Inherit string            `json:"inherit,omitempty"`
 	Roles   map[string]string `json:"roles"`
 }
 
@@ -244,6 +246,18 @@ func objectKeys(dec *json.Decoder, allowed []string) error {
 	return nil
 }
 
+// JSON is the theme as a file Parse reads, with every role written out.
+func (t Theme) JSON() ([]byte, error) {
+	roles := make(map[string]string, len(RoleNames))
+	for _, n := range RoleNames {
+		roles[n] = t.Roles.Get(n)
+	}
+	b, err := json.MarshalIndent(file{
+		Format: Format, Version: Version, ID: t.ID, Name: t.Name, Group: t.Group, Dark: &t.Dark, Pair: t.Pair, Roles: roles,
+	}, "", "  ")
+	return append(b, '\n'), err
+}
+
 // Validate reports why a theme can't be used: a bad ID, name, group or colour, a missing role, or the first failing
 // contrast pair.
 func (t Theme) Validate() error {
@@ -279,7 +293,8 @@ func validName(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-// pairs is the contrast gate: every text and background the apps draw together (README "Contrast gate").
+// pairs is the contrast gate: every text and background the apps draw together, and the
+// edges that must show (README "Contrast gate").
 var pairs = []struct {
 	fg, bg string
 	least  float64
@@ -290,6 +305,7 @@ var pairs = []struct {
 	{"ok", "panel", AA}, {"ok", "inBubble", AA}, {"danger", "bg", AA}, {"danger", "panel", AA}, {"warn", "bg", AA},
 	{"warn", "panel", AA}, {"warn", "warnBg", AA},
 	{"me", "bg", Large}, {"focus", "bg", Large}, {"focus", "panel", Large},
+	{"inBubble", "bg", Edge}, {"inBubble", "panel", Edge}, {"outBubble", "bg", Edge}, {"line", "bg", Edge},
 }
 
 // Issue is one pair that is hard to read.
@@ -299,7 +315,7 @@ type Issue struct {
 }
 
 func (i Issue) String() string {
-	return fmt.Sprintf("%s on %s has contrast %.2f:1 (needs %.1f:1)", i.Fg, i.Bg, i.Got, i.Wanted)
+	return fmt.Sprintf("%s on %s has contrast %.2f:1 (needs %.2f:1)", i.Fg, i.Bg, i.Got, i.Wanted)
 }
 
 // Check returns every pair below the contrast gate.

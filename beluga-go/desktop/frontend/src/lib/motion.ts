@@ -20,3 +20,15 @@ export function afterExit(fn: () => void): () => void {
   const t = setTimeout(fn, FAST);
   return () => clearTimeout(t);
 }
+
+/** The height of a list's content, whatever is around it. */
+export function span(list: HTMLElement | undefined): number {
+  const [a, b] = [list?.firstElementChild, list?.lastElementChild] as [HTMLElement | null, HTMLElement | null];
+  return a && b ? b.offsetTop + b.offsetHeight - a.offsetTop : 0;
+}
+
+/** Slides a list up by what it just grew, as one layer (transform only), instead of jumping. */
+export function pushUp(list: HTMLElement, grown: number): void {
+  if (reducedMotion() || !list.animate) return;
+  list.animate([{ transform: `translateY(${grown}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+}

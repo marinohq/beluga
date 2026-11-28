@@ -6,7 +6,7 @@ describe("wallpapers", () => {
   it("are our own one-colour line drawings, small, with nothing that could load or run", () => {
     expect(wallpapers.map((w) => w.id)).toEqual(["bubbles", "carved", "chart", "depths", "signals", "waves"]);
     for (const w of wallpapers) {
-      expect(w.svg.length, w.id).toBeLessThan(4096);
+      expect(w.svg.length, w.id).toBeLessThan(5120);
       const rest = w.svg.replace(/  <path d="[MCQHVZ0-9 .-]+"\/>\n/g, "");
       expect(rest, w.id).toMatch(
         /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="\d+" height="\d+" viewBox="0 0 \d+ \d+" fill="none" stroke="currentColor" stroke-width="[\d.]+" stroke-linecap="round" stroke-linejoin="round">\n<\/svg>\n$/,

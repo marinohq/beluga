@@ -64,6 +64,8 @@ const pairs: [Role, Role, number][] = [
   ["ok", "panel", 4.5], ["ok", "inBubble", 4.5], ["danger", "bg", 4.5], ["danger", "panel", 4.5], ["warn", "bg", 4.5],
   ["warn", "panel", 4.5], ["warn", "warnBg", 4.5],
   ["me", "bg", 3], ["focus", "bg", 3], ["focus", "panel", 3],
+  // Edges: bubbles, the selected row and lines must show against what is behind them.
+  ["inBubble", "bg", 1.15], ["inBubble", "panel", 1.15], ["outBubble", "bg", 1.15], ["line", "bg", 1.15],
 ];
 
 export interface Issue {

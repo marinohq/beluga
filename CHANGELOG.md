@@ -25,6 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Twelve more Beluga themes**, six light and dark pairs (Blueprint, Woodcut, Linocut with Watercolour, Ink, Dusk and
   Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours, off
   by default, static, with every text on its own plate. Message bubbles can be round, very round or square.
+- **Desktop settings in sections** (Appearance, You, Nearby, About), with the preview in view while choosing, usable
+  with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
+  what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
+  your first contact.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

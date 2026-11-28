@@ -38,7 +38,7 @@ function type(target: HTMLElement, text: string) {
 const enter = (ta: HTMLElement) => ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 /** jsdom has no layout: say where the log is scrolled to. */
 function layout(target: HTMLElement, scrollTop: number) {
-  const log = target.querySelector(".log")! as HTMLElement;
+  const log = target.querySelector(".log-scroll")! as HTMLElement;
   Object.defineProperties(log, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 400, configurable: true } });
   log.scrollTop = scrollTop;
   log.dispatchEvent(new Event("scroll"));

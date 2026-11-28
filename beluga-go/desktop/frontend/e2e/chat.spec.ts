@@ -91,7 +91,11 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
 
   // 3c. Settings: appearance applies at once and survives a reload; the Nearby switch answers either way.
   await alice.getByRole("button", { name: "Settings" }).click();
+  expect(await alice.evaluate(() => !!document.activeElement?.closest("dialog"))).toBe(true);
+  await alice.getByRole("tab", { name: "You" }).click();
   await expect(alice.getByLabel("Your name")).toHaveValue("Alice");
+  await alice.keyboard.press("ArrowUp"); // back to Appearance, with the keyboard
+  await expect(alice.getByRole("tab", { name: "Appearance" })).toBeFocused();
   await alice.getByLabel("Dark", { exact: true }).check();
   await alice.getByRole("radiogroup", { name: "Dark theme" }).getByLabel("Nord").check({ force: true });
   const bg = () => alice.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg"));
@@ -99,6 +103,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.getByLabel("Larger").check();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(alice.locator("html")).toHaveAttribute("data-text", "larger");
+  await alice.getByRole("tab", { name: "Nearby" }).click();
   const near = alice.getByRole("switch");
   await expect(near).toHaveAttribute("aria-checked", "false");
   if (await near.isEnabled()) {

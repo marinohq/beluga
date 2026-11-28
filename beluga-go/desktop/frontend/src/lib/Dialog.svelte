@@ -6,11 +6,13 @@
 
   interface Props {
     title: string;
+    /** Two columns of content: a wider dialog of a steady height. */
+    wide?: boolean;
     onclose: () => void;
     children: Snippet;
     actions?: Snippet;
   }
-  let { title, onclose, children, actions }: Props = $props();
+  let { title, wide = false, onclose, children, actions }: Props = $props();
   let dlg: HTMLDialogElement | undefined = $state();
   const id = `dlg-${Math.random().toString(36).slice(2)}`;
 
@@ -25,7 +27,7 @@
   onDestroy(() => cancel());
 </script>
 
-<dialog bind:this={dlg} class="dialog" aria-labelledby={id} onclose={closed}>
+<dialog bind:this={dlg} class="dialog" class:wide aria-labelledby={id} onclose={closed}>
   <header class="dialog-head">
     <h2 {id}>{title}</h2>
     <button class="icon-btn" type="button" aria-label="Close" onclick={close}><Icon name="close" /></button>
