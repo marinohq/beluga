@@ -871,17 +871,23 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 
 func (n *Node) serveChat(s stream, pub []byte) error {
 	n.showedUp(pub) // the contact is online and reached us: our pending messages for it can go now
-	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) {
+	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) error {
 		s.ExtendDeadline()
 		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: msg.SentAtMS, State: store.StateReceived}}
-		if added, err := n.store.AddMessage(n.life, m.Message); err != nil || !added {
-			return // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
+		added, err := n.store.AddMessage(n.life, m.Message)
+		if err != nil {
+			slog.Warn("could not record a received message; not acknowledging it", "err", err)
+			return err // no ACK: the sender keeps it pending and sends it again
+		}
+		if !added {
+			return nil // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
 		}
 		name := ""
 		if c, ok := n.store.Get(pub); ok {
 			name = c.Name
 		}
 		n.events.emit("chat.message", Event{"message": m.Public(), "name": name})
+		return nil
 	}, func(hints []string) {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
 		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {

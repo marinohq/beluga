@@ -68,9 +68,11 @@ func SendEnvelope(rw io.ReadWriter, env *wire.Envelope) error {
 	return nil
 }
 
-// Serve receives messages until the peer closes the stream, acknowledging each one after onMessage returns. A
-// HINTS message may come first; onHints (if not nil) gets it.
-func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg), onHints func(hints []string)) error {
+// Serve receives messages until the peer closes the stream, acknowledging each one after onMessage returns nil. If
+// onMessage fails (the message couldn't be recorded), Serve returns that error without the ACK: the sender keeps
+// the message pending and sends it again (spec §5.2), instead of believing it was delivered. A HINTS message may
+// come first; onHints (if not nil) gets it.
+func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg) error, onHints func(hints []string)) error {
 	for first := true; ; first = false {
 		env, err := wire.ReadMessage(rw)
 		if errors.Is(err, io.EOF) {
@@ -93,7 +95,9 @@ func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg), onHin
 		if err != nil {
 			return err
 		}
-		onMessage(env.ID, msg)
+		if err := onMessage(env.ID, msg); err != nil {
+			return fmt.Errorf("chat: not recorded, not acknowledged: %w", err)
+		}
 		ack, err := wire.NewEnvelope(&wire.ChatAck{AckedID: env.ID})
 		if err != nil {
 			return err

@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
+  writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
+  was lost. Now there is no ACK, and the sender keeps it pending and sends it again.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its
