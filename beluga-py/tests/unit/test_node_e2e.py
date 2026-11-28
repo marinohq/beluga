@@ -188,6 +188,10 @@ async def test_api_roundtrip(pair: tuple[Node, Node], tmp_path: Path) -> None:
         with pytest.raises(ApiError) as e:
             await cb.call("chat.send", {"contact": "nobody", "text": "x"})
         assert e.value.code == 1
+        gone = _waiting_item(b, tmp_path / "gone.txt")
+        with pytest.raises(ApiError) as e:
+            await cb.call("file.retry", {"contact": "alice", "id": gone.id.hex()})
+        assert e.value.code == 2  # the file is gone: apps needn't read the message
         with pytest.raises(ApiError) as e:
             await cb.call("invite.create", {"ttl_s": 1})
         assert e.value.code == -32602

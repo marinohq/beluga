@@ -55,7 +55,8 @@ func Start(dataDir, downloads, passphrase string) (*Node, error) {
 }
 
 // Call runs one local-API method with params as a JSON object ("" for none) and returns the result as JSON. A
-// failure returns an error whose message is safe to show (it never holds keys, invites or addresses).
+// failure returns an error whose text is the local API's error object, {"code", "message"}: gomobile passes only the
+// text on. Its message is safe to show (it never holds keys, invites or addresses).
 func (m *Node) Call(method, params string) (string, error) {
 	var raw json.RawMessage
 	if params != "" {
@@ -63,13 +64,23 @@ func (m *Node) Call(method, params string) (string, error) {
 	}
 	res, err := api.Dispatch(context.Background(), m.api, method, raw)
 	if err != nil {
-		return "", err
+		return "", callError(err)
 	}
 	out, err := json.Marshal(res)
 	if err != nil {
 		return "", fmt.Errorf("mobile: %w", err)
 	}
 	return string(out), nil
+}
+
+func callError(err error) error {
+	rpc := &api.Error{Code: api.CodeNode, Message: "internal error"}
+	_ = errors.As(err, &rpc) // Dispatch always returns one
+	out, mErr := json.Marshal(rpc)
+	if mErr != nil {
+		return mErr
+	}
+	return errors.New(string(out))
 }
 
 // SetListener sends every node event to l until Close or the next SetListener; nil stops forwarding.

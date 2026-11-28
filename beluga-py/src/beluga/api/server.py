@@ -11,18 +11,19 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from beluga.node import Node, NodeError
+from beluga.node import FileGoneError, Node, NodeError
 
 log = logging.getLogger(__name__)
 
 MAX_LINE = 1 << 20
 MAX_SOCKET_PATH = 104  # sun_path is 104 bytes on BSD/macOS, 108 on Linux (with NUL)
-PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR = (
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR, FILE_GONE = (
     -32700,
     -32600,
     -32601,
     -32602,
     1,
+    2,
 )
 TTL_MIN, TTL_MAX = 60, 30 * 86_400
 
@@ -241,7 +242,8 @@ async def handle(node: Node, reader: asyncio.StreamReader, writer: asyncio.Strea
                 try:
                     result = await fn(node, params)
                 except NodeError as e:
-                    raise RpcError(NODE_ERROR, str(e)) from e
+                    code = FILE_GONE if isinstance(e, FileGoneError) else NODE_ERROR
+                    raise RpcError(code, str(e)) from e
                 await _write(writer, _reply(rid, result))
             except RpcError as e:
                 await _write(writer, _reply(rid, error=e))

@@ -76,6 +76,10 @@ class NodeError(Exception):
     """A user-facing failure (unknown contact, peer unreachable, invite rejected...)."""
 
 
+class FileGoneError(NodeError):
+    """The file of a file item is no longer on disk."""
+
+
 # A delivery that fails in any of these ways leaves the message pending (the outbox retries it).
 _UNDELIVERED = (
     NodeError,
@@ -635,7 +639,7 @@ class Node:
         try:
             if not await asyncio.to_thread(Path(m.file["path"]).is_file):
                 self._set_state(m, "failed")
-                raise NodeError("the file is no longer there")
+                raise FileGoneError("the file is no longer there")
             item = dataclasses.replace(
                 m, state="sending", file={**m.file, "transfer": secrets.token_hex(8)}
             )

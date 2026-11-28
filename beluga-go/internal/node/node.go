@@ -38,6 +38,9 @@ import (
 // ErrUser marks failures whose message is safe to show to the user (no keys, secrets or addresses).
 var ErrUser = errors.New("node")
 
+// ErrFileGone is an ErrUser: the file of a file item is no longer on disk.
+var ErrFileGone = userErr("the file is no longer there")
+
 const (
 	streamTimeout = 30 * time.Second
 	historyLimit  = 1000
@@ -660,7 +663,7 @@ func (n *Node) resend(ctx context.Context, c store.Contact, m store.Message) (ma
 	if fi, err := os.Stat(m.File.Path); err != nil || !fi.Mode().IsRegular() {
 		n.releaseItem(m.ID)
 		n.setItemState(c.Pub, m.ID, store.StateFailed)
-		return nil, userErr("the file is no longer there")
+		return nil, ErrFileGone
 	}
 	id := m.ID
 	m, err := n.store.Update(ctx, c.Pub, id, func(m *store.Message) {

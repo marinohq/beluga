@@ -58,8 +58,8 @@ func TestTwoNodesThroughCall(t *testing.T) {
 				if !strings.Contains(ev, "from the phone") {
 					t.Fatalf("event: %s", ev)
 				}
-				if _, err := b.Call("chat.send", `{"contact":"nobody","text":"x"}`); err == nil || !strings.Contains(err.Error(), "nobody") {
-					t.Fatalf("error text: %v", err)
+				if _, err := b.Call("chat.send", `{"contact":"nobody","text":"x"}`); err == nil || err.Error() != `{"code":1,"message":"no contact \"nobody\""}` {
+					t.Fatalf("error: %v", err)
 				}
 				if png, err := QRCode(inv.URI); err != nil || len(png) < 100 {
 					t.Fatalf("qr: %v", err)

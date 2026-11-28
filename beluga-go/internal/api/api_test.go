@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 func shortTemp(t *testing.T) string {
@@ -174,5 +177,34 @@ func TestDispatchInProcess(t *testing.T) {
 	}
 	if _, err := Dispatch(ctx, Adapt(n), "events.subscribe", nil); !errors.As(err, &rpcErr) || rpcErr.Code != CodeMethodNotFound {
 		t.Fatalf("subscribe: %v", err)
+	}
+}
+
+// A retry of a file that is gone has its own code, so apps needn't read the message.
+func TestRetryFileGoneCode(t *testing.T) {
+	t.Parallel()
+	n, sock := start(t)
+	ctx := context.Background()
+	other, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := other.PublicKey()
+	if err := n.Store().Put(ctx, store.Contact{Pub: pub, Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	id := []byte("gone-gone-gone-g")
+	if _, err := n.Store().AddMessage(ctx, store.Message{
+		ID: id, Contact: pub, Outgoing: true, State: store.StateFailed, SentAtMS: 1,
+		File: &store.File{Name: "a.txt", Size: 1, Path: filepath.Join(t.TempDir(), "a.txt")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, sock)
+	for want, mid := range map[int]string{CodeFileGone: hex.EncodeToString(id), CodeNode: "00"} {
+		var rpc *Error
+		if err := c.Call("file.retry", map[string]any{"contact": "bob", "id": mid}, nil); !errors.As(err, &rpc) || rpc.Code != want {
+			t.Fatalf("want code %d, got %v", want, err)
+		}
 	}
 }
