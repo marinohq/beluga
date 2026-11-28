@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Desktop app end-to-end (G1-G3): two copies of the app (Wails server mode, driven by Playwright in a real browser),
-# Alice and Bob, each on its own node. First contact, chat, verify and remove all happen in the UI; so does answering
+# Desktop app end-to-end (G1-G4): two copies of the app (Wails server mode, driven by Playwright in a real browser),
+# Alice and Bob, each on its own node. The welcome screens, first contact, chat, rename, settings, verify and remove
+# all happen in the UI; so does answering
 # a 100 MiB file offer (Bob's node CLI starts the send: the OS file dialog can't be driven here).
 #   go: no node runs, so each app starts belugad itself and must stop it on exit.
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
@@ -56,6 +57,7 @@ start_app() {
   fi
   port=$(pick_port)
   WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
+    --settings "$dir_.desktop.toml" \
     --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
     --node-arg=--upnp=false 2>"$dir_.app.log" &
   app_pid=$!; pids="$pids $app_pid"

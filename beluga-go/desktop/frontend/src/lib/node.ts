@@ -1,8 +1,9 @@
-// The only module that talks to the Go side: the four bound methods and the event stream.
+// The only module that talks to the Go side: the bound methods and the event stream.
 import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent } from "./chat";
+import type { Nearby, Settings } from "./settings";
 
 export interface Info {
   name: string;
@@ -68,3 +69,12 @@ export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(
 export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);
 export const showDownload = (transfer: string): Promise<void> => Beluga.ShowDownload(transfer);
 export const setUnread = (n: number): Promise<void> => Beluga.SetUnread(n);
+
+// G4: first run, the Nearby switch, local names, appearance.
+export const setName = (name: string): Promise<Info> => Beluga.SetName(name);
+export const renameContact = (short: string, name: string): Promise<Contact> => Beluga.RenameContact(short, name);
+export const nearby = (): Promise<Nearby> => Beluga.Nearby();
+export const setNearby = (on: boolean): Promise<Nearby> => Beluga.SetNearby(on);
+export const settings = (): Promise<Settings> => Beluga.Settings() as Promise<Settings>;
+export const saveSettings = (s: Settings): Promise<Settings> =>
+  Beluga.SaveSettings(s as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>;

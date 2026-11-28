@@ -5,7 +5,12 @@
   import Conversation from "./lib/Conversation.svelte";
   import InviteDialog from "./lib/InviteDialog.svelte";
   import RemoveDialog from "./lib/RemoveDialog.svelte";
+  import RenameDialog from "./lib/RenameDialog.svelte";
+  import SettingsDialog from "./lib/SettingsDialog.svelte";
   import VerifyDialog from "./lib/VerifyDialog.svelte";
+  import Welcome from "./lib/Welcome.svelte";
+  import sleeping from "../../../../assets/emotes/belu-sleeping.svg";
+  import signal from "../../../../assets/emotes/belu-signal.svg";
   import {
     answerOffer,
     applyEvent,
@@ -21,13 +26,19 @@
     type Contact,
   } from "./lib/chat";
   import * as node from "./lib/node";
+  import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
 
-  type DialogName = "invite" | "add" | "verify" | "remove" | null;
+  type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
 
   let st: ChatState = $state(emptyState());
   let me = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
+  let settings: Settings = $state(defaults);
+  let ready = $state(false); // contacts and settings loaded, so the welcome screens don't flash
+  let welcome = $state(false);
+
+  $effect(() => applyAppearance(settings));
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
@@ -65,14 +76,17 @@
 
   onMount(() => {
     const off = node.onEvent((e) => (st = applyEvent(st, e)));
-    Promise.all([node.info(), node.contacts()])
-      .then(([i, cs]) => {
+    Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
+      .then(([i, cs, s]) => {
         me = i;
+        settings = s;
         // Events may have added contacts while the list loaded; keep both.
         const seen = new Set(cs.map((c) => c.short));
         st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
+        welcome = needsWelcome(s, st.contacts.length);
       })
-      .catch((e) => (error = node.errorText(e)));
+      .catch((e) => (error = node.errorText(e)))
+      .finally(() => (ready = true));
     return off;
   });
 
@@ -113,8 +127,23 @@
   }
 
   const close = () => (dialog = null);
+
+  async function welcomed(next: "invite" | "add" | "later") {
+    welcome = false;
+    try {
+      settings = await node.saveSettings({ ...settings, onboarded: true });
+    } catch (e) {
+      error = node.errorText(e);
+    }
+    if (next !== "later") dialog = next;
+  }
 </script>
 
+{#if !ready}
+  <p class="sr" role="status">Loading…</p>
+{:else if welcome}
+  <Welcome name={me.name} onnamed={(i) => (me = i)} ondone={welcomed} />
+{:else}
 <div class="shell">
   <ContactList
     contacts={st.contacts}
@@ -124,6 +153,7 @@
     onselect={open}
     oninvite={() => (dialog = "invite")}
     onadd={() => (dialog = "add")}
+    onsettings={() => (dialog = "settings")}
   />
   <main class="main">
     {#if st.stopped}
@@ -139,6 +169,7 @@
         onsend={send}
         onverify={() => (dialog = "verify")}
         onremove={() => (dialog = "remove")}
+        onrename={() => (dialog = "rename")}
         transfers={transfersFor(st, current.short)}
         onpick={pick}
         onanswer={answer}
@@ -148,6 +179,7 @@
     {:else}
       <section class="empty" aria-label="No conversation open">
         {#if st.contacts.length === 0}
+          <img class="empty-emote" src={sleeping} alt="" />
           <h1>No contacts yet</h1>
           <p>Beluga has no accounts to search. You add people with an invite link: send yours, or use one a friend sent you.</p>
           <div class="empty-actions">
@@ -155,6 +187,7 @@
             <button type="button" onclick={() => (dialog = "add")}>Add a friend's link</button>
           </div>
         {:else}
+          <img class="empty-emote" src={signal} alt="" />
           <h1>Pick a contact</h1>
           <p>Messages go straight to your contact. If they are offline, Beluga sends them when they come online.</p>
         {/if}
@@ -162,6 +195,7 @@
     {/if}
   </main>
 </div>
+{/if}
 
 {#if dialog === "invite"}
   <InviteDialog onclose={close} />
@@ -171,4 +205,15 @@
   <VerifyDialog contact={current} onclose={close} onchanged={(c) => (st = upsertContact(st, c))} />
 {:else if dialog === "remove" && current}
   <RemoveDialog contact={current} onclose={close} onremoved={removed} />
+{:else if dialog === "rename" && current}
+  <RenameDialog
+    contact={current}
+    onclose={close}
+    onrenamed={(c) => {
+      st = upsertContact(st, c);
+      dialog = null;
+    }}
+  />
+{:else if dialog === "settings"}
+  <SettingsDialog name={me.name} {settings} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {/if}

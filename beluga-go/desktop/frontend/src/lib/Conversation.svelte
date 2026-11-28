@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import singing from "../../../../../assets/emotes/belu-singing.svg";
   import Transfers from "./Transfers.svelte";
   import { displayName, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
@@ -10,6 +11,7 @@
     onsend: (text: string) => Promise<boolean>;
     onverify?: () => void;
     onremove?: () => void;
+    onrename?: () => void;
     transfers?: Transfer[];
     onpick?: () => void;
     onanswer?: (id: string, accept: boolean) => void;
@@ -22,6 +24,7 @@
     onsend,
     onverify,
     onremove,
+    onrename,
     transfers = [],
     onpick = () => {},
     onanswer = () => {},
@@ -67,6 +70,7 @@
       <button type="button" class:verified={contact.verified} onclick={onverify}>
         {contact.verified ? "✓ Verified" : "Verify"}
       </button>
+      <button type="button" onclick={onrename}>Rename</button>
       <button type="button" onclick={onremove}>Remove</button>
     </span>
   </header>
@@ -79,7 +83,7 @@
         </span>
       </li>
     {:else}
-      <li class="hint">No messages yet. Say hello to {name}.</li>
+      <li class="hint"><img class="hint-emote" src={singing} alt="" /> No messages yet. Say hello to {name}.</li>
     {/each}
   </ol>
   <Transfers {transfers} {name} {onanswer} {onshow} />

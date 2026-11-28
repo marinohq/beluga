@@ -12,8 +12,9 @@
     onselect: (short: string) => void;
     oninvite: () => void;
     onadd: () => void;
+    onsettings?: () => void;
   }
-  let { contacts, selected, unread, me, onselect, oninvite, onadd }: Props = $props();
+  let { contacts, selected, unread, me, onselect, oninvite, onadd, onsettings = () => {} }: Props = $props();
   // Presence emotes (plan §3): signal = online, sleeping = offline, singing = new message.
   const emote = (c: Contact, n: number) => (n ? singing : c.online ? signal : sleeping);
   const sorted = $derived(sortContacts(contacts));
@@ -21,8 +22,11 @@
 
 <nav class="sidebar" aria-label="Contacts">
   <header class="me">
-    <span class="brand">Beluga</span>
-    <span class="me-name" title={me.short}>{me.name || me.short}</span>
+    <span class="me-text">
+      <span class="brand">Beluga</span>
+      <span class="me-name" title={me.short}>{me.name || me.short}</span>
+    </span>
+    <button type="button" class="icon-btn settings-btn" aria-label="Settings" title="Settings" onclick={onsettings}>⚙</button>
   </header>
   <div class="side-actions">
     <button type="button" onclick={oninvite}>Invite</button>

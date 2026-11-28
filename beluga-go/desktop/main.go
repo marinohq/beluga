@@ -52,6 +52,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("beluga-desktop", flag.ContinueOnError)
 	data := fs.String("data", config.DefaultDataDir(), "the node's data directory")
 	belugad := fs.String("belugad", "", "the belugad binary to start when no node runs (default: next to this program, then PATH)")
+	settings := fs.String("settings", desktop.SettingsPath(), "the app's settings file (appearance, first-run screens)")
 	var nodeArgs listFlag
 	fs.Var(&nodeArgs, "node-arg", "extra flag for a belugad the app starts (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -71,7 +72,7 @@ func run(args []string) error {
 	}
 	defer closeAll()
 
-	b := &Beluga{svc: &desktop.Service{API: calls}, events: stream, notes: notifications.New()}
+	b := &Beluga{svc: &desktop.Service{API: calls, SettingsPath: *settings}, events: stream, notes: notifications.New()}
 	app := application.New(application.Options{
 		Name:        "Beluga",
 		Description: "Private chat and file exchange, no server",
@@ -207,6 +208,18 @@ func (b *Beluga) SetVerified(short string, verified bool) (client.Contact, error
 	return b.svc.SetVerified(short, verified)
 }
 func (b *Beluga) RemoveContact(short string) error { return b.svc.RemoveContact(short) }
+
+// G4: first run, the Nearby switch, local names, appearance.
+func (b *Beluga) SetName(name string) (desktop.Info, error) { return b.svc.SetName(name) }
+func (b *Beluga) RenameContact(short, name string) (client.Contact, error) {
+	return b.svc.RenameContact(short, name)
+}
+func (b *Beluga) Nearby() (desktop.Nearby, error)           { return b.svc.Nearby() }
+func (b *Beluga) SetNearby(on bool) (desktop.Nearby, error) { return b.svc.SetNearby(on) }
+func (b *Beluga) Settings() desktop.Settings                { return b.svc.Settings() }
+func (b *Beluga) SaveSettings(s desktop.Settings) (desktop.Settings, error) {
+	return b.svc.SaveSettings(s)
+}
 
 // G3: files, notifications, tray.
 

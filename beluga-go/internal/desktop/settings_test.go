@@ -1,0 +1,99 @@
+package desktop
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/marinohq/beluga/beluga-go/internal/client"
+)
+
+// settingsNode answers the G4 methods.
+type settingsNode struct {
+	got    map[string]map[string]any
+	nearby bool
+}
+
+func (f *settingsNode) Call(method string, params, out any) error {
+	if f.got == nil {
+		f.got = map[string]map[string]any{}
+	}
+	p, _ := params.(map[string]any)
+	f.got[method] = p
+	switch method {
+	case "profile.set":
+	case "node.info":
+		*out.(*Info) = Info{Name: "Ana\u202e", Short: alice}
+	case "contact.rename":
+		*out.(*client.Contact) = client.Contact{Short: alice, Name: p["name"].(string) + "\x07"}
+	case "nearby.get":
+		*out.(*Nearby) = Nearby{On: f.nearby, Available: true}
+	case "nearby.set":
+		f.nearby = p["on"].(bool)
+		*out.(*Nearby) = Nearby{On: f.nearby, Available: true}
+	default:
+		return errors.New("unexpected " + method)
+	}
+	return nil
+}
+
+func TestSettingsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cfg", "desktop.toml")
+	svc := &Service{SettingsPath: path}
+	if got := svc.Settings(); got.Theme != "system" || got.Accent != "blue" || got.TextSize != "normal" || got.Onboarded {
+		t.Fatalf("defaults: %+v", got)
+	}
+	saved, err := svc.SaveSettings(Settings{Theme: "dark", Accent: "nope", TextSize: "large", Onboarded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Accent != "blue" {
+		t.Fatalf("unknown accent kept: %+v", saved)
+	}
+	got := svc.Settings()
+	if got.Theme != "dark" || got.TextSize != "large" || !got.Onboarded || got.Version != SettingsVersion {
+		t.Fatalf("reloaded: %+v", got)
+	}
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("mode: %v %v", fi, err)
+	}
+	if err := os.WriteFile(path, []byte("theme = [broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.Settings(); got.Theme != "system" {
+		t.Fatalf("broken file: %+v", got)
+	}
+	if _, err := (&Service{}).SaveSettings(Settings{Theme: "light"}); err != nil {
+		t.Fatal("in-memory save:", err)
+	}
+}
+
+func TestNameRenameNearby(t *testing.T) {
+	f := &settingsNode{}
+	svc := &Service{API: f}
+	info, err := svc.SetName("  Ana ")
+	if err != nil || f.got["profile.set"]["name"] != "Ana" || strings.ContainsRune(info.Name, '\u202e') {
+		t.Fatalf("set name: %+v %v %v", info, f.got["profile.set"], err)
+	}
+	if _, err := svc.SetName("bad\x1bname"); err == nil {
+		t.Fatal("control character accepted")
+	}
+	c, err := svc.RenameContact(alice, " Grandma ")
+	if err != nil || f.got["contact.rename"]["name"] != "Grandma" || strings.ContainsRune(c.Name, '\a') {
+		t.Fatalf("rename: %+v %v", c, err)
+	}
+	for _, bad := range [][2]string{{"zz", "x"}, {alice, "  "}} {
+		if _, err := svc.RenameContact(bad[0], bad[1]); err == nil {
+			t.Fatalf("rename %q accepted", bad)
+		}
+	}
+	if n, err := svc.SetNearby(true); err != nil || !n.On {
+		t.Fatalf("nearby: %+v %v", n, err)
+	}
+	if n, err := svc.Nearby(); err != nil || !n.On || !n.Available {
+		t.Fatalf("nearby get: %+v %v", n, err)
+	}
+}

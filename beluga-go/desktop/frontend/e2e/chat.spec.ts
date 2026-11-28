@@ -1,5 +1,5 @@
 // G1 + G2 "done when": two people meet, chat, verify and part with no terminal at all, on Go nodes and on Python
-// nodes. e2e/run.sh starts two apps (server mode), Alice's and Bob's, and passes their URLs.
+// nodes. G4: a fresh install starts at the welcome screens and reaches "message sent" from there. e2e/run.sh starts two apps (server mode), Alice's and Bob's, and passes their URLs.
 import { expect, test, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -28,8 +28,16 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.goto(process.env.ALICE_URL!);
   await bob.goto(process.env.BOB_URL!);
 
-  // 1. Alice invites: a QR code and a link from the same invite.
-  await expect(alice.getByRole("heading", { name: "No contacts yet" })).toBeVisible();
+  // 0. Fresh installs start at the welcome screens: a name, then a first friend.
+  for (const [p, name] of [[alice, "Alice"], [bob, "Bob"]] as const) {
+    await expect(p.getByRole("heading", { name: "Welcome to Beluga" })).toBeVisible();
+    await expect(p.getByLabel("What should your friends call you?")).toBeFocused();
+    await p.getByLabel("What should your friends call you?").fill(name);
+    await p.getByRole("button", { name: "Continue" }).click();
+    await expect(p.getByRole("heading", { name: "Add your first friend" })).toBeVisible();
+  }
+
+  // 1. Alice invites from the welcome screen: a QR code and a link from the same invite.
   await alice.getByRole("button", { name: "Invite a friend" }).click();
   const link = alice.getByLabel("Invite link");
   await expect(link).toHaveValue(/^beluga:\/\/invite\//);
@@ -39,14 +47,15 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(alice.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await alice.evaluate(() => navigator.clipboard.readText())).toBe(uri);
   await alice.getByRole("button", { name: "Close" }).click();
+  await expect(alice.getByRole("heading", { name: "No contacts yet" })).toBeVisible();
 
   // 2. Bob adds it with a name of his choosing; both lists update (Alice's through the contact.added event).
-  await bob.getByRole("button", { name: "Add a friend's link" }).click();
+  await bob.getByRole("button", { name: "I have a link" }).click();
   await bob.getByLabel("Invite link from your friend").fill(uri);
   await bob.getByLabel(/Name for them/).fill("Alice");
   await bob.getByRole("button", { name: "Add", exact: true }).click();
   await expect(bob.getByRole("heading", { name: "Alice" })).toBeVisible({ timeout: 20_000 });
-  await expect(alice.getByRole("navigation", { name: "Contacts" }).getByRole("button").nth(2)).toBeVisible({ timeout: 20_000 });
+  await expect(alice.locator(".contact").first()).toBeVisible({ timeout: 20_000 });
 
   // A link that isn't an invite is refused before it reaches the node.
   await bob.getByRole("button", { name: "Add contact" }).click();
@@ -59,7 +68,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await bob.getByLabel("Message to Alice").fill("hi Alice, it's Bob");
   await bob.keyboard.press("Enter");
   await expect(bob.locator(".msg.out .state")).toContainText("Delivered", { timeout: 20_000 });
-  const bobOnAlice = alice.getByRole("navigation", { name: "Contacts" }).getByRole("button").nth(2);
+  const bobOnAlice = alice.locator(".contact").first();
   await expect(bobOnAlice).toContainText("1 unread");
   await bobOnAlice.click();
   await expect(alice.locator(".msg:not(.out) .bubble")).toHaveText("hi Alice, it's Bob");
@@ -67,6 +76,36 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.keyboard.press("Enter");
   await expect(bob.locator(".msg:not(.out) .bubble")).toHaveText("hello <b>Bob</b>", { timeout: 20_000 });
   await expect(bob.locator(".log b")).toHaveCount(0);
+
+  // 3b. Alice gives Bob a name only she sees; Bob's side doesn't change.
+  await expect(alice.getByRole("heading", { name: "Bob" })).toBeVisible();
+  await alice.getByRole("button", { name: "Rename" }).click();
+  await alice.getByLabel("Name", { exact: true }).fill("Bobby");
+  await alice.getByRole("button", { name: "Save" }).click();
+  await expect(alice.getByRole("heading", { name: "Bobby" })).toBeVisible();
+  await expect(contact(alice, "Bobby")).toHaveCount(1);
+  await expect(bob.getByRole("heading", { name: "Alice" })).toBeVisible();
+
+  // 3c. Settings: appearance applies at once and survives a reload; the Nearby switch answers either way.
+  await alice.getByRole("button", { name: "Settings" }).click();
+  await expect(alice.getByLabel("Your name")).toHaveValue("Alice");
+  await alice.getByLabel("Dark").check();
+  await alice.getByLabel("Larger").check();
+  await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(alice.locator("html")).toHaveAttribute("data-text", "larger");
+  const near = alice.getByRole("switch");
+  await expect(near).toHaveAttribute("aria-checked", "false");
+  if (await near.isEnabled()) {
+    // CI machines have no Bluetooth adapter: then the switch stays off and says why.
+    await near.click();
+    await expect(alice.getByRole("dialog").getByRole("alert").or(alice.getByRole("switch", { checked: true }))).toBeVisible();
+    if ((await near.getAttribute("aria-checked")) === "true") await near.click();
+  }
+  await alice.keyboard.press("Escape");
+  await alice.reload();
+  await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(alice.getByRole("heading", { name: "Welcome to Beluga" })).toHaveCount(0);
+  await contact(alice, "Bobby").click();
 
   // 4. Both see the same safety number; Bob marks Alice verified.
   const groups = async (p: Page) => {

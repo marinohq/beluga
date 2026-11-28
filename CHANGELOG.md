@@ -47,6 +47,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Desktop app, first run and Settings (G4):** a fresh install opens on two welcome screens (your name, then
+  a first invite or link; both can be skipped). A Settings dialog sets your name, the **Nearby** switch and the
+  appearance (light/dark/system, two brand accents, three text sizes, a compact contact list; kept in
+  `desktop.toml` next to `tui.toml`). A contact can be renamed (only you see the name). The empty screens show Balu.
+- **Local API (both nodes):** `contact.rename` gives a contact a local name. `nearby.get` and `nearby.set` turn
+  Bluetooth nearby mode on or off while the node runs, and the node remembers the choice (`--nearby` still turns it
+  on at start).
 - **Desktop app `beluga-desktop`** (Wails v3 + Svelte 5, `beluga-go/desktop/`; milestones G1–G2 of the GUI plan): a
   local-API client like the TUI, on the Go or the Python node. It attaches to the node running for the data directory
   or starts `belugad` itself and stops it on exit (also on SIGTERM; on Linux the kernel stops it if the app dies).

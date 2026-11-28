@@ -63,6 +63,8 @@ type Service struct {
 	Notify     func(title, body string)
 	Focused    func() bool
 	OpenFolder func(path string) error
+	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
+	SettingsPath string
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
