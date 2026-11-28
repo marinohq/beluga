@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "catppuccin-macchiato",
+  "name": "Catppuccin Macchiato",
+  "group": "community",
+  "dark": true,
+  "pair": "catppuccin-latte",
+  "roles": {
+    "bg": "#24273a",
+    "panel": "#1e2030",
+    "line": "#494d64",
+    "text": "#cad3f5",
+    "muted": "#a5adcb",
+    "accent": "#8aadf4",
+    "onAccent": "#24273a",
+    "inBubble": "#363a4f",
+    "outBubble": "#8aadf4",
+    "onOutBubble": "#24273a",
+    "me": "#c6a0f6",
+    "ok": "#a6da95",
+    "warn": "#eed49f",
+    "warnBg": "#403f48",
+    "danger": "#ed8796",
+    "focus": "#8aadf4",
+    "hover": "#313549"
+  }
+}

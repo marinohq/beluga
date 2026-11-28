@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "solarized-dark",
+  "name": "Solarized dark",
+  "group": "community",
+  "dark": true,
+  "pair": "solarized-light",
+  "roles": {
+    "bg": "#002b36",
+    "panel": "#073642",
+    "line": "#586e75",
+    "text": "#93a1a1",
+    "muted": "#8d9d9e",
+    "accent": "#4da0da",
+    "onAccent": "#002b36",
+    "inBubble": "#073642",
+    "outBubble": "#4da0da",
+    "onOutBubble": "#002b36",
+    "me": "#d33682",
+    "ok": "#8fa114",
+    "warn": "#be971d",
+    "warnBg": "#19382e",
+    "danger": "#e87876",
+    "focus": "#268bd2",
+    "hover": "#0c343f"
+  }
+}

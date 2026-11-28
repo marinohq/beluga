@@ -1,0 +1,360 @@
+// Package theme is the one colour-theme format shared by the terminal, desktop and Android apps
+// (assets/brand/themes/README.md). A theme is data: named roles, "#rrggbb" values, and a contrast gate every theme
+// must pass, built-in or custom.
+package theme
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+//go:generate sh -c "rm -f builtin/*.json && cp ../../../assets/brand/themes/*.json builtin/"
+
+//go:embed builtin/*.json
+var files embed.FS
+
+const (
+	// Format and Version identify a theme file.
+	Format  = "beluga-theme"
+	Version = 1
+	// AA is the WCAG 2 minimum for body text; Large is the one for large text and graphics.
+	AA    = 4.5
+	Large = 3.0
+	// MaxSize is the largest theme file Parse reads.
+	MaxSize = 16 << 10
+)
+
+// Groups in display order.
+const (
+	GroupBeluga    = "beluga"
+	GroupCommunity = "community"
+	GroupMine      = "mine"
+)
+
+// Roles are the colours of a theme, by what they are used for. Every value is "#rrggbb".
+type Roles struct {
+	Bg          string `json:"bg"`
+	Panel       string `json:"panel"`
+	Line        string `json:"line"`
+	Text        string `json:"text"`
+	Muted       string `json:"muted"`
+	Accent      string `json:"accent"`
+	OnAccent    string `json:"onAccent"`
+	InBubble    string `json:"inBubble"`
+	OutBubble   string `json:"outBubble"`
+	OnOutBubble string `json:"onOutBubble"`
+	Me          string `json:"me"`
+	Ok          string `json:"ok"`
+	Warn        string `json:"warn"`
+	WarnBg      string `json:"warnBg"`
+	Danger      string `json:"danger"`
+	Focus       string `json:"focus"`
+	Hover       string `json:"hover"`
+}
+
+// RoleNames lists every role, in the order the README does.
+var RoleNames = []string{"bg", "panel", "line", "text", "muted", "accent", "onAccent", "inBubble", "outBubble",
+	"onOutBubble", "me", "ok", "warn", "warnBg", "danger", "focus", "hover"}
+
+func (r *Roles) field(name string) *string {
+	switch name {
+	case "bg":
+		return &r.Bg
+	case "panel":
+		return &r.Panel
+	case "line":
+		return &r.Line
+	case "text":
+		return &r.Text
+	case "muted":
+		return &r.Muted
+	case "accent":
+		return &r.Accent
+	case "onAccent":
+		return &r.OnAccent
+	case "inBubble":
+		return &r.InBubble
+	case "outBubble":
+		return &r.OutBubble
+	case "onOutBubble":
+		return &r.OnOutBubble
+	case "me":
+		return &r.Me
+	case "ok":
+		return &r.Ok
+	case "warn":
+		return &r.Warn
+	case "warnBg":
+		return &r.WarnBg
+	case "danger":
+		return &r.Danger
+	case "focus":
+		return &r.Focus
+	case "hover":
+		return &r.Hover
+	}
+	return nil
+}
+
+// Get returns a role's colour, "" for an unknown role.
+func (r Roles) Get(name string) string {
+	if p := r.field(name); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// Theme is one colour theme. Roles is complete: what a custom theme leaves out comes from Inherit.
+type Theme struct {
+	ID      string
+	Name    string
+	Group   string
+	Dark    bool
+	Pair    string // the theme of the other brightness that goes with this one
+	Inherit string // custom themes: the built-in this one starts from
+	Roles   Roles
+}
+
+// file is the JSON form. Roles is a map so that unknown (or differently spelled) role names are refused.
+type file struct {
+	Format  string            `json:"format"`
+	Version int               `json:"version"`
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Group   string            `json:"group"`
+	Dark    *bool             `json:"dark"`
+	Pair    string            `json:"pair"`
+	Inherit string            `json:"inherit"`
+	Roles   map[string]string `json:"roles"`
+}
+
+var (
+	idRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	hexRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+)
+
+// ValidID reports whether s can be a theme ID.
+func ValidID(s string) bool { return idRe.MatchString(s) }
+
+// Parse reads and checks one theme file: the format, every key, every colour and the contrast gate.
+func Parse(b []byte) (Theme, error) {
+	if len(b) > MaxSize {
+		return Theme{}, errors.New("theme: the file is too large")
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	var f file
+	if err := dec.Decode(&f); err != nil {
+		return Theme{}, fmt.Errorf("theme: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Theme{}, errors.New("theme: data after the theme")
+	}
+	if f.Format != Format {
+		return Theme{}, errors.New("theme: not a Beluga theme")
+	}
+	if f.Version != Version {
+		return Theme{}, fmt.Errorf("theme: version %d is not supported (want %d)", f.Version, Version)
+	}
+	t := Theme{ID: f.ID, Name: f.Name, Group: f.Group, Pair: f.Pair, Inherit: f.Inherit}
+	if f.Inherit != "" {
+		p, ok := Lookup(f.Inherit)
+		if !ok {
+			return Theme{}, fmt.Errorf("theme: inherits %q, which is not a built-in theme", f.Inherit)
+		}
+		t.Roles, t.Dark = p.Roles, p.Dark
+	}
+	if f.Dark != nil {
+		t.Dark = *f.Dark
+	}
+	for name, v := range f.Roles {
+		p := t.Roles.field(name)
+		if p == nil {
+			return Theme{}, fmt.Errorf("theme: unknown role %q", name)
+		}
+		*p = strings.ToLower(v)
+	}
+	return t, t.Validate()
+}
+
+// Validate reports why a theme can't be used: a bad ID, name, group or colour, a missing role, or the first failing
+// contrast pair.
+func (t Theme) Validate() error {
+	switch {
+	case !ValidID(t.ID):
+		return fmt.Errorf("theme: %q is not a theme ID (a-z, 0-9 and -, at most 40)", t.ID)
+	case !validName(t.Name):
+		return errors.New("theme: the name is empty, too long or has control characters")
+	case !slices.Contains([]string{GroupBeluga, GroupCommunity, GroupMine}, t.Group):
+		return fmt.Errorf("theme: unknown group %q", t.Group)
+	case t.Pair != "" && !ValidID(t.Pair):
+		return fmt.Errorf("theme: pair %q is not a theme ID", t.Pair)
+	}
+	for _, name := range RoleNames {
+		v := t.Roles.Get(name)
+		if v == "" {
+			return fmt.Errorf("theme: role %s is not set (set it, or inherit a built-in)", name)
+		}
+		if !hexRe.MatchString(v) {
+			return fmt.Errorf("theme: %s = %q: use #rrggbb", name, v)
+		}
+	}
+	if issues := t.Check(); len(issues) > 0 {
+		return errors.New("theme: " + issues[0].String())
+	}
+	return nil
+}
+
+func validName(s string) bool {
+	if strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > 40 || !utf8.ValidString(s) {
+		return false
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
+}
+
+// pairs is the contrast gate (README "Contrast gate").
+var pairs = []struct {
+	fg, bg string
+	least  float64
+}{
+	{"text", "bg", AA}, {"text", "panel", AA}, {"text", "inBubble", AA}, {"muted", "bg", AA}, {"muted", "panel", AA},
+	{"accent", "bg", AA}, {"accent", "panel", AA}, {"onAccent", "accent", AA}, {"onOutBubble", "outBubble", AA},
+	{"ok", "bg", AA}, {"danger", "bg", AA}, {"warn", "warnBg", AA},
+	{"warn", "bg", Large}, {"me", "bg", Large}, {"focus", "bg", Large},
+}
+
+// Issue is one pair that is hard to read.
+type Issue struct {
+	Fg, Bg      string
+	Got, Wanted float64
+}
+
+func (i Issue) String() string {
+	return fmt.Sprintf("%s on %s has contrast %.2f:1 (needs %.1f:1)", i.Fg, i.Bg, i.Got, i.Wanted)
+}
+
+// Check returns every pair below the contrast gate.
+func (t Theme) Check() []Issue {
+	var out []Issue
+	for _, p := range pairs {
+		if r, err := Contrast(t.Roles.Get(p.fg), t.Roles.Get(p.bg)); err != nil || r < p.least {
+			out = append(out, Issue{p.fg, p.bg, r, p.least})
+		}
+	}
+	return out
+}
+
+// Contrast is the WCAG 2 contrast ratio of two "#rrggbb" colours, 1 to 21.
+func Contrast(a, b string) (float64, error) {
+	la, err := luminance(a)
+	if err != nil {
+		return 0, err
+	}
+	lb, err := luminance(b)
+	if err != nil {
+		return 0, err
+	}
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05), nil
+}
+
+func luminance(s string) (float64, error) {
+	if !hexRe.MatchString(s) {
+		return 0, fmt.Errorf("theme: %q is not a #rrggbb colour", s)
+	}
+	n, err := strconv.ParseUint(s[1:], 16, 32)
+	if err != nil {
+		return 0, err
+	}
+	lin := func(v uint64) float64 {
+		c := float64(v&0xff) / 255
+		if c <= 0.03928 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(n>>16) + 0.7152*lin(n>>8) + 0.0722*lin(n), nil
+}
+
+// builtins is parsed once; a broken built-in is a build error the tests catch, so it panics.
+var builtins = load()
+
+func load() []Theme {
+	names, err := files.ReadDir("builtin")
+	if err != nil {
+		panic(err)
+	}
+	var out []Theme
+	for _, n := range names {
+		b, err := files.ReadFile("builtin/" + n.Name())
+		if err != nil {
+			panic(err)
+		}
+		t, err := parseBuiltin(b)
+		if err != nil {
+			panic(n.Name() + ": " + err.Error())
+		}
+		out = append(out, t)
+	}
+	slices.SortFunc(out, compare)
+	return out
+}
+
+// parseBuiltin decodes without the contrast gate or inheritance, so that package init needs no lookup; the tests
+// validate every built-in.
+func parseBuiltin(b []byte) (Theme, error) {
+	var f file
+	if err := json.Unmarshal(b, &f); err != nil {
+		return Theme{}, err
+	}
+	t := Theme{ID: f.ID, Name: f.Name, Group: f.Group, Dark: f.Dark != nil && *f.Dark, Pair: f.Pair}
+	for name, v := range f.Roles {
+		p := t.Roles.field(name)
+		if p == nil {
+			return Theme{}, fmt.Errorf("unknown role %q", name)
+		}
+		*p = v
+	}
+	return t, nil
+}
+
+// compare orders themes for a picker: group by group, Beluga light and dark first, then by name.
+func compare(a, b Theme) int {
+	rank := func(t Theme) int {
+		switch {
+		case t.ID == "beluga-light":
+			return 0
+		case t.ID == "beluga-dark":
+			return 1
+		case t.Group == GroupBeluga:
+			return 2
+		}
+		return 3
+	}
+	if d := rank(a) - rank(b); d != 0 {
+		return d
+	}
+	return strings.Compare(a.Name, b.Name)
+}
+
+// Builtins lists the built-in themes in display order.
+func Builtins() []Theme { return slices.Clone(builtins) }
+
+// Lookup finds a built-in theme by ID.
+func Lookup(id string) (Theme, bool) {
+	i := slices.IndexFunc(builtins, func(t Theme) bool { return t.ID == id })
+	if i < 0 {
+		return Theme{}, false
+	}
+	return builtins[i], true
+}

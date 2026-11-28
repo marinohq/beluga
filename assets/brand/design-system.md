@@ -31,8 +31,31 @@ sans-serif, even in a heading, because it may contain characters Belu Hand can't
 Spacing steps are 4 px apart at the default text size (`space-1` … `space-7`), in rem so the text-size setting scales
 the whole layout. Controls use `radius-md`, dialogs `radius-lg`, badges and switches `radius-pill`.
 
-## Colour roles
+## Colour roles and themes
 
-Every text and background pair meets WCAG AA (4.5:1). The desktop app defines the roles (`--bg`, `--panel`, `--text`,
-`--muted`, `--accent`, `--on-accent`, …) on top of the palette for light and dark. Pure `belu-signal` is too light
-for text on white; use the darker accent for text and filled buttons.
+Colours are semantic roles (`bg`, `panel`, `text`, `muted`, `accent`, `onAccent`, `inBubble`, `outBubble`, …), never
+raw palette values in a component. Each theme in `themes/*.json` fills every role; the desktop page turns them into
+CSS variables (`--bg`, `--on-accent`, …), Android into `Roles`, the TUI into Lip Gloss styles. The format, the role
+table and the contrast gate (WCAG AA, 4.5:1 for text pairs) are in [`themes/README.md`](themes/README.md). Pure
+`belu-signal` is too light for text on white; the Beluga themes use a darker accent for text and filled buttons.
+
+## Motion
+
+Motion says "this is new" or "this opened", nothing more. It must stay smooth on old laptops and cheap phones.
+
+| Token | Value | Use |
+|-------|-------|-----|
+| `--belu-motion-fast` | 120 ms | hover and press, the switch knob, menus, anything leaving, theme change |
+| `--belu-motion-base` | 180 ms | a new message, a dialog or the picture viewer opening |
+| `--belu-motion-slow` | 240 ms | a screen push (Android only) |
+| `--belu-ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | everything entering |
+| `--belu-ease-in` | `cubic-bezier(0.3, 0, 1, 1)` | everything leaving (with `fast`) |
+
+Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` and `ease`.
+
+- Animate only `opacity` and `transform`. Never size, position, `box-shadow`, `filter`, `blur()` or
+  `backdrop-filter`. No infinite animations; a waiting state is a static picture.
+- A new message fades in and rises 0.5 rem, once. History loading, switching conversations and batches of more than
+  three messages don't animate.
+- Never animated: the contact list order, unread badges, presence emotes, progress bars, the composer growing.
+- Reduced motion (the system setting, or Settings > Appearance > Reduce motion) turns every animation off.

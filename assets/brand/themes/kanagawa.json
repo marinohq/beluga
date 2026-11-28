@@ -1,0 +1,27 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "kanagawa",
+  "name": "Kanagawa",
+  "group": "community",
+  "dark": true,
+  "roles": {
+    "bg": "#1f1f28",
+    "panel": "#16161d",
+    "line": "#54546d",
+    "text": "#dcd7ba",
+    "muted": "#a6a69c",
+    "accent": "#7e9cd8",
+    "onAccent": "#1f1f28",
+    "inBubble": "#2a2a37",
+    "outBubble": "#7e9cd8",
+    "onOutBubble": "#1f1f28",
+    "me": "#957fb8",
+    "ok": "#98bb6c",
+    "warn": "#e6c384",
+    "warnBg": "#3b3635",
+    "danger": "#e46876",
+    "focus": "#7e9cd8",
+    "hover": "#2e2e34"
+  }
+}

@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
+  roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
+  19 themes to start with: Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
+  Rosé Pine, Solarized, Everforest, Kanagawa and One Dark. The terminal app now draws from the same files.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
   in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
   restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is

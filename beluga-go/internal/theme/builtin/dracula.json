@@ -1,0 +1,27 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "dracula",
+  "name": "Dracula",
+  "group": "community",
+  "dark": true,
+  "roles": {
+    "bg": "#282a36",
+    "panel": "#21222c",
+    "line": "#6272a4",
+    "text": "#f8f8f2",
+    "muted": "#a4acc4",
+    "accent": "#bd93f9",
+    "onAccent": "#282a36",
+    "inBubble": "#44475a",
+    "outBubble": "#bd93f9",
+    "onOutBubble": "#282a36",
+    "me": "#ff79c6",
+    "ok": "#50fa7b",
+    "warn": "#f1fa8c",
+    "warnBg": "#444742",
+    "danger": "#ff5555",
+    "focus": "#bd93f9",
+    "hover": "#393a45"
+  }
+}

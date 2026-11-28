@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "gruvbox-light",
+  "name": "Gruvbox light",
+  "group": "community",
+  "dark": false,
+  "pair": "gruvbox-dark",
+  "roles": {
+    "bg": "#fbf1c7",
+    "panel": "#f2e5bc",
+    "line": "#d5c4a1",
+    "text": "#3c3836",
+    "muted": "#665c54",
+    "accent": "#076678",
+    "onAccent": "#fbf1c7",
+    "inBubble": "#ebdbb2",
+    "outBubble": "#076678",
+    "onOutBubble": "#fbf1c7",
+    "me": "#8f3f71",
+    "ok": "#6d680d",
+    "warn": "#88580d",
+    "warnBg": "#f1e0ae",
+    "danger": "#9d0006",
+    "focus": "#076678",
+    "hover": "#ece2bb"
+  }
+}

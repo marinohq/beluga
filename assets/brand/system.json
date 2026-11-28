@@ -8,5 +8,7 @@
   "leading": { "display": 1.15, "body": 1.45 },
   "weight": { "regular": 400, "strong": 600 },
   "space_rem": { "1": 0.25, "2": 0.5, "3": 0.75, "4": 1, "5": 1.5, "6": 2, "7": 3 },
-  "radius_rem": { "sm": 0.4, "md": 0.6, "lg": 0.9, "pill": 999 }
+  "radius_rem": { "sm": 0.4, "md": 0.6, "lg": 0.9, "pill": 999 },
+  "motion_ms": { "fast": 120, "base": 180, "slow": 240 },
+  "ease": { "out": [0.2, 0, 0, 1], "in": [0.3, 0, 1, 1] }
 }

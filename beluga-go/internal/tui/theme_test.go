@@ -3,8 +3,11 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/marinohq/beluga/beluga-go/internal/theme"
 )
 
 func TestBuiltinThemesReadable(t *testing.T) {
@@ -79,5 +82,33 @@ func TestConfigRejectsUnknownKeysAndNewerVersions(t *testing.T) {
 	_ = os.WriteFile(p, []byte("version = 99\n"), 0o600)
 	if _, err := LoadConfig(p); err == nil {
 		t.Fatal("newer version accepted")
+	}
+}
+
+// The palettes are the shared themes (assets/brand/themes); the terminal app adds only what a terminal needs.
+func TestBuiltinThemesAreTheSharedOnes(t *testing.T) {
+	t.Parallel()
+	for _, s := range theme.Builtins() {
+		got, _, err := LookupTheme(s.ID, "")
+		if err != nil {
+			t.Errorf("%s: %v", s.ID, err)
+			continue
+		}
+		if got.Name != s.ID || got.Dark != s.Dark || got.Base != s.Roles.Bg || got.Surface != s.Roles.InBubble ||
+			got.Text != s.Roles.Text || got.Accent != s.Roles.Accent || got.Good != s.Roles.Ok || got.Bad != s.Roles.Danger {
+			t.Errorf("%s: %+v is not %+v", s.ID, got, s.Roles)
+		}
+	}
+	// Names that older tui.toml files and custom themes use.
+	for old, id := range map[string]string{"balu": "beluga-dark", "balu-light": "beluga-light"} {
+		a, _, err := LookupTheme(old, "")
+		b, _, _ := LookupTheme(id, "")
+		b.Name = old
+		if err != nil || a != b {
+			t.Errorf("%s: %+v, want the colours of %s (%v)", old, a, id, err)
+		}
+		if slices.Contains(ThemeNames(), id) {
+			t.Errorf("%s is listed twice, as %s too", old, id)
+		}
 	}
 }
