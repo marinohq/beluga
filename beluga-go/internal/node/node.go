@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,10 +85,31 @@ type Message struct{ store.Message }
 // Public is the API view of a message (spec/local-api.md).
 func (m Message) Public() map[string]any {
 	id, _ := identity.NodeIDOf(m.Contact) //nolint:errcheck // keys are validated before messages exist
-	return map[string]any{
+	out := map[string]any{
 		"id": hex.EncodeToString(m.ID), "contact": identity.Short(id), "outgoing": m.Outgoing,
 		"text": m.Text, "sent_at_ms": m.SentAtMS, "state": m.State,
 	}
+	if f := m.File; f != nil {
+		file := map[string]any{"name": f.Name, "size": f.Size, "mime": mimeOf(f.Name)}
+		if f.Path != "" {
+			file["path"] = f.Path
+		}
+		if f.Transfer != "" {
+			file["transfer"] = f.Transfer
+		}
+		out["file"] = file
+	}
+	return out
+}
+
+// mimeOf guesses a file's media type from its name's extension, without parameters; "" when unknown. Apps use it
+// to choose how to show the file, never to trust its content.
+func mimeOf(name string) string {
+	t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = t[:i]
+	}
+	return t
 }
 
 // Node is a running Beluga peer.
@@ -103,6 +126,7 @@ type Node struct {
 	incoming      map[string]int       // guarded by mu; open incoming transfers per contact
 	incomingTotal int                  // guarded by mu
 	offers        map[string]chan bool // guarded by mu; incoming files waiting for the user, by transfer ID
+	sendingItems  map[string]bool      // guarded by mu; outgoing file items with a transfer running, by hex ID
 	pairSecrets   map[string][]byte    // guarded by mu; per contact (hex public key), for LAN beacons
 	relays        relays               // guarded by mu
 
@@ -151,6 +175,12 @@ func New(cfg Config) (*Node, error) {
 		stop()
 		return nil, err
 	}
+	// A transfer doesn't outlive the node: files still "sending" from the last run wait to be sent again.
+	if _, err := st.ResumeSending(life); err != nil {
+		_ = st.Close()
+		stop()
+		return nil, err
+	}
 	sh, err := filex.LoadShareConfig(cfg.DataDir)
 	if err != nil {
 		stop()
@@ -169,7 +199,7 @@ func New(cfg Config) (*Node, error) {
 	}
 	n := &Node{
 		cfg: cfg, id: id, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, offers: map[string]chan bool{}, pairSecrets: map[string][]byte{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		incoming: map[string]int{}, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})
@@ -580,7 +610,8 @@ func (n *Node) find(ref string) (store.Contact, error) {
 	return c, nil
 }
 
-// SendFile sends one file to a contact.
+// SendFile sends one file to a contact. The file becomes an item of the conversation first (state "sending"), so
+// the apps show it at once; it ends delivered, or failed when the contact can't be reached or the transfer breaks.
 func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
 	c, err := n.find(ref)
 	if err != nil {
@@ -590,33 +621,168 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil, userErr("not a regular file")
 	}
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	item := store.Message{
+		ID: id, Contact: c.Pub, Outgoing: true, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateSending, //nolint:gosec // wall clock is after 1970
+		File: &store.File{Name: filepath.Base(path), Size: uint64(fi.Size()), Path: path, Transfer: randHex(8)}, //nolint:gosec // a regular file's size is not negative
+	}
+	if _, err := n.store.AddMessage(ctx, item); err != nil {
+		return nil, err
+	}
+	n.events.emit("chat.sent", Event{"message": Message{item}.Public()})
+	return n.sendItem(ctx, c, item)
+}
+
+// RetryFile sends a waiting or failed outgoing file item again now, as the same item. The outbox does this by itself
+// for waiting items when the contact shows up; this is the user's "try now".
+func (n *Node) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
+	c, err := n.find(ref)
 	if err != nil {
 		return nil, err
 	}
+	mid, err := hex.DecodeString(id)
+	if err != nil {
+		return nil, userErr("no such file")
+	}
+	m, err := n.store.GetMessage(ctx, c.Pub, mid)
+	if err != nil || m.File == nil || !m.Outgoing || m.File.Path == "" {
+		return nil, userErr("no such file")
+	}
+	if m.State != store.StateFailed && m.State != store.StateWaiting {
+		return nil, userErr("only a file that wasn't sent can be sent again")
+	}
+	return n.resend(ctx, c, m)
+}
+
+// resend claims a waiting or failed item (one transfer per item at a time), marks it sending and runs it.
+func (n *Node) resend(ctx context.Context, c store.Contact, m store.Message) (map[string]any, error) {
+	if !n.claimItem(m.ID) {
+		return nil, userErr("that file is being sent right now")
+	}
+	if fi, err := os.Stat(m.File.Path); err != nil || !fi.Mode().IsRegular() {
+		n.releaseItem(m.ID)
+		n.setItemState(c.Pub, m.ID, store.StateFailed)
+		return nil, userErr("the file is no longer there")
+	}
+	id := m.ID
+	m, err := n.store.Update(ctx, c.Pub, id, func(m *store.Message) {
+		m.State = store.StateSending
+		m.File.Transfer = randHex(8)
+	})
+	if err != nil {
+		n.releaseItem(id)
+		return nil, err
+	}
+	n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+	return n.sendClaimed(ctx, c, m)
+}
+
+func (n *Node) claimItem(id []byte) bool {
+	k := hex.EncodeToString(id)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.sendingItems[k] {
+		return false
+	}
+	n.sendingItems[k] = true
+	return true
+}
+
+func (n *Node) releaseItem(id []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.sendingItems, hex.EncodeToString(id))
+}
+
+// maxFileAttempts is how many broken transfers of one item the outbox retries before it gives up (failed).
+const maxFileAttempts = 5
+
+// sendItem runs the transfer of a new outgoing file item.
+func (n *Node) sendItem(ctx context.Context, c store.Contact, item store.Message) (map[string]any, error) {
+	if !n.claimItem(item.ID) {
+		return nil, userErr("that file is being sent right now")
+	}
+	return n.sendClaimed(ctx, c, item)
+}
+
+// sendClaimed runs the transfer of a claimed item that is "sending". It ends delivered; waiting when the contact
+// can't be reached or the transfer broke (the outbox tries again when the contact shows up); or failed when the
+// contact declined or the transfer broke too often.
+func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Message) (map[string]any, error) {
+	defer n.releaseItem(item.ID)
+	tid, id, path := item.File.Transfer, hex.EncodeToString(item.ID), item.File.Path
+	who := cmp.Or(c.Name, "your contact")
+	fail := func(state, msg string, broke bool) (map[string]any, error) {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "out", "id": id})
+		m, err := n.store.Update(n.life, c.Pub, item.ID, func(m *store.Message) {
+			if broke {
+				m.File.Attempts++
+				if m.File.Attempts >= maxFileAttempts {
+					state = store.StateFailed
+				}
+			}
+			m.State = state
+		})
+		if err == nil {
+			n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+		}
+		if state == store.StateWaiting {
+			// Waiting is normal (design rule 4), like a pending message: not an error.
+			n.wait(c.Pub)
+			slog.Debug("file waits for its contact", "why", msg)
+			return map[string]any{
+				"transfer": tid, "name": item.File.Name, "size": item.File.Size, "contact": c.Short(), "id": id,
+				"state": store.StateWaiting,
+			}, nil
+		}
+		return nil, userErr(msg)
+	}
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	if err != nil {
+		return fail(store.StateWaiting, who+" can't be reached right now; the file goes when they're back", false)
+	}
 	defer func() { _ = s.Close() }()
-	tid := randHex(8)
 	// file.started names the transfer before its progress events, so apps can label them (local-api.md).
 	n.events.emit("file.started", Event{
-		"transfer": tid, "direction": "out", "contact": c.Short(), "name": filepath.Base(path), "size": fi.Size(),
+		"transfer": tid, "direction": "out", "contact": c.Short(), "name": item.File.Name,
+		"size": int64(item.File.Size), "id": id, //nolint:gosec // a file size fits
 	})
 	offer, err := filex.SendFile(s, path, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
-		n.events.emit("file.failed", Event{"transfer": tid, "direction": "out"})
 		if errors.Is(err, filex.ErrDeclined) {
-			return nil, userErr("transfer failed: peer declined the file")
+			return fail(store.StateFailed, "transfer failed: peer declined the file", false)
 		}
-		return nil, userErr("transfer failed")
+		return fail(store.StateWaiting, "transfer failed; it goes again when "+who+" is back", true)
 	}
-	out := map[string]any{"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short()}
+	n.setItemState(c.Pub, item.ID, store.StateDelivered)
+	out := map[string]any{
+		"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short(), "id": id,
+		"state": store.StateDelivered,
+	}
 	ev := Event{"direction": "out"}
 	for k, v := range out {
 		ev[k] = v
 	}
 	n.events.emit("file.done", ev)
 	return out, nil
+}
+
+// setItemState records a file item's new state and tells the apps (chat.state).
+func (n *Node) setItemState(pub, id []byte, state string) {
+	m, err := n.store.Update(n.life, pub, id, func(m *store.Message) { m.State = state })
+	if err != nil {
+		slog.Debug("file item state", "err", err)
+		return
+	}
+	n.events.emit("chat.state", Event{"message": Message{m}.Public()})
 }
 
 // History returns the last historyLimit messages with a contact, oldest first.
@@ -658,7 +824,7 @@ func (n *Node) guard(serve func(s stream, pub []byte) error) network.StreamHandl
 			return
 		}
 		s.ExtendDeadline()
-		if err := serve(s, pub); err != nil {
+		if err := serve(s, pub); err != nil && !errors.Is(err, filex.ErrWeDeclined) {
 			slog.Debug("stream ended", "proto", raw.Protocol(), "peer", pid.ShortString(), "err", err)
 			_ = raw.Reset()
 			return
@@ -761,10 +927,31 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return err
 	}
+	// The file becomes an item of the conversation, like a message (local-api.md).
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return err
+	}
+	item := store.Message{
+		ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
+		File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
+	}
+	stored := true
+	if _, err := n.store.AddMessage(n.life, item); err != nil {
+		slog.Warn("could not record a received file", "err", err)
+		stored = false
+	}
 	n.events.emit("file.done", Event{
 		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
-		"size": offer.Size, "path": path,
+		"size": offer.Size, "path": path, "id": hex.EncodeToString(id),
 	})
+	name := ""
+	if c, ok := n.store.Get(pub); ok {
+		name = c.Name
+	}
+	if stored { // an item the history doesn't have would vanish on the next reload
+		n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name})
+	}
 	return nil
 }
 

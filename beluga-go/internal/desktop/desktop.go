@@ -68,6 +68,7 @@ type Service struct {
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
+	files     files
 }
 
 func (s *Service) Info() (Info, error) {
@@ -106,7 +107,7 @@ func (s *Service) History(short string) ([]client.Message, error) {
 		return nil, err
 	}
 	for i := range r.Messages {
-		r.Messages[i].Text = client.Clean(r.Messages[i].Text, true)
+		s.track(&r.Messages[i])
 	}
 	if r.Messages == nil {
 		r.Messages = []client.Message{}
@@ -132,7 +133,7 @@ func (s *Service) Send(short, text string) (client.Message, error) {
 	if err := s.API.Call("chat.send", map[string]any{"contact": short, "text": text}, &m); err != nil {
 		return client.Message{}, err
 	}
-	m.Text = client.Clean(m.Text, true)
+	s.track(&m)
 	return m, nil
 }
 
@@ -148,6 +149,12 @@ func (s *Service) Forward(ev client.Events) {
 		e, ok := convert(raw)
 		if !ok {
 			continue
+		}
+		if e.Message != nil {
+			s.track(e.Message)
+		}
+		if e.Type == "contact.removed" && e.Contact != nil {
+			s.files.drop(e.Contact.Short)
 		}
 		if e.Type == "file.done" && e.Direction == "in" {
 			if p, _ := raw["path"].(string); p != "" {
@@ -183,8 +190,7 @@ func convert(raw map[string]any) (Event, bool) {
 		if !decode(raw["message"], &m) {
 			return e, false
 		}
-		m.Text = client.Clean(m.Text, true)
-		e.Message = &m
+		e.Message = &m // Forward cleans it (track)
 		name, _ := raw["name"].(string)
 		e.Name = client.Clean(name, false)
 	case "file.offer", "file.started", "file.progress", "file.done", "file.failed":
@@ -215,6 +221,10 @@ func (s *Service) notify(e Event) {
 	}
 	switch e.Type {
 	case "chat.message":
+		if e.Message != nil && e.Message.File != nil {
+			s.Notify(cmp.Or(e.Name, "A contact")+" sent you a file", "")
+			return
+		}
 		s.Notify("New message from "+cmp.Or(e.Name, "a contact"), "")
 	case "file.offer":
 		s.Notify(cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")

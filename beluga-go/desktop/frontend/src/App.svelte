@@ -16,6 +16,7 @@
     applyEvent,
     totalUnread,
     transfersFor,
+    progressOf,
     emptyState,
     mergeHistory,
     removeContact,
@@ -24,6 +25,7 @@
     upsertMessage,
     type ChatState,
     type Contact,
+    type Message,
   } from "./lib/chat";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
@@ -69,6 +71,22 @@
   async function show(id: string) {
     try {
       await node.showDownload(id);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function retryFile(m: Message) {
+    try {
+      await node.retryFile(m.contact, m.id);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function showFile(m: Message) {
+    try {
+      await node.showFile(m.contact, m.id);
     } catch (e) {
       error = node.errorText(e);
     }
@@ -174,6 +192,9 @@
         onpick={pick}
         onanswer={answer}
         onshow={show}
+        progress={(m) => progressOf(st, m)}
+        onretry={retryFile}
+        onshowfile={showFile}
         disabled={!!st.stopped}
       />
     {:else}

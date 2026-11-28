@@ -320,14 +320,23 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			ms, _ := r["messages"].([]any)
 			for _, x := range ms {
 				m, _ := x.(map[string]any)
-				who, waiting := n.of(m["contact"]), ""
+				who, note := n.of(m["contact"]), ""
 				if m["outgoing"] == true {
 					who = "me"
+					switch m["state"] {
+					case "pending", "waiting":
+						note = "  (waiting)"
+					case "sending":
+						note = "  (sending)"
+					case "failed":
+						note = "  (not sent)"
+					}
 				}
-				if m["state"] == "pending" {
-					waiting = "  (waiting)"
+				body := m["text"]
+				if f, ok := m["file"].(map[string]any); ok {
+					body = fmt.Sprintf("[file: %v, %s]", f["name"], size(f["size"]))
 				}
-				fmt.Printf("[%s] %v: %v%s\n", clock(m["sent_at_ms"]), who, m["text"], waiting)
+				fmt.Printf("[%s] %v: %v%s\n", clock(m["sent_at_ms"]), who, body, note)
 			}
 		}, nil
 	case "file":
@@ -339,6 +348,10 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			return "", nil, nil, err
 		}
 		return "file.send", map[string]any{"contact": args[0], "path": abs}, func(r map[string]any, n *names) {
+			if r["state"] == "waiting" {
+				fmt.Printf("%s is offline: %v (%s) goes when they're back\n", n.of(r["contact"]), r["name"], size(r["size"]))
+				return
+			}
 			fmt.Printf("sent %v (%s) to %s\n", r["name"], size(r["size"]), n.of(r["contact"]))
 		}, nil
 	case "share":

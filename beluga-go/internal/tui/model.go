@@ -237,6 +237,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.notify(lvlErr, "Couldn't send "+clean(msg.name, false)+": "+strings.TrimPrefix(msg.err.Error(), "node: "))
 		}
+		if msg.waiting {
+			return m, m.notify(lvlInfo, clean(msg.name, false)+" waits: it goes when your contact is back")
+		}
 		return m, m.notify(lvlOK, "Sent "+clean(msg.name, false))
 	case acceptedMsg:
 		if msg.err != nil {

@@ -43,7 +43,8 @@ Default data directories (override with `--data`):
 | `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
 | `chat.history` | `{contact}` | `{messages: [Message]}`, the last 1000, oldest first. Go keeps history in its store across restarts; Python keeps it in memory |
-| `file.send` | `{contact, path}` | `{transfer, name, size, contact}`, after FILE_DONE. Waits up to 10 minutes if the contact's node asks its user first |
+| `file.send` | `{contact, path}` | `{transfer, name, size, contact, id, state}` when the attempt ends. The file is an item of the conversation from the start (`id` is its `Message`, below). `state` is `delivered`, or `waiting` when the contact couldn't be reached or the transfer broke: the node keeps the item and sends it by itself when the contact shows up (like a pending message, `chat.state` events), which is not an error. An error when retrying can't help: the contact declined (the item is then `failed`), or a transfer of it broke 5 times. Waits up to 10 minutes if the contact's node asks its user first |
+| `file.retry` | `{contact, id}` | like `file.send`; sends a `waiting` or `failed` outgoing file item again now ("try now"), as the same item (`sending` again, with a new `transfer`). An error if the item is not such a file, its file is gone (it becomes `failed`), or it is being sent right now |
 | `file.accept` | `{transfer, accept: bool}` | `{transfer, accept}`; answers a `file.offer` event. An error if no such offer is waiting |
 | `share.set` | `{path: text or null}` | `{root: text or null}`; shares that folder (null stops sharing) |
 | `share.allow` | `{contact, allow: bool}` | `{contact: short, allowed: bool}` |
@@ -55,10 +56,20 @@ Default data directories (override with `--data`):
 
 ```
 Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool}
-Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text}
-          state: "pending" or "delivered" (outgoing), "received" (incoming)
+Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text, file?: File}
+          state: "pending" or "delivered" (outgoing), "received" (incoming);
+                 file items: "sending", then "delivered", "waiting" or "failed" (outgoing), "received" (incoming)
+File    = {name: text, size: int, mime: text, path?: text, transfer?: text}
 Entry   = {name: text, dir: bool, size: int, mtime: int}
 ```
+
+A **file item** is a `Message` with `file` set and `text` "": every file sent with `file.send` or received through
+FILE_OFFER becomes one, so apps show files in the conversation, in order with the messages. It is local to each node:
+nothing about it goes on the wire beyond the transfer itself (app-protocol §5.3), and each side gives it its own `id`
+and `sent_at_ms` (the receiver's is when the file arrived). `path` is where the file is on this machine: the sender's
+original, or where the receiver saved it. `mime` is guessed from the name's extension ("" when unknown); apps use it
+to choose a preview and never trust the content because of it. `transfer` links the item to the `file.*` events. A
+file still `sending` when the node stops is `waiting` at its next start, and goes when its contact shows up. Files fetched with `share.get` are not items.
 
 `online` is what this node knows about its own link to the contact; nothing is announced to anyone. Go: a libp2p
 connection to it is open (direct or relayed). Python, which has one connection per stream: a stream with it succeeded
@@ -88,10 +99,10 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `chat.sent` | `message: Message`, when the user sent it (usually `pending` until the ACK) |
 | `chat.state` | `message: Message`, when an outgoing message changed state (it was delivered) |
 | `file.offer` | `transfer, contact, name, size`, and `from` (the contact's name): an incoming file above 25 MiB waits for `file.accept`, at most 10 minutes, then is declined |
-| `file.started` | `transfer, direction ("out"), contact, name, size`, when an outgoing transfer begins (after the stream to the contact opened), before its first `file.progress` |
+| `file.started` | `transfer, direction ("out"), contact, name, size, id` (the file item), when an outgoing transfer begins (after the stream to the contact opened), before its first `file.progress` |
 | `file.progress` | `transfer, direction ("in" or "out"), done, total` |
-| `file.done` | `transfer, direction, contact, name, size`, and `path` for incoming files |
-| `file.failed` | `transfer, direction`, and `contact` for incoming files (also when the user declined an offer) |
+| `file.done` | `transfer, direction, contact, name, size`, `id` (the file item; not for `share.get`), and `path` for incoming files. An incoming file item also comes as `chat.message`; an outgoing one as `chat.sent` when it starts and `chat.state` when it ends |
+| `file.failed` | `transfer, direction`, `id` for outgoing file items, and `contact` for incoming files (also when the user declined an offer) |
 
 A slow subscriber loses events instead of slowing the node (each subscriber has a bounded queue).
 

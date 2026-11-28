@@ -207,16 +207,19 @@ func Decline(rw io.ReadWriter, offer *wire.FileOffer, why string) error {
 	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false}); err != nil {
 		return err
 	}
-	return fmt.Errorf("filex: declined: %s", why)
+	return fmt.Errorf("%w: %s", ErrWeDeclined, why)
 }
+
+// ErrWeDeclined: this side refused an offer and told the sender. The stream should be closed, not reset, so the
+// sender reads the answer (a reset can overtake it, and the sender would then try again).
+var ErrWeDeclined = errors.New("filex: declined")
 
 // ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4).
 func ReceiveOffer(
 	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress,
 ) (string, *wire.FileOffer, error) {
 	if offer.Size > maxSize {
-		_ = send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false})
-		return "", offer, fmt.Errorf("filex: offer above the local size limit")
+		return "", offer, Decline(rw, offer, "above the local size limit")
 	}
 	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
 		return "", offer, err

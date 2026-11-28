@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,12 +22,19 @@ func TestBackupExportRestore(t *testing.T) {
 	if _, err := b.Verify(ctx, "alice", true); err != nil {
 		t.Fatal(err)
 	}
+	pic := filepath.Join(t.TempDir(), "pic.png")
+	if err := os.WriteFile(pic, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SendFile(ctx, "alice", pic); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "bob.beluga-backup")
 	r, err := b.ExportBackup(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r["contacts"] != 1 || r["messages"] != 1 {
+	if r["contacts"] != 1 || r["messages"] != 2 {
 		t.Fatalf("export: %v", r)
 	}
 	if _, err := b.ExportBackup(ctx, path); err == nil || !strings.Contains(err.Error(), "exists") {
@@ -39,7 +47,7 @@ func TestBackupExportRestore(t *testing.T) {
 	if _, _, err := Restore(ctx, dir, nil, data, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"); err == nil {
 		t.Fatal("restored with a wrong code")
 	}
-	if nc, nm, err := Restore(ctx, dir, []byte("new passphrase"), data, code); err != nil || nc != 1 || nm != 1 {
+	if nc, nm, err := Restore(ctx, dir, []byte("new passphrase"), data, code); err != nil || nc != 1 || nm != 2 {
 		t.Fatalf("restore: %d %d %v", nc, nm, err)
 	}
 	if _, _, err := Restore(ctx, dir, nil, data, code); err == nil {
@@ -62,8 +70,11 @@ func TestBackupExportRestore(t *testing.T) {
 		t.Fatalf("contact: %+v %v", c, err)
 	}
 	hist, err := nb.History("alice")
-	if err != nil || len(hist) != 1 || hist[0].Text != "before the backup" {
+	if err != nil || len(hist) != 2 || hist[0].Text != "before the backup" {
 		t.Fatalf("history: %v %v", hist, err)
+	}
+	if f := hist[1].File; f == nil || f.Name != "pic.png" || f.Path != pic || hist[1].State != "delivered" {
+		t.Fatalf("the file item lost its attachment in the backup: %+v", hist[1])
 	}
 	// The restored node still reaches alice, who knows it by the same key.
 	if m, err := nb.SendChat(ctx, "alice", "after the restore"); err != nil || m.State != "delivered" {

@@ -68,6 +68,8 @@ export async function copy(text: string): Promise<boolean> {
 export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(short);
 export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);
 export const showDownload = (transfer: string): Promise<void> => Beluga.ShowDownload(transfer);
+export const showFile = (short: string, id: string): Promise<void> => Beluga.ShowFile(short, id);
+export const retryFile = (short: string, id: string): Promise<void> => Beluga.RetryFile(short, id);
 export const setUnread = (n: number): Promise<void> => Beluga.SetUnread(n);
 
 // G4: first run, the Nearby switch, local names, appearance.

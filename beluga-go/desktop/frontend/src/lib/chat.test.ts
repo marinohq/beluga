@@ -11,6 +11,8 @@ import {
   select,
   sortContacts,
   stateLabel,
+  progressOf,
+  mediaURL,
   upsertMessage,
   type ChatState,
   type Contact,
@@ -93,12 +95,13 @@ describe("chat state", () => {
     expect(totalUnread(s)).toBe(2); // the offer and the arrival
   });
 
-  it("learns the contact of a small incoming file only when it is done", () => {
+  it("learns the contact of a small incoming file only when it is done, then leaves it to the file item", () => {
     const t = "1111111111111111";
     let s = applyEvent(emptyState(), { type: "file.progress", transfer: t, direction: "in", done: 1, total: 2 });
     expect(transfersFor(s, alice.short)).toHaveLength(0);
     s = applyEvent(s, { type: "file.done", transfer: t, direction: "in", short: alice.short, name: "x.txt", size: 2 });
-    expect(transfersFor(s, alice.short).map((x) => x.name)).toEqual(["x.txt"]);
+    expect(s.transfers[t]).toMatchObject({ short: alice.short, status: "done" });
+    expect(transfersFor(s, alice.short)).toHaveLength(0); // the chat.message file item shows it
   });
 
   it("shows declines, failures and errors", () => {
@@ -110,10 +113,19 @@ describe("chat state", () => {
     s = applyEvent(s, { type: "file.failed", transfer: t, direction: "out" });
     expect(s.transfers[t].status).toBe("failed");
     s = applyEvent(s, { type: "file.error", short: bob.short, name: "c", error: "transfer failed" });
-    expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([
-      ["b", "failed", ""],
-      ["c", "failed", "transfer failed"],
-    ]);
+    // The failed send "b" is a file item with Retry; only the send that never became one stays in the list.
+    expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([["c", "failed", "transfer failed"]]);
+  });
+
+  it("links a sending file item to its progress", () => {
+    const t = "3333333333333333";
+    const item = msg("f", 1, { outgoing: true, state: "sending", file: { name: "a.png", size: 10, mime: "image/png", transfer: t } });
+    let s = applyEvent(emptyState(), { type: "chat.sent", message: item });
+    expect(progressOf(s, item)).toBeUndefined();
+    s = applyEvent(s, { type: "file.progress", transfer: t, direction: "out", done: 4, total: 10 });
+    expect(progressOf(s, item)).toMatchObject({ done: 4, size: 10, status: "active" });
+    expect(progressOf(s, { ...item, state: "delivered" })).toBeUndefined();
+    expect(mediaURL(item)).toBe(`/media/${item.contact}/${item.id}`);
   });
 
   it("marks the node stopped", () => {
@@ -123,6 +135,11 @@ describe("chat state", () => {
   it("explains pending instead of showing an error", () => {
     expect(stateLabel(msg("x", 1, { outgoing: true, state: "pending" }), "Alice")).toBe("Waiting for Alice to come online");
     expect(stateLabel(msg("x", 1), "Alice")).toBe("");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "failed" }), "Alice")).toBe("Not sent");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "waiting" }), "Alice")).toBe("Waiting for Alice to come online");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "weird" }), "Alice")).toBe("");
+    const file = { name: "a", size: 1, mime: "" };
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "delivered", file }), "Alice")).toBe("Sent");
   });
 });
 

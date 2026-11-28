@@ -113,6 +113,10 @@ async def _file_send(node: Node, p: dict[str, Any]) -> Any:
     return await node.send_file(_str(p, "contact"), path)
 
 
+async def _file_retry(node: Node, p: dict[str, Any]) -> Any:
+    return await node.retry_file(_str(p, "contact"), _str(p, "id"))
+
+
 async def _profile_set(node: Node, p: dict[str, Any]) -> Any:
     name = p.get("name")
     if not isinstance(name, str):
@@ -178,6 +182,7 @@ METHODS: dict[str, Handler] = {
     "chat.send": _chat_send,
     "chat.history": _chat_history,
     "file.send": _file_send,
+    "file.retry": _file_retry,
     "file.accept": _file_accept,
     "profile.set": _profile_set,
     "share.set": _share_set,

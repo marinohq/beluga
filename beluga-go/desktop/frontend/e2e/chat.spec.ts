@@ -17,6 +17,8 @@ function bobCLI(...args: string[]): Promise<string> {
   );
 }
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+// A 1×1 PNG: enough for the webview to decode it.
+const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const contact = (p: Page, name: string) => p.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: new RegExp(name) });
 
@@ -143,12 +145,27 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   });
   await offer.getByRole("button", { name: "Accept" }).click();
   await sending;
-  await expect(offer).toContainText("Received · 100 MiB", { timeout: 60_000 });
-  await expect(offer.getByRole("button", { name: "Show in folder" })).toBeVisible();
+  // Once it arrived, the file is an item of the conversation (local-api.md "file item"), not a transfer row.
+  const got = alice.getByRole("log").getByRole("listitem").filter({ hasText: "holiday.bin" });
+  await expect(got).toContainText("100 MiB", { timeout: 60_000 });
+  await expect(got.getByRole("button", { name: "Show in folder" })).toBeVisible();
+  await expect(offer).toHaveCount(0);
   expect(await alice.evaluate(() => (window as unknown as { sawProgress: boolean }).sawProgress)).toBe(true);
   expect(sha(readFileSync(join(process.env.ALICE_DATA!, "downloads", "holiday.bin")))).toBe(sha(data));
-  const sent = bob.getByRole("list", { name: "Files" }).getByRole("listitem").filter({ hasText: "holiday.bin" });
-  await expect(sent).toContainText("Sent · 100 MiB");
+  const sent = bob.getByRole("log").getByRole("listitem").filter({ hasText: "holiday.bin" });
+  await expect(sent).toContainText("Sent");
+
+  // 5b. A picture shows inline, from the app's checked media route, and opens full-window.
+  const pic = join(dir, "dot.png");
+  writeFileSync(pic, Buffer.from(PNG_1PX, "base64"));
+  await bobCLI("file", "Alice", pic);
+  const picture = alice.getByRole("button", { name: /^Picture dot\.png/ });
+  await expect(picture).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => picture.locator("img").evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await picture.click();
+  await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toBeVisible();
+  await alice.keyboard.press("Escape");
+  await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toHaveCount(0);
 
   // 6. Bob removes Alice: she disappears with the conversation.
   await bob.getByRole("button", { name: "Remove", exact: true }).click();

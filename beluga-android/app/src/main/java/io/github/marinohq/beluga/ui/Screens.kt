@@ -61,10 +61,11 @@ import io.github.marinohq.beluga.core.AppState
 import io.github.marinohq.beluga.core.Beluga
 import io.github.marinohq.beluga.core.Contact
 import io.github.marinohq.beluga.core.Message
+import io.github.marinohq.beluga.core.Progress
+import io.github.marinohq.beluga.core.stateLabel
 import io.github.marinohq.beluga.core.Safety
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -94,7 +95,8 @@ fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deep
                 screen = next
             }
             else -> {
-                if (screen != Screen.Home) BackHandler { screen = Screen.Home }
+                // Back from a chat also closes it for the unread count (ux-audit §1 #2).
+                if (screen != Screen.Home) BackHandler { beluga.open = null; screen = Screen.Home }
                 when (val s = screen) {
                     Screen.Home -> Home(st, beluga) { screen = it }
                     is Screen.Chat -> Chat(st, beluga, s.short, go = { screen = it })
@@ -116,7 +118,7 @@ fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deep
             val scope = rememberCoroutineScope()
             fun answer(accept: Boolean) = scope.launch {
                 runCatching { beluga.call("file.accept", JSONObject().put("transfer", o.transfer).put("accept", accept)) }
-                beluga.dropOffer(o.transfer)
+                beluga.dropOffer(o.transfer, declinedByUser = !accept)
             }
             AlertDialog(
                 onDismissRequest = {},
@@ -271,18 +273,11 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
         beluga.markRead(short)
         if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1)
     }
+    // The copy (and photo re-encode) and the transfer run in the app's scope, off the main thread (Beluga.sendFile).
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            try {
-                val f = copyToCache(context, uri)
-                beluga.notice("Sending ${f.name}…")
-                beluga.call("file.send", JSONObject().put("contact", short).put("path", f.path))
-                f.delete()
-            } catch (e: Exception) {
-                beluga.notice(e.message ?: "The file could not be sent.")
-            }
-        }
+        if (uri != null) beluga.sendFile(short, uri)
     }
+    var viewing by remember { mutableStateOf<Message?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
@@ -313,7 +308,14 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
         } else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.s3), state = list, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 item { Spacer(Modifier.height(Space.s2)) }
-                items(messages, key = { it.id }) { m -> Bubble(m, contact, time) }
+                items(messages, key = { it.id }) { m ->
+                    Bubble(
+                        m, contact, time, progress = m.file?.let { st.progress[it.transfer] },
+                        onView = { viewing = m },
+                        onOpen = { m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
+                        onRetry = { beluga.retryFile(short, m.id) },
+                    )
+                }
                 item { Spacer(Modifier.height(Space.s2)) }
             }
         }
@@ -337,6 +339,8 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
             })
         }
     }
+
+    viewing?.file?.let { f -> ImageViewer(f, time.format(Date(viewing!!.sentAtMs))) { viewing = null } }
 
     if (renaming) {
         var name by remember { mutableStateOf(contact.display) }
@@ -388,35 +392,35 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
 }
 
 @Composable
-private fun Bubble(m: Message, contact: Contact, time: DateFormat) {
+private fun Bubble(
+    m: Message, contact: Contact, time: DateFormat, progress: Progress? = null,
+    onView: () -> Unit = {}, onOpen: () -> Unit = {}, onRetry: () -> Unit = {},
+) {
     val r = LocalRoles.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
-        Text(
-            m.text, style = Type.body, color = if (m.outgoing) r.onAccent else r.text,
-            modifier = Modifier.widthIn(max = 300.dp)
-                .background(if (m.outgoing) r.accent else r.inBubble, RoundedCornerShape(Radius.lg))
-                .padding(horizontal = Space.s3, vertical = Space.s2),
-        )
-        val state = when {
-            !m.outgoing -> ""
-            m.state == "pending" -> " · Waiting for ${contact.display} to come online"
-            else -> " · Delivered"
+        val f = m.file
+        if (f != null) {
+            FileBubbleContent(m, f, progress, onView, onOpen)
+        } else {
+            Text(
+                m.text, style = Type.body, color = if (m.outgoing) r.onAccent else r.text,
+                modifier = Modifier.widthIn(max = 300.dp)
+                    .background(if (m.outgoing) r.accent else r.inBubble, RoundedCornerShape(Radius.lg, Radius.lg, if (m.outgoing) Radius.sm else Radius.lg, if (m.outgoing) Radius.lg else Radius.sm))
+                    .padding(horizontal = Space.s3, vertical = Space.s2),
+            )
         }
-        Text(time.format(Date(m.sentAtMs)) + state, style = Type.small, color = r.muted, modifier = Modifier.padding(top = 2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display)
+            Text(time.format(Date(m.sentAtMs)) + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
+            if ((m.state == "failed" || m.state == "waiting") && m.outgoing && f != null) {
+                // Waiting files go by themselves when the contact is back; this is "try now". Failed ones need it.
+                val word = if (m.state == "failed") "Retry" else "Try now"
+                TextButton(onClick = onRetry, modifier = Modifier.semantics { contentDescription = "Send ${f.name} now" }) { Text(word, style = Type.label, color = r.accent) }
+            }
+        }
     }
 }
 
-private fun copyToCache(context: Context, uri: Uri): File {
-    var name = "file"
-    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) name = c.getString(0) ?: name
-    }
-    name = name.replace('/', '_').ifBlank { "file" }
-    val dir = File(context.cacheDir, "outgoing").apply { mkdirs() }
-    val out = File(dir, name)
-    context.contentResolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
-    return out
-}
 
 @Composable
 private fun InviteScreen(beluga: Beluga, back: () -> Unit) {

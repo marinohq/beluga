@@ -29,9 +29,13 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 			return nil, err
 		}
 		for _, m := range ms {
-			c.Messages = append(c.Messages, backup.Message{
+			bm := backup.Message{
 				ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
-			})
+			}
+			if f := m.File; f != nil {
+				bm.File = &backup.File{Name: f.Name, Size: f.Size, Path: f.Path}
+			}
+			c.Messages = append(c.Messages, bm)
 		}
 	}
 	code, err := backup.NewCode()
@@ -115,9 +119,16 @@ func Restore(ctx context.Context, dir string, passphrase, data []byte, code stri
 		}
 	}
 	for _, m := range c.Messages {
-		if _, err := st.AddMessage(ctx, store.Message{
+		sm := store.Message{
 			ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
-		}); err != nil {
+		}
+		if f := m.File; f != nil {
+			sm.File = &store.File{Name: f.Name, Size: f.Size, Path: f.Path}
+			if sm.State == store.StateSending {
+				sm.State = store.StateWaiting // a transfer doesn't survive a backup either
+			}
+		}
+		if _, err := st.AddMessage(ctx, sm); err != nil {
 			return 0, 0, err
 		}
 	}

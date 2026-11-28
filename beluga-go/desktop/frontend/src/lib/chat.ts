@@ -16,6 +16,21 @@ export interface Message {
   text: string;
   sent_at_ms: number;
   state: string;
+  file?: FileItem | null;
+}
+
+/** The attachment of a file item (local-api.md). The page never sees its path; it names it by contact + ID. */
+export interface FileItem {
+  name: string;
+  size: number;
+  mime: string;
+  transfer?: string;
+  image?: boolean; // the Go side checked it can be shown inline at mediaURL()
+}
+
+/** Where the webview loads a file item's picture (desktop.Service.Media). */
+export function mediaURL(m: Message): string {
+  return `/media/${m.contact}/${m.id}`;
 }
 
 export interface NodeEvent {
@@ -63,10 +78,15 @@ export function emptyState(): ChatState {
   return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null, transfers: {} };
 }
 
-/** Transfers with one contact, offers first, then oldest first. */
+/**
+ * Transfers with one contact that have no bubble of their own, offers first, then oldest first: offers, incoming
+ * files still arriving or that broke, and sends that never started (file.error). Everything else is a file item in
+ * the conversation, which shows its own progress.
+ */
 export function transfersFor(s: ChatState, short: string): Transfer[] {
   return Object.values(s.transfers)
     .filter((t) => t.short === short)
+    .filter((t) => t.status === "offered" || (t.direction === "in" && t.status !== "done") || t.id.startsWith("err-"))
     .sort((a, b) => Number(b.status === "offered") - Number(a.status === "offered") || a.at - b.at);
 }
 
@@ -248,10 +268,21 @@ export function stateLabel(m: Message, contactName: string): string {
   if (!m.outgoing) return "";
   switch (m.state) {
     case "delivered":
-      return "Delivered";
+      return m.file ? "Sent" : "Delivered";
     case "pending":
+    case "waiting":
       return `Waiting for ${contactName} to come online`;
+    case "sending":
+      return "Sending";
+    case "failed":
+      return "Not sent";
     default:
-      return m.state;
+      return "";
   }
+}
+
+/** The live transfer of a file item that is still sending, if its progress has arrived. */
+export function progressOf(s: ChatState, m: Message): Transfer | undefined {
+  const t = m.file?.transfer;
+  return t && m.state === "sending" ? s.transfers[t] : undefined;
 }

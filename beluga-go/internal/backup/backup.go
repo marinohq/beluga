@@ -43,6 +43,15 @@ type Message struct {
 	Text     string `cbor:"3,keyasint"`
 	SentAtMS uint64 `cbor:"4,keyasint"`
 	State    string `cbor:"5,keyasint"`
+	File     *File  `cbor:"6,keyasint,omitempty"` // a file item (spec/local-api.md); the file itself is not in the backup
+}
+
+// File is a file item's attachment as stored in a backup: its name and size, and where it was on the machine that
+// made the backup (it may not exist where the backup is restored).
+type File struct {
+	Name string `cbor:"0,keyasint"`
+	Size uint64 `cbor:"1,keyasint"`
+	Path string `cbor:"2,keyasint,omitempty"`
 }
 
 // Contents is everything a backup restores.

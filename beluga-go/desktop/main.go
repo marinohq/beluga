@@ -78,7 +78,7 @@ func run(args []string) error {
 		Description: "Private chat and file exchange, no server",
 		Services:    []application.Service{application.NewService(b)},
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(assets),
+			Handler:    withMedia(b.svc, application.AssetFileServerFS(assets)),
 			Middleware: securityHeaders,
 		},
 		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
@@ -132,6 +132,18 @@ type listFlag []string
 
 func (l *listFlag) String() string     { return strings.Join(*l, " ") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+// withMedia serves file items' pictures (desktop.Service.Media, which checks every request) next to the bundled
+// frontend.
+func withMedia(svc *desktop.Service, assets http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, desktop.MediaPrefix) {
+			svc.Media(w, r)
+			return
+		}
+		assets.ServeHTTP(w, r)
+	})
+}
 
 // securityHeaders adds the CSP to everything the webview loads. `wails3 dev` serves Vite's dev server, whose
 // hot reload needs inline scripts and a websocket, so the header applies to built apps only.
@@ -235,6 +247,8 @@ func (b *Beluga) AcceptFile(transfer string, accept bool) error {
 	return b.svc.AcceptFile(transfer, accept)
 }
 func (b *Beluga) ShowDownload(transfer string) error { return b.svc.ShowDownload(transfer) }
+func (b *Beluga) ShowFile(short, id string) error    { return b.svc.ShowFile(short, id) }
+func (b *Beluga) RetryFile(short, id string) error   { return b.svc.RetryFile(short, id) }
 
 // SetUnread shows the unread count in the tray tooltip.
 func (b *Beluga) SetUnread(n int) {

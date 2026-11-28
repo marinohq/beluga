@@ -88,10 +88,10 @@ func (m *Model) refresh(bottom bool) {
 			who = m.st.me.Render("me")
 		}
 		state := ""
-		if msg.Outgoing && msg.State == "pending" {
-			state = m.st.faint.Render("  (waiting)")
+		if note := msg.StateNote(); note != "" {
+			state = m.st.faint.Render(" " + note)
 		}
-		line := fmt.Sprintf("%s %s: %s%s", m.st.faint.Render(m.clock(t)), who, m.st.text.Render(clean(msg.Text, true)), state)
+		line := fmt.Sprintf("%s %s: %s%s", m.st.faint.Render(m.clock(t)), who, m.st.text.Render(clean(msg.Body(), true)), state)
 		b.WriteString(lipgloss.NewStyle().Width(w).Render(line))
 		b.WriteString("\n")
 	}

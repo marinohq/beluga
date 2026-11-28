@@ -1,8 +1,11 @@
 <script lang="ts">
   import { tick } from "svelte";
   import singing from "../../../../../assets/emotes/belu-singing.svg";
+  import sad from "../../../../../assets/emotes/belu-sad.svg";
+  import ImageViewer from "./ImageViewer.svelte";
   import Transfers from "./Transfers.svelte";
-  import { displayName, stateLabel, type Contact, type Message, type Transfer } from "./chat";
+  import { formatSize, percent } from "./format";
+  import { displayName, mediaURL, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
   interface Props {
     contact: Contact;
@@ -16,6 +19,9 @@
     onpick?: () => void;
     onanswer?: (id: string, accept: boolean) => void;
     onshow?: (id: string) => void;
+    progress?: (m: Message) => Transfer | undefined;
+    onretry?: (m: Message) => void;
+    onshowfile?: (m: Message) => void;
   }
   let {
     contact,
@@ -29,7 +35,19 @@
     onpick = () => {},
     onanswer = () => {},
     onshow = () => {},
+    progress = () => undefined,
+    onretry = () => {},
+    onshowfile = () => {},
   }: Props = $props();
+  let viewing: Message | null = $state(null);
+  // Pictures that failed to load (gone from disk, or not what they claimed) fall back to a file bubble.
+  let broken: Record<string, boolean> = $state({});
+
+  function ext(name: string): string {
+    const i = name.lastIndexOf(".");
+    const e = i > 0 ? name.slice(i + 1) : "";
+    return e.length > 0 && e.length <= 4 ? e.toUpperCase() : "FILE";
+  }
   let draft = $state("");
   let busy = $state(false);
   let log: HTMLElement | undefined = $state();
@@ -76,17 +94,55 @@
   </header>
   <ol class="log" role="log" aria-live="polite" bind:this={log}>
     {#each messages as m (m.id)}
-      <li class="msg" class:out={m.outgoing}>
-        <p class="bubble">{m.text}</p>
-        <span class="meta">
-          {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}> · {stateLabel(m, name)}</span>{/if}
-        </span>
+      <li class="msg" class:out={m.outgoing} class:failed={m.state === "failed"}>
+        {#if m.file}
+          {@const f = m.file}
+          {@const t = progress(m)}
+          {#if f.image && !broken[m.id]}
+            <button type="button" class="pic" onclick={() => (viewing = m)} aria-label="Picture {f.name}, {formatSize(f.size)}. Open.">
+              <img src={mediaURL(m)} alt="" loading="lazy" decoding="async" onerror={() => (broken = { ...broken, [m.id]: true })} />
+            </button>
+          {:else}
+            <div class="bubble file-bubble">
+              <span class="file-icon" aria-hidden="true">{ext(f.name)}</span>
+              <span class="file-main">
+                <span class="file-name" title={f.name}>{f.name}</span>
+                <span class="file-meta">{formatSize(f.size)}</span>
+              </span>
+            </div>
+          {/if}
+          {#if t && t.status === "active"}
+            <progress class="file-progress" max="100" value={percent(t.done, t.size)} aria-label="{f.name}: {percent(t.done, t.size)}%"></progress>
+          {/if}
+          <span class="meta">
+            {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
+            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state"> · {t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
+            {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)}>Retry</button>{/if}
+            {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
+            {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
+          </span>
+        {:else}
+          <p class="bubble">{m.text}</p>
+          <span class="meta">
+            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}> · {stateLabel(m, name)}</span>{/if}
+          </span>
+        {/if}
       </li>
     {:else}
       <li class="hint"><img class="hint-emote" src={singing} alt="" /> No messages yet. Say hello to {name}.</li>
     {/each}
   </ol>
   <Transfers {transfers} {name} {onanswer} {onshow} />
+  {#if viewing?.file}
+    {@const v = viewing}
+    <ImageViewer
+      src={mediaURL(v)}
+      name={v.file?.name ?? ""}
+      caption={time.format(new Date(v.sent_at_ms))}
+      onclose={() => (viewing = null)}
+      onshow={() => onshowfile(v)}
+    />
+  {/if}
   <form class="composer" onsubmit={submit}>
     <button type="button" class="attach" onclick={onpick} {disabled} aria-label="Send a file to {name}" title="Send a file (or drop it here)">＋</button>
     <label class="sr" for="draft">Message to {name}</label>

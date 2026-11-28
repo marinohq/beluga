@@ -24,6 +24,7 @@ data class Message(
     val text: String,
     val sentAtMs: Long,
     val state: String,
+    val file: FileItem? = null,
 ) {
     companion object {
         fun from(o: JSONObject) = Message(
@@ -33,8 +34,37 @@ data class Message(
             text = o.optString("text"),
             sentAtMs = o.optLong("sent_at_ms"),
             state = o.optString("state"),
+            file = o.optJSONObject("file")?.let { FileItem.from(it) },
         )
     }
+}
+
+/** The attachment of a file item (spec/local-api.md "file item"). path is on this phone. */
+data class FileItem(val name: String, val size: Long, val mime: String, val path: String, val transfer: String) {
+    companion object {
+        fun from(o: JSONObject) = FileItem(
+            name = clean(o.optString("name")),
+            size = o.optLong("size"),
+            mime = o.optString("mime"),
+            path = o.optString("path"),
+            transfer = o.optString("transfer"),
+        )
+    }
+}
+
+/** Bytes done of a transfer that is running. */
+data class Progress(val done: Long, val total: Long) {
+    val percent: Int get() = if (total <= 0) 0 else ((done * 100) / total).toInt().coerceAtMost(99)
+}
+
+/** The words under an outgoing bubble (one table for every state, ux-audit §1 #1). */
+fun stateLabel(m: Message, contact: String): String = when {
+    !m.outgoing -> ""
+    m.state == "pending" || m.state == "waiting" -> "Waiting for $contact to come online"
+    m.state == "sending" -> "Sending"
+    m.state == "failed" -> "Not sent"
+    m.state == "delivered" -> if (m.file != null) "Sent" else "Delivered"
+    else -> ""
 }
 
 data class Offer(val transfer: String, val contact: String, val from: String, val name: String, val size: Long)

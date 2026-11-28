@@ -12,7 +12,38 @@ const (
 	StatePending   = "pending"
 	StateDelivered = "delivered"
 	StateReceived  = "received" // incoming
+	// File items (an attachment recorded in the conversation): outgoing ones are sending while the transfer runs,
+	// then delivered; waiting when the contact couldn't be reached or the transfer broke (the outbox sends them
+	// again when the contact shows up); failed when retrying can't help (declined, file gone, too many attempts).
+	StateSending = "sending"
+	StateWaiting = "waiting"
+	StateFailed  = "failed"
 )
+
+// The messages.pending column: 1 for messages the outbox retries, 2 for files being sent (waiting again at the next
+// start, since a transfer doesn't outlive the node), 3 for files waiting for their contact, 0 for everything else.
+func pendingCol(state string) int {
+	switch state {
+	case StatePending:
+		return 1
+	case StateSending:
+		return 2
+	case StateWaiting:
+		return 3
+	}
+	return 0
+}
+
+// File is the attachment a file item stands for. Path is local: where the file is on this machine (the sender's
+// original, or where it was saved), and it never leaves the node.
+type File struct {
+	Name     string `json:"name"`
+	Size     uint64 `json:"size"`
+	Path     string `json:"path,omitempty"`
+	Transfer string `json:"transfer,omitempty"`
+	// Attempts counts transfers that started and broke; the outbox gives up after a few.
+	Attempts int `json:"attempts,omitempty"`
+}
 
 // Message is one chat message in a conversation.
 type Message struct {
@@ -22,6 +53,7 @@ type Message struct {
 	Text     string `json:"text"`
 	SentAtMS uint64 `json:"at"`
 	State    string `json:"state"`
+	File     *File  `json:"file,omitempty"` // set for file items, whose Text is ""
 }
 
 func (s *Store) msgKeys(contact, id []byte) (conv, mid, rowAD []byte) {
@@ -41,7 +73,7 @@ func (s *Store) AddMessage(ctx context.Context, m Message) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (conv, mid, pending, sealed) VALUES (?, ?, ?, ?)`,
-		conv, mid, m.State == StatePending, sealed)
+		conv, mid, pendingCol(m.State), sealed)
 	if err != nil {
 		return false, fmt.Errorf("store: %w", err)
 	}
@@ -54,30 +86,77 @@ func (s *Store) AddMessage(ctx context.Context, m Message) (bool, error) {
 
 // SetState changes a stored message's state.
 func (s *Store) SetState(ctx context.Context, contact, id []byte, state string) error {
+	_, err := s.Update(ctx, contact, id, func(m *Message) { m.State = state })
+	return err
+}
+
+// Update changes a stored message with fn and returns the new version.
+func (s *Store) Update(ctx context.Context, contact, id []byte, fn func(*Message)) (Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	conv, mid, rowAD := s.msgKeys(contact, id)
 	var sealed []byte
 	err := s.db.QueryRowContext(ctx, `SELECT sealed FROM messages WHERE conv = ? AND mid = ?`, conv, mid).Scan(&sealed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("store: no such message")
+		return Message{}, ErrNoMessage
 	}
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
+		return Message{}, fmt.Errorf("store: %w", err)
 	}
 	m, err := s.openMessage(sealed, rowAD)
 	if err != nil {
-		return err
+		return Message{}, err
 	}
-	m.State = state
+	fn(&m)
 	if sealed, err = s.sealJSONAD(m, rowAD); err != nil {
-		return err
+		return Message{}, err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET pending = ?, sealed = ? WHERE conv = ? AND mid = ?`,
-		state == StatePending, sealed, conv, mid); err != nil {
-		return fmt.Errorf("store: %w", err)
+		pendingCol(m.State), sealed, conv, mid); err != nil {
+		return Message{}, fmt.Errorf("store: %w", err)
 	}
-	return nil
+	return m, nil
+}
+
+// ErrNoMessage: no message with that ID in the conversation.
+var ErrNoMessage = errors.New("store: no such message")
+
+// GetMessage returns one message of a conversation.
+func (s *Store) GetMessage(ctx context.Context, contact, id []byte) (Message, error) {
+	conv, mid, _ := s.msgKeys(contact, id)
+	ms, err := s.query(ctx, `SELECT conv, mid, sealed FROM messages WHERE conv = ? AND mid = ?`, conv, mid)
+	if err != nil {
+		return Message{}, err
+	}
+	if len(ms) == 0 {
+		return Message{}, ErrNoMessage
+	}
+	return ms[0], nil
+}
+
+// ResumeSending marks every file still sending as waiting (a node that stopped mid-transfer), so the outbox sends it
+// again, and returns how many.
+func (s *Store) ResumeSending(ctx context.Context) (int, error) {
+	ms, err := s.query(ctx, `SELECT conv, mid, sealed FROM messages WHERE pending = 2`)
+	if err != nil {
+		return 0, err
+	}
+	for _, m := range ms {
+		if _, err := s.Update(ctx, m.Contact, m.ID, func(m *Message) { m.State = StateWaiting }); err != nil {
+			return 0, err
+		}
+	}
+	return len(ms), nil
+}
+
+// WaitingFiles returns the outgoing file items waiting for their contact, oldest first. With contact set, only that
+// contact's.
+func (s *Store) WaitingFiles(ctx context.Context, contact []byte) ([]Message, error) {
+	if contact == nil {
+		return s.query(ctx, `SELECT conv, mid, sealed FROM messages WHERE pending = 3 ORDER BY seq`)
+	}
+	return s.query(ctx, `SELECT conv, mid, sealed FROM messages WHERE pending = 3 AND conv = ? ORDER BY seq`,
+		s.k.lookup("conv", contact))
 }
 
 // History returns the last limit messages with a contact, oldest first.

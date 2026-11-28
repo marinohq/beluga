@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the FileProvider may hand to other apps, and only when the user taps Open or Share on a file item:
+     files the user sent (filesDir/outgoing) and files that arrived (the downloads folder). Never the node's data. -->
+<paths>
+    <files-path name="sent" path="outgoing/" />
+    <external-files-path name="received" path="Beluga/" />
+</paths>

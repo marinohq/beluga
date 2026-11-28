@@ -19,7 +19,10 @@ Needs the Android SDK (`local.properties`: `sdk.dir=…`, or `$ANDROID_HOME`), a
 
 Welcome (name, first invite), contacts with Balu presence, chat with pending/delivered states, invite as QR code and
 share/copy link, add from a link (or a tapped `beluga://invite/…` link), verify (safety number), rename, remove,
-send and receive files (received files go to `Android/data/io.github.marinohq.Beluga/files/Beluga`). The identity
+send and receive files as items of the conversation: pictures inline with a full-screen viewer (pinch-zoom, Share),
+other files with Open/Share, progress in the bubble and Retry when a send failed. Photos are resized (2048 px) and
+re-encoded before they go, which removes their metadata (location, camera); sent copies stay in the app's storage
+for previews and Retry, received files in `Android/data/io.github.marinohq.Beluga/files/Beluga`. The identity
 passphrase is random and sealed by the Android Keystore; the app has no cloud backup.
 
 Not yet: a foreground service (the node stops when Android ends the app), notifications, QR scanning, and Nearby

@@ -1,0 +1,186 @@
+package node
+
+import (
+	"context"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
+)
+
+// A sent file is an item of the conversation on both sides, with the local path where the file is.
+func TestFileIsConversationItem(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "Holiday.JPG")
+	if err := os.WriteFile(src, []byte("not really a jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in, cancelIn := a.Subscribe()
+	defer cancelIn()
+	out, err := b.SendFile(context.Background(), "alice", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := waitEvent(t, in, "chat.message")
+	msg := ev["message"].(map[string]any)
+	file, ok := msg["file"].(map[string]any)
+	if !ok || file["name"] != "Holiday.JPG" || file["mime"] != "image/jpeg" || msg["state"] != store.StateReceived || msg["text"] != "" {
+		t.Fatalf("incoming item %v", msg)
+	}
+	if got, err := os.ReadFile(file["path"].(string)); err != nil || string(got) != "not really a jpeg" {
+		t.Fatalf("item path: %v", err)
+	}
+
+	sent, err := b.History("alice")
+	if err != nil || len(sent) != 1 {
+		t.Fatalf("sender history %v %v", sent, err)
+	}
+	m := sent[0]
+	if m.File == nil || m.State != store.StateDelivered || !m.Outgoing || m.File.Path != src || hex.EncodeToString(m.ID) != out["id"] {
+		t.Fatalf("sender item %+v (result %v)", m, out)
+	}
+	got, err := a.History(identity.Short(b.id.NodeID()))
+	if err != nil || len(got) != 1 || got[0].File == nil || got[0].File.Size != 17 {
+		t.Fatalf("receiver history %v %v", got, err)
+	}
+}
+
+// A file to a contact that can't be reached waits in the conversation, for the outbox to send it later.
+func TestFileWaitingItem(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	if out, err := b.SendFile(ctx, "alice", src); err != nil || out["state"] != store.StateWaiting {
+		t.Fatalf("a file to an offline contact must wait, not fail: %v %v", out, err)
+	}
+	h, err := b.History("alice")
+	if err != nil || len(h) != 1 || h[0].State != store.StateWaiting || h[0].File == nil {
+		t.Fatalf("history %+v %v", h, err)
+	}
+	if p, _ := b.store.Pending(context.Background(), nil); len(p) != 0 {
+		t.Fatal("a waiting file must not be retried as a chat message")
+	}
+	if !b.isWaiting(a.id.PublicKey()) {
+		t.Fatal("the outbox doesn't know the contact has a file waiting")
+	}
+}
+
+// A file still sending when the node stopped waits to be sent again at the next start.
+func TestFileSendingWaitsAfterRestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	n, err := New(Config{DataDir: dir, Listen: loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := newNode(t)
+	befriend(t, other, n)
+	item := store.Message{
+		ID: []byte("0123456789abcdef"), Contact: other.id.PublicKey(), Outgoing: true, State: store.StateSending,
+		File: &store.File{Name: "a.bin", Size: 1},
+	}
+	if _, err := n.store.AddMessage(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, err = New(Config{DataDir: dir, Listen: loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = n.Close() }()
+	h, err := n.History("alice")
+	if err != nil || len(h) != 1 || h[0].State != store.StateWaiting {
+		t.Fatalf("history after restart %+v %v", h, err)
+	}
+}
+
+func TestMimeOf(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"a.png": "image/png", "B.JPEG": "image/jpeg", "c.webp": "image/webp", "d": "", "e.txt": "text/plain",
+	} {
+		if got := mimeOf(name); got != want {
+			t.Errorf("mimeOf(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A waiting file goes by itself, as the same item, once the contact shows up; RetryFile is the manual "try now", and
+// one item never runs two transfers at once.
+func TestWaitingFileGoesWhenContactShowsUp(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("retry me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Make the first attempt fail: the contact's addresses point nowhere for a moment.
+	c, _ := b.find("alice")
+	good := c.Hints
+	if _, err := b.store.SetHints(context.Background(), c.Pub, []string{"/ip4/127.0.0.1/tcp/1"}); err != nil {
+		t.Fatal(err)
+	}
+	b.host.Peerstore().ClearAddrs(a.host.ID())
+	_ = b.host.Network().ClosePeer(a.host.ID())
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	if out, err := b.SendFile(ctx, "alice", src); err != nil || out["state"] != store.StateWaiting {
+		t.Fatalf("the contact stayed reachable through another path: %v %v", out, err)
+	}
+	h, _ := b.History("alice")
+	if h[0].State != store.StateWaiting {
+		t.Fatalf("state %s", h[0].State)
+	}
+	id := hex.EncodeToString(h[0].ID)
+	if _, err := b.RetryFile(context.Background(), "alice", "00"); err == nil {
+		t.Fatal("retry of an unknown item succeeded")
+	}
+	if !b.claimItem(h[0].ID) {
+		t.Fatal("claim")
+	}
+	if _, err := b.RetryFile(context.Background(), "alice", id); err == nil {
+		t.Fatal("a second transfer of an item in flight started")
+	}
+	b.releaseItem(h[0].ID)
+
+	events, stop := b.Subscribe()
+	defer stop()
+	if _, err := b.store.SetHints(context.Background(), c.Pub, good); err != nil {
+		t.Fatal(err)
+	}
+	b.showedUp(c.Pub)
+	for {
+		ev := waitEvent(t, events, "chat.state")
+		if m := ev["message"].(map[string]any); m["id"] == id && m["state"] == store.StateDelivered {
+			break
+		}
+	}
+	h, _ = b.History("alice")
+	if len(h) != 1 || h[0].State != store.StateDelivered {
+		t.Fatalf("history after the contact came back %+v", h)
+	}
+	if _, err := b.RetryFile(context.Background(), "alice", id); err == nil {
+		t.Fatal("a delivered file was sent again")
+	}
+	got, _ := a.History(identity.Short(b.id.NodeID()))
+	if len(got) != 1 || got[0].File == nil {
+		t.Fatalf("receiver history %+v", got)
+	}
+}

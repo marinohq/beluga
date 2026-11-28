@@ -64,7 +64,7 @@ func (s *Service) SendFiles(short string, paths []string) error {
 			defer s.wg.Done()
 			if err := client.LongCall(s.API, "file.send", map[string]any{"contact": short, "path": p}, nil); err != nil {
 				s.Emit(EventName, Event{
-					Type: "file.error", Short: short, Name: client.Clean(filepath.Base(p), false), Error: err.Error(),
+					Type: "file.error", Short: short, Name: client.Clean(filepath.Base(p), false), Error: client.Clean(err.Error(), false),
 				})
 			}
 		}()

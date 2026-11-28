@@ -66,6 +66,12 @@ class Outbox:
                 async with asyncio.timeout(TICK):
                     await self._kick.wait()
 
+    def spawn(self, coro: Coroutine[Any, Any, None]) -> None:
+        """Run background work that close() cancels (file retries)."""
+        t = asyncio.create_task(coro)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
     async def close(self) -> None:
         for t in list(self._tasks):
             t.cancel()

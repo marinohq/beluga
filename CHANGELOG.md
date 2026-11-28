@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
+  in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
+  restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is
+  offline, or whose transfer broke, is `waiting` and **goes by itself when the contact shows up**, like a pending
+  message (`file.send` answers `state: "waiting"` instead of an error). Only a declined file, a file that is gone or
+  one that broke 5 times ends `failed`; the new `file.retry` sends a waiting or failed one now, as the same item. Before this, a sent picture left no trace in the chat on
+  either side: the phone showed a pop-up with a folder path users can't open, the desktop a transfer row.
+- **Pictures inline** on the desktop and on Android, with a full-window viewer (pinch-zoom on Android), progress
+  inside the bubble, Retry on a failed send, "Show in folder" (desktop) and Open/Share (Android). The desktop serves
+  pictures to its webview from a checked route: only files it was told about, only when the bytes are JPEG, PNG,
+  GIF or WebP (never SVG), and the page never learns a path.
+- **Android sends photos without their metadata:** JPEG, PNG, WebP and (Android 9+) HEIC are resized to 2048 px on the long edge
+  and re-encoded, which drops EXIF (location, camera, time). Picking a file no longer copies it on the main thread,
+  and leaving the chat no longer stops a send.
+
+### Fixed
+
+- **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
+  declining, which could overtake the answer; it now closes it, so the sender reads "declined".
+- **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its
+  unread count; two picked files with the same name no longer overwrite each other.
+
 ### Changed
 
 - **Shell scripts are POSIX sh** outside the testbed (the desktop e2e runner, the AppImage builder, the package hooks),

@@ -46,7 +46,18 @@ This page explains, in plain words, what happens to your data. It is not a legal
   system keyring) and your identity key, contacts, invites and message history are encrypted on disk. **Without a
   passphrase they are not:** anyone who can read the data folder can read them and act as you. (This is the Go node;
   the Python prototype encrypts only the identity and keeps history in memory.)
-- Even encrypted, the store shows how many contacts and messages you have and which messages are still waiting.
+- Even encrypted, the store shows how many contacts and messages you have and which messages and files are still
+  waiting.
+- **Files you send or receive are part of the conversation history:** their names, sizes and where they are on this
+  device are kept (encrypted, like messages). The files themselves sit in the downloads folder (received) or where
+  they were (sent) and are **not** encrypted by Beluga. Removing a contact deletes the conversation but leaves those
+  files where they are. The Android app keeps its own copy of each file you send, for previews and sending it again.
+- **Files go as they are, metadata included** (a photo's location, camera and time), with one exception: the
+  Android app re-encodes photos before sending them, which removes that metadata, and refuses to send a photo it
+  can't re-encode (HEIC needs Android 9 or later). GIFs, videos and documents are sent unchanged, and a file's name
+  (camera names often contain the date and time) goes with it.
+- **Pictures from contacts are shown in the chat by themselves** (up to 25 MiB arrive without asking), so your
+  device decodes them. Beluga checks the file's real type and size first and never displays SVG.
 - Message history is kept until you delete the data folder. Messages to a friend who is offline wait on your device
   and go when they come back, as long as your node is running.
 - A **shared folder** is off until you set one and allow a contact. Allowed contacts see the names, sizes and dates

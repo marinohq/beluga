@@ -32,13 +32,15 @@ type outbox struct {
 	waiting map[string]time.Time     // contacts with pending messages -> next attempt
 	backoff map[string]time.Duration // current backoff per waiting contact
 	locks   map[string]*sync.Mutex   // one flush per contact at a time
+	files   map[string]*sync.Mutex   // one round of file retries per contact at a time
 	kick    chan []byte              // a contact showed up
 }
 
 func newOutbox() outbox {
 	return outbox{
 		waiting: map[string]time.Time{}, backoff: map[string]time.Duration{}, locks: map[string]*sync.Mutex{},
-		kick: make(chan []byte, 64),
+		files: map[string]*sync.Mutex{},
+		kick:  make(chan []byte, 64),
 	}
 }
 
@@ -123,6 +125,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	if len(pending) == 0 {
 		n.done(pub)
+		n.retryFiles(pub)
 		return nil
 	}
 	c, ok := n.store.Get(pub) // fresh hints
@@ -151,7 +154,46 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	n.done(pub)
 	slog.Debug("pending messages delivered", "count", len(pending))
+	n.retryFiles(pub) // messages first, then files
 	return nil
+}
+
+// retryFiles sends a contact's waiting file items again, oldest first, in the background: a file can take minutes,
+// and messages must not wait behind it. The first one that can't reach the contact ends the round (sendClaimed
+// puts the contact back on the outbox's schedule).
+func (n *Node) retryFiles(pub []byte) {
+	k := hex.EncodeToString(pub)
+	n.mu.Lock()
+	lock, ok := n.out.files[k]
+	if !ok {
+		lock = &sync.Mutex{}
+		n.out.files[k] = lock
+	}
+	n.mu.Unlock()
+	if !lock.TryLock() {
+		return // a round is already running
+	}
+	go func() {
+		defer lock.Unlock()
+		items, err := n.store.WaitingFiles(n.life, pub)
+		if err != nil || len(items) == 0 {
+			return
+		}
+		c, ok := n.store.Get(pub)
+		if !ok {
+			return
+		}
+		for _, m := range items {
+			if n.life.Err() != nil {
+				return
+			}
+			if _, err := n.resend(n.life, c, m); err != nil {
+				if cur, gerr := n.store.GetMessage(n.life, pub, m.ID); gerr == nil && cur.State == store.StateWaiting {
+					return // unreachable again: the next showing-up starts a new round
+				}
+			}
+		}
+	}()
 }
 
 func (n *Node) contactLock(pub []byte) *sync.Mutex {
@@ -210,14 +252,14 @@ func (n *Node) showedUp(pub []byte) {
 
 // runOutbox retries pending messages until ctx ends: on start, when a contact shows up, and on backoff.
 func (n *Node) runOutbox(ctx context.Context) {
-	if pending, err := n.store.Pending(ctx, nil); err == nil {
-		now := time.Now()
-		n.mu.Lock()
-		for _, m := range pending {
-			n.out.waiting[hex.EncodeToString(m.Contact)] = now
-		}
-		n.mu.Unlock()
+	pending, _ := n.store.Pending(ctx, nil)    //nolint:errcheck // nothing to retry if the store can't say
+	files, _ := n.store.WaitingFiles(ctx, nil) //nolint:errcheck // idem
+	now := time.Now()
+	n.mu.Lock()
+	for _, m := range append(pending, files...) {
+		n.out.waiting[hex.EncodeToString(m.Contact)] = now
 	}
+	n.mu.Unlock()
 	tick := time.NewTicker(outboxTick)
 	defer tick.Stop()
 	n.retryDue(ctx)

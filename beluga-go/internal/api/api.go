@@ -69,6 +69,7 @@ type Node interface {
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
 	History(ref string) ([]map[string]any, error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
+	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
 	ShareSet(dir *string) (map[string]any, error)
@@ -166,6 +167,10 @@ func (a adapter) History(ref string) ([]map[string]any, error) {
 
 func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
 	return a.n.SendFile(ctx, ref, path)
+}
+
+func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.RetryFile(ctx, ref, id)
 }
 
 func (a adapter) AcceptFile(transfer string, accept bool) (map[string]any, error) {
@@ -327,6 +332,8 @@ type params struct {
 	// contact.verify
 	Verified *bool  `json:"verified"`
 	Offset   *int64 `json:"offset"`
+	// file.retry
+	ID string `json:"id"`
 	// file.accept
 	Transfer string `json:"transfer"`
 	Accept   *bool  `json:"accept"`
@@ -432,6 +439,11 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, &Error{CodeInvalidParams, err.Error()}
 		}
 		return s.n.SendFile(ctx, p.Contact, p.Path)
+	case "file.retry":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.RetryFile(ctx, p.Contact, p.ID)
 	case "file.accept":
 		if err := need("transfer", p.Transfer); err != nil {
 			return nil, err

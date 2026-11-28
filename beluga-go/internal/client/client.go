@@ -4,6 +4,7 @@
 package client
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
@@ -35,6 +36,19 @@ type Message struct {
 	Text     string `json:"text"`
 	SentAtMS int64  `json:"sent_at_ms"`
 	State    string `json:"state"`
+	File     *File  `json:"file,omitempty"` // a file item (spec/local-api.md); Text is ""
+}
+
+// File is the attachment of a file item. Path is where the file is on this machine; apps that hand messages to a
+// less trusted layer (the desktop webview) keep it to themselves.
+type File struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Mime     string `json:"mime"`
+	Path     string `json:"path,omitempty"`
+	Transfer string `json:"transfer,omitempty"`
+	// Image is set by the desktop app (never by the node): the file can be shown inline (Service.Media).
+	Image bool `json:"image,omitempty"`
 }
 
 // Conn serialises calls on one connection: apps call from many goroutines, and one API connection carries one
@@ -92,4 +106,46 @@ func Connect(socket string) (calls *Conn, events Events, closeAll func(), err er
 	}
 	closeAll = func() { _ = c.Close(); _ = ev.Close() }
 	return &Conn{c: c, socket: socket}, ev, closeAll, nil
+}
+
+// Body is how a terminal shows a message: its text, or for a file item "[file: name, size]". The caller cleans it
+// for display like any text from a contact.
+func (m Message) Body() string {
+	if m.File == nil {
+		return m.Text
+	}
+	return fmt.Sprintf("[file: %s, %s]", m.File.Name, HumanSize(m.File.Size))
+}
+
+// StateNote is the few words a terminal shows after an outgoing message that isn't simply delivered.
+func (m Message) StateNote() string {
+	if !m.Outgoing {
+		return ""
+	}
+	switch m.State {
+	case "pending", "waiting":
+		return " (waiting)"
+	case "sending":
+		return " (sending)"
+	case "failed":
+		return " (not sent)"
+	}
+	return ""
+}
+
+// HumanSize formats a byte count in binary units ("1.5 MiB").
+func HumanSize(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, units := float64(n)/1024, []string{"KiB", "MiB", "GiB", "TiB"}
+	i := 0
+	for v >= 1024 && i < len(units)-1 {
+		v /= 1024
+		i++
+	}
+	if v < 10 {
+		return fmt.Sprintf("%.1f %s", v, units[i])
+	}
+	return fmt.Sprintf("%.0f %s", v, units[i])
 }

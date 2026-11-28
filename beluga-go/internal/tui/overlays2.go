@@ -274,6 +274,7 @@ type sendFileOverlay struct {
 type fileSentMsg struct {
 	name, contact string
 	err           error
+	waiting       bool // the contact was offline: the file goes when they're back
 }
 
 func newSendFile(c Contact) *sendFileOverlay {
@@ -352,10 +353,11 @@ func (o *sendFileOverlay) click(m *Model, id string) tea.Cmd {
 		a, short, name := m.api, o.c.Short, filepath.Base(abs)
 		return tea.Batch(m.notify(lvlInfo, "Sending "+name+"…"), func() tea.Msg {
 			var r struct {
-				Name string `json:"name"`
+				Name  string `json:"name"`
+				State string `json:"state"`
 			}
 			err := longCall(a, "file.send", map[string]any{"contact": short, "path": abs}, &r)
-			return fileSentMsg{name, short, err}
+			return fileSentMsg{name, short, err, r.State == "waiting"}
 		})
 	case "ov:cancel":
 		m.ov = nil

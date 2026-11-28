@@ -33,5 +33,15 @@
                 <data android:scheme="beluga" android:host="invite" />
             </intent-filter>
         </activity>
+        <!-- Open and Share on a file item: content:// links with a one-time read grant (res/xml/file_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

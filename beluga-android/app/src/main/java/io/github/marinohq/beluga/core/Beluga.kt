@@ -32,6 +32,7 @@ data class AppState(
     val history: Map<String, List<Message>> = emptyMap(),
     val unread: Map<String, Int> = emptyMap(),
     val offers: List<Offer> = emptyList(),
+    val progress: Map<String, Progress> = emptyMap(), // running transfers, by transfer ID
     val notice: String? = null,
 )
 
@@ -107,13 +108,48 @@ class Beluga(private val context: Context) {
         upsert(m)
     }
 
+    /**
+     * Sends a file the user picked. Preparing it (copy, photo re-encode) and the transfer run in the app's scope, so
+     * leaving the chat doesn't stop them; the file item in the conversation shows how it goes, so failures are not
+     * reported here beyond a file that couldn't be read.
+     */
+    fun sendFile(short: String, uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            val f = try {
+                Media.prepareOutgoing(context, uri)
+            } catch (e: BelugaError) {
+                notice(e.message ?: "That file could not be sent.")
+                return@launch
+            } catch (e: Exception) {
+                Log.w("Beluga", "pick failed", e)
+                notice("That file could not be read.")
+                return@launch
+            }
+            runCatching { call("file.send", JSONObject().put("contact", short).put("path", f.path)) }
+        }
+    }
+
+    /** Sends a failed file item again (file.retry). */
+    fun retryFile(short: String, id: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { call("file.retry", JSONObject().put("contact", short).put("id", id)) }
+                .onFailure { if (it.message?.contains("no longer there") == true) notice("That file is no longer on this phone.") }
+        }
+    }
+
     fun markRead(short: String) = _state.update { it.copy(unread = it.unread - short) }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
     fun notice(text: String) = _state.update { it.copy(notice = text) }
 
-    fun dropOffer(transfer: String) = _state.update { s -> s.copy(offers = s.offers.filterNot { it.transfer == transfer }) }
+    /** Offers the user declined: their file.failed is the answer, not a failure to report. */
+    private val declined = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun dropOffer(transfer: String, declinedByUser: Boolean = false) {
+        if (declinedByUser) declined += transfer
+        _state.update { s -> s.copy(offers = s.offers.filterNot { it.transfer == transfer }) }
+    }
 
     fun QR(text: String): ByteArray = Mobile.qrCode(text)
 
@@ -146,12 +182,18 @@ class Beluga(private val context: Context) {
             "file.offer" -> _state.update { s ->
                 s.copy(offers = s.offers + Offer(e.optString("transfer"), e.optString("contact"), clean(e.optString("from")), clean(e.optString("name")), e.optLong("size")))
             }
-            "file.done" -> if (e.optString("direction") == "in") {
-                notice("Received ${clean(e.optString("name"))}. It is in Android/data/io.github.marinohq.Beluga/files/Beluga.")
-            } else {
-                notice("Sent ${clean(e.optString("name"))}.")
+            "file.progress" -> {
+                val t = e.optString("transfer")
+                val p = Progress(e.optLong("done"), e.optLong("total"))
+                // One update per percent: a 100 MiB file sends ~1700 progress events.
+                if (_state.value.progress[t]?.percent != p.percent) _state.update { s -> s.copy(progress = s.progress + (t to p)) }
             }
-            "file.failed" -> notice("A file transfer did not finish.")
+            "file.done" -> _state.update { s -> s.copy(progress = s.progress - e.optString("transfer")) }
+            "file.failed" -> {
+                _state.update { s -> s.copy(progress = s.progress - e.optString("transfer")) }
+                // Outgoing failures show on their file item; an incoming one has no item to show it.
+                if (e.optString("direction") == "in" && !declined.remove(e.optString("transfer"))) notice("A file from a contact did not arrive.")
+            }
         }
     }
 }
