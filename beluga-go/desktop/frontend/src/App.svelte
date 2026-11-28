@@ -31,6 +31,7 @@
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
   import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
+  import { applyWallpaper } from "./lib/wallpaper";
 
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
 
@@ -52,6 +53,7 @@
     const t = themeFor(settings, systemDark);
     applyTheme(t);
     rememberTheme(t);
+    applyWallpaper(settings.wallpaper, t);
   });
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);

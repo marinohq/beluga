@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "dawn",
+  "name": "Dawn",
+  "group": "beluga",
+  "dark": false,
+  "pair": "dusk",
+  "roles": {
+    "bg": "#eeeeff",
+    "panel": "#f8f8ff",
+    "line": "#cfd0f0",
+    "text": "#2a2c62",
+    "muted": "#585b8c",
+    "accent": "#4a4bb0",
+    "onAccent": "#ffffff",
+    "inBubble": "#dedffb",
+    "outBubble": "#4a4bb0",
+    "onOutBubble": "#ffffff",
+    "me": "#4a4bb0",
+    "ok": "#1f6a51",
+    "warn": "#91500f",
+    "warnBg": "#e3dbe2",
+    "danger": "#ab2a4c",
+    "focus": "#4a4bb0",
+    "hover": "#e5e5fc"
+  }
+}

@@ -68,8 +68,14 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
 }
 
 /** A bubble's corners: rounded, with a small tail corner on the sender's side (as on the desktop). */
-fun bubbleShape(out: Boolean, tail: Boolean = true) =
-    RoundedCornerShape(Radius.lg, Radius.lg, if (out && tail) Radius.sm else Radius.lg, if (!out && tail) Radius.sm else Radius.lg)
+fun bubbleShape(out: Boolean, tail: Boolean = true): RoundedCornerShape {
+    val (big, small) = when (Look.current.bubbles) {
+        "soft" -> 20.dp to 20.dp
+        "square" -> Radius.sm to 2.dp
+        else -> Radius.lg to Radius.sm
+    }
+    return RoundedCornerShape(big, big, if (out && tail) small else big, if (!out && tail) small else big)
+}
 
 @Composable
 fun TextBubble(text: String, out: Boolean, modifier: Modifier = Modifier, tail: Boolean = true) {

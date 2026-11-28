@@ -29,6 +29,8 @@ type Settings struct {
 	DarkTheme    string `toml:"dark_theme" json:"dark_theme"`
 	Accent       string `toml:"accent" json:"accent"`               // "blue" (default), "deep"; the Beluga light and dark themes only
 	ReduceMotion bool   `toml:"reduce_motion" json:"reduce_motion"` // no animations, whatever the desktop says
+	Wallpaper    string `toml:"wallpaper" json:"wallpaper"`         // behind the conversation; "none" (default)
+	Bubbles      string `toml:"bubbles" json:"bubbles"`             // "round" (default), "soft", "square"
 	TextSize     string `toml:"text_size" json:"text_size"`         // "normal" (default), "large", "larger"
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
 	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
@@ -38,9 +40,12 @@ type Settings struct {
 const SettingsVersion = 1
 
 var (
-	themes    = []string{"system", "light", "dark"}
-	accents   = []string{"blue", "deep"}
-	textSizes = []string{"normal", "large", "larger"}
+	// Names of assets/brand/wallpapers/*.svg.
+	wallpapers = []string{"none", "bubbles", "carved", "chart", "depths", "signals", "waves"}
+	bubbles    = []string{"round", "soft", "square"}
+	themes     = []string{"system", "light", "dark"}
+	accents    = []string{"blue", "deep"}
+	textSizes  = []string{"normal", "large", "larger"}
 )
 
 // SettingsPath is where the app keeps desktop.toml (next to tui.toml).
@@ -59,6 +64,8 @@ func (s Settings) normalize() Settings {
 	s.LightTheme = pickTheme(s.LightTheme, false)
 	s.DarkTheme = pickTheme(s.DarkTheme, true)
 	s.Accent = pick(s.Accent, accents)
+	s.Wallpaper = pick(s.Wallpaper, wallpapers)
+	s.Bubbles = pick(s.Bubbles, bubbles)
 	s.TextSize = pick(s.TextSize, textSizes)
 	return s
 }

@@ -85,7 +85,7 @@ The palettes are the work of their authors, used under their licences. Colour va
 
 | Theme | Source | Licence |
 |-------|--------|---------|
-| Beluga light, Beluga dark, High contrast | this project | project licence |
+| Beluga light, Beluga dark, High contrast, Blueprint, Blueprint paper, Dawn, Dusk, Ink, Ink wash, Lagoon, Lagoon night, Linocut, Watercolour, Woodcut, Woodcut paper | this project | project licence |
 | Catppuccin Latte, Frappé, Macchiato, Mocha | [catppuccin/palette](https://github.com/catppuccin/palette) | MIT |
 | Nord | [nordtheme/nord](https://github.com/nordtheme/nord) | MIT |
 | Gruvbox light, dark | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) | MIT |

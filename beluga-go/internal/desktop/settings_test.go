@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +88,32 @@ func TestSettingsThemes(t *testing.T) {
 		got := svc.Settings()
 		if got.LightTheme != c.wantLight || got.DarkTheme != c.wantDark || !got.ReduceMotion {
 			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
+func TestSettingsChatLook(t *testing.T) {
+	svc := &Service{SettingsPath: filepath.Join(t.TempDir(), "desktop.toml")}
+	if got := svc.Settings(); got.Wallpaper != "none" || got.Bubbles != "round" {
+		t.Fatalf("defaults: %+v", got)
+	}
+	if _, err := svc.SaveSettings(Settings{Wallpaper: "depths", Bubbles: "square"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.Settings(); got.Wallpaper != "depths" || got.Bubbles != "square" {
+		t.Fatalf("saved: %+v", got)
+	}
+	if got, _ := svc.SaveSettings(Settings{Wallpaper: "../x.svg", Bubbles: "spiky"}); got.Wallpaper != "none" || got.Bubbles != "round" {
+		t.Fatalf("unknown kept: %+v", got)
+	}
+	// Every wallpaper the settings allow is a brand file, and the other way round.
+	files, err := filepath.Glob("../../../assets/brand/wallpapers/*.svg")
+	if err != nil || len(files) != len(wallpapers)-1 {
+		t.Fatalf("%d wallpapers allowed, %d files (%v)", len(wallpapers)-1, len(files), err)
+	}
+	for _, f := range files {
+		if name := strings.TrimSuffix(filepath.Base(f), ".svg"); !slices.Contains(wallpapers, name) {
+			t.Errorf("%s is not allowed in the settings", name)
 		}
 	}
 }

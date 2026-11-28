@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "lagoon",
+  "name": "Lagoon",
+  "group": "beluga",
+  "dark": false,
+  "pair": "lagoon-night",
+  "roles": {
+    "bg": "#e2f8fd",
+    "panel": "#f3fdff",
+    "line": "#b2e2ee",
+    "text": "#0d2360",
+    "muted": "#3c5580",
+    "accent": "#1f2fb0",
+    "onAccent": "#ffffff",
+    "inBubble": "#c5effa",
+    "outBubble": "#1f2fb0",
+    "onOutBubble": "#f1fbff",
+    "me": "#1f2fb0",
+    "ok": "#12674a",
+    "warn": "#8a4a08",
+    "warnBg": "#d7e3e0",
+    "danger": "#ab2436",
+    "focus": "#0b7fa6",
+    "hover": "#d4f3fa"
+  }
+}

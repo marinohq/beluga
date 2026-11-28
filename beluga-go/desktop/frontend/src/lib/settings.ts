@@ -8,6 +8,8 @@ export interface Settings {
   dark_theme: string;
   accent: "blue" | "deep";
   reduce_motion: boolean;
+  wallpaper: string; // a drawing in assets/brand/wallpapers, or "none"
+  bubbles: "round" | "soft" | "square";
   text_size: "normal" | "large" | "larger";
   compact: boolean;
   onboarded: boolean;
@@ -20,6 +22,8 @@ export const defaults: Settings = {
   dark_theme: "beluga-dark",
   accent: "blue",
   reduce_motion: false,
+  wallpaper: "none",
+  bubbles: "round",
   text_size: "normal",
   compact: false,
   onboarded: false,
@@ -38,6 +42,7 @@ export function applyAppearance(s: Settings, root: HTMLElement = document.docume
   const set = (name: string, v: string | null) => (v === null ? root.removeAttribute(name) : root.setAttribute(name, v));
   set("data-theme", s.theme === "system" ? null : s.theme);
   set("data-motion", s.reduce_motion ? "reduce" : null);
+  set("data-bubbles", s.bubbles === "round" ? null : s.bubbles);
   set("data-text", s.text_size === "normal" ? null : s.text_size);
   set("data-compact", s.compact ? "" : null);
 }

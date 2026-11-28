@@ -50,6 +50,8 @@ data class Appearance(
     val darkTheme: String = "beluga-dark",
     val compact: Boolean = false,
     val reduceMotion: Boolean = false,
+    val wallpaper: String = "none", // a name in Wallpapers
+    val bubbles: String = "round", // "round", "soft", "square"
 )
 
 /** The current appearance as Compose state; [update] applies and saves it. */
@@ -70,6 +72,8 @@ object Look {
             darkTheme = p.getString("dark_theme", null) ?: d.darkTheme,
             compact = p.getBoolean("compact", d.compact),
             reduceMotion = p.getBoolean("reduce_motion", d.reduceMotion),
+            wallpaper = p.getString("wallpaper", null)?.takeIf { w -> Wallpapers.any { it.first == w } } ?: d.wallpaper,
+            bubbles = p.getString("bubbles", null)?.takeIf { it == "soft" || it == "square" } ?: d.bubbles,
         )
     }
 
@@ -78,6 +82,7 @@ object Look {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("mode", a.mode).putString("light_theme", a.lightTheme).putString("dark_theme", a.darkTheme)
             .putBoolean("compact", a.compact).putBoolean("reduce_motion", a.reduceMotion)
+            .putString("wallpaper", a.wallpaper).putString("bubbles", a.bubbles)
             .apply()
     }
 }
@@ -103,6 +108,8 @@ fun AppearanceSettings() {
     partner(a, themes)?.let { (t, next) ->
         TextButton(onClick = { set(next) }) { Text("${if (t.dark) "For the night" else "For the day"}: use ${t.name} too", style = Type.label, color = r.accent) }
     }
+    WallpaperGrid(a.wallpaper) { set(a.copy(wallpaper = it)) }
+    Choices("Message bubbles", listOf("round" to "Round", "soft" to "Very round", "square" to "Square"), a.bubbles) { set(a.copy(bubbles = it)) }
     Toggle("Compact layout", a.compact) { set(a.copy(compact = it)) }
     Toggle("Reduce motion", a.reduceMotion) { set(a.copy(reduceMotion = it)) }
 }
@@ -176,6 +183,34 @@ private fun ThemeGrid(title: String, themes: List<AppTheme>, current: String, pi
     }
 }
 
+@Composable
+private fun WallpaperGrid(current: String, pick: (String) -> Unit) {
+    val r = LocalRoles.current
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Text("Chat wallpaper", style = Type.label, color = r.text)
+        Wallpapers.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                row.forEach { (id, label) ->
+                    val on = id == current
+                    val shape = RoundedCornerShape(Radius.md)
+                    val brush = rememberWallpaper(id)
+                    Column(
+                        Modifier.weight(1f).selectable(selected = on, role = Role.RadioButton) { pick(id) }.padding(vertical = Space.s1),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s1),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().height(64.dp).border(if (on) 3.dp else 1.dp, if (on) r.accent else r.line, shape).clip(shape).background(r.bg)
+                                .then(if (brush != null) Modifier.background(brush) else Modifier),
+                        )
+                        Text(label, style = if (on) Type.small.copy(fontWeight = FontWeight.SemiBold) else Type.small, color = r.text, textAlign = TextAlign.Center)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 /** A tiny chat in the theme's own colours; the name is the label. */
 @Composable
 private fun ThemeCard(t: AppTheme, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -208,9 +243,11 @@ private fun Bar(color: androidx.compose.ui.graphics.Color, width: Int) =
 @Composable
 private fun LookPreview() {
     val r = LocalRoles.current
+    val wall = rememberWallpaper(Look.current.wallpaper)
     val shape = RoundedCornerShape(Radius.md)
     Column(
-        Modifier.fillMaxWidth().border(1.dp, r.line, shape).clip(shape).background(r.bg).padding(Space.s3).semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth().border(1.dp, r.line, shape).clip(shape).background(r.bg)
+            .then(if (wall != null) Modifier.background(wall) else Modifier).padding(Space.s3).semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(Space.s2),
     ) {
         TextBubble("The water is lovely today.", out = false)

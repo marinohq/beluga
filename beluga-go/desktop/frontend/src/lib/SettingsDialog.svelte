@@ -5,9 +5,11 @@
   import Dialog from "./Dialog.svelte";
   import LookPreview from "./LookPreview.svelte";
   import ThemePicker from "./ThemePicker.svelte";
+  import WallpaperPicker from "./WallpaperPicker.svelte";
   import * as node from "./node";
   import type { Nearby, Settings } from "./settings";
   import { findTheme, partnerHint, themeFor } from "./themes";
+  import { wallpapers } from "./wallpaper";
 
   interface Props {
     name: string;
@@ -63,7 +65,8 @@
 
   const hint = $derived(partnerHint(settings));
   // The accent choice belongs to the two default themes; the others bring their own.
-  const hasAccents = $derived(["beluga-light", "beluga-dark"].includes(themeFor(settings, systemDark).id));
+  const theme = $derived(themeFor(settings, systemDark));
+  const hasAccents = $derived(["beluga-light", "beluga-dark"].includes(theme.id));
   const themeName = (id: string) => findTheme(id)?.name ?? id;
 
   const modes = [
@@ -74,6 +77,11 @@
   const accents = [
     ["blue", "Signal blue"],
     ["deep", "Deep sea"],
+  ] as const;
+  const shapes = [
+    ["round", "Round"],
+    ["soft", "Very round"],
+    ["square", "Square"],
   ] as const;
   const sizes = [
     ["normal", "Normal"],
@@ -155,6 +163,16 @@
         {/each}
       </fieldset>
     {/if}
+    <details class="theme-fold">
+      <summary>Chat wallpaper: <strong>{wallpapers.find((w) => w.id === settings.wallpaper)?.label ?? "None"}</strong></summary>
+      <WallpaperPicker current={settings.wallpaper} {theme} onpick={(id) => change("wallpaper", id)} />
+    </details>
+    <fieldset>
+      <legend>Message bubbles</legend>
+      {#each shapes as [v, label] (v)}
+        <label class="choice"><input type="radio" name="bubbles" value={v} checked={settings.bubbles === v} onchange={() => change("bubbles", v)} /> {label}</label>
+      {/each}
+    </fieldset>
     <fieldset>
       <legend>Text size</legend>
       {#each sizes as [v, label] (v)}

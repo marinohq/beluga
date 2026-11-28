@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "ink-wash",
+  "name": "Ink wash",
+  "group": "beluga",
+  "dark": false,
+  "pair": "ink",
+  "roles": {
+    "bg": "#e4ecfb",
+    "panel": "#f3f7ff",
+    "line": "#b9c9e8",
+    "text": "#16224a",
+    "muted": "#44527c",
+    "accent": "#2b4aa0",
+    "onAccent": "#ffffff",
+    "inBubble": "#cfdcf6",
+    "outBubble": "#22357a",
+    "onOutBubble": "#eef3ff",
+    "me": "#2b4aa0",
+    "ok": "#1a6146",
+    "warn": "#86480c",
+    "warnBg": "#d9d8de",
+    "danger": "#a42532",
+    "focus": "#2b4aa0",
+    "hover": "#d8e3f8"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "lagoon-night",
+  "name": "Lagoon night",
+  "group": "beluga",
+  "dark": true,
+  "pair": "lagoon",
+  "roles": {
+    "bg": "#14156b",
+    "panel": "#101159",
+    "line": "#3436a0",
+    "text": "#e6fbff",
+    "muted": "#a8cdee",
+    "accent": "#4fdcff",
+    "onAccent": "#0e1060",
+    "inBubble": "#23268a",
+    "outBubble": "#4fdcff",
+    "onOutBubble": "#0c0f55",
+    "me": "#4fdcff",
+    "ok": "#8ff0c0",
+    "warn": "#ffd98a",
+    "warnBg": "#302d6f",
+    "danger": "#ffa9b4",
+    "focus": "#4fdcff",
+    "hover": "#1d1f7c"
+  }
+}

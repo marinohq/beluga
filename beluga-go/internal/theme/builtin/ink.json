@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "ink",
+  "name": "Ink",
+  "group": "beluga",
+  "dark": true,
+  "pair": "ink-wash",
+  "roles": {
+    "bg": "#141f44",
+    "panel": "#101936",
+    "line": "#34477f",
+    "text": "#e4ebff",
+    "muted": "#a9b8e6",
+    "accent": "#8fb0ff",
+    "onAccent": "#0f1a3b",
+    "inBubble": "#22315f",
+    "outBubble": "#8fb0ff",
+    "onOutBubble": "#0f1a3b",
+    "me": "#8fb0ff",
+    "ok": "#92dcb4",
+    "warn": "#f2cf7e",
+    "warnBg": "#2f344b",
+    "danger": "#ff9fa6",
+    "focus": "#b9ccff",
+    "hover": "#1e2b56"
+  }
+}

@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
   roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
-  19 themes to start with: Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
+  31 themes: twelve new Beluga ones (below), Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
   Rosé Pine, Solarized, Everforest, Kanagawa and One Dark. The terminal app now draws from the same files.
 - **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
   or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
@@ -22,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Android conversation and accessibility:** the same layout rules as the desktop (day separators, runs, newest at the
   bottom, "new messages" pill), icons with spoken names and 48 dp targets, announced errors and notices, notices that
   don't block the screen, short motion that follows "remove animations".
+- **Twelve more Beluga themes**, six light and dark pairs (Blueprint, Woodcut, Linocut with Watercolour, Ink, Dusk and
+  Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours, off
+  by default, static, with every text on its own plate. Message bubbles can be round, very round or square.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "dusk",
+  "name": "Dusk",
+  "group": "beluga",
+  "dark": true,
+  "pair": "dawn",
+  "roles": {
+    "bg": "#1d2350",
+    "panel": "#191e45",
+    "line": "#3a4280",
+    "text": "#ebe9ff",
+    "muted": "#b7b7e2",
+    "accent": "#b5b4ff",
+    "onAccent": "#1a1e48",
+    "inBubble": "#2d3470",
+    "outBubble": "#655fd0",
+    "onOutBubble": "#ffffff",
+    "me": "#b5b4ff",
+    "ok": "#9adfbd",
+    "warn": "#ffd08a",
+    "warnBg": "#383857",
+    "danger": "#ffa3b4",
+    "focus": "#c9c6ff",
+    "hover": "#283066"
+  }
+}

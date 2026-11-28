@@ -102,12 +102,12 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .msg.cont { margin-top: 0.2rem; }
 .msg.out { align-self: flex-end; align-items: flex-end; }
 .bubble {
-  margin: 0; padding: 0.5rem 0.8rem; border-radius: var(--belu-radius-lg); background: var(--in-bubble);
+  margin: 0; padding: 0.5rem 0.8rem; border-radius: var(--bubble); background: var(--in-bubble);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .msg.out .bubble { background: var(--out-bubble); color: var(--on-out-bubble); }
-.msg.tail .bubble { border-bottom-left-radius: var(--belu-radius-sm); }
-.msg.out.tail .bubble { border-bottom-left-radius: var(--belu-radius-lg); border-bottom-right-radius: var(--belu-radius-sm); }
+.msg.tail .bubble { border-bottom-left-radius: var(--bubble-tail); }
+.msg.out.tail .bubble { border-bottom-left-radius: var(--bubble); border-bottom-right-radius: var(--bubble-tail); }
 .meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; }
 .day { align-self: center; margin: var(--belu-space-4) 0 var(--belu-space-1); }
 .day span {
@@ -291,6 +291,18 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
 .switch[aria-checked="true"] .knob { transform: translateX(1.3rem); background: var(--on-accent); }
 
+/* Chat wallpaper: one cached tile behind the log (it doesn't scroll). No text sits on it: the time line gets a plate. */
+:root[data-wallpaper] :is(.log-wrap, .look-preview) { background-image: var(--wallpaper); }
+:root[data-wallpaper] :is(.log, .look-preview .log) .meta { background: var(--bg); border-radius: var(--belu-radius-pill); padding: 0 0.45rem; margin-inline: -0.2rem; }
+:root[data-wallpaper] .hint { background: var(--bg); border-radius: var(--belu-radius-lg); padding: var(--belu-space-4) var(--belu-space-5); }
+.wall-grid { padding: var(--belu-space-2) var(--belu-space-3) var(--belu-space-3); }
+.theme-mini.wall-mini { background-color: var(--bg); border-color: var(--line); background-size: 7rem; }
+
+/* bubble shapes */
+:root { --bubble: var(--belu-radius-lg); --bubble-tail: var(--belu-radius-sm); }
+:root[data-bubbles="soft"] { --bubble: 1.3rem; --bubble-tail: 1.3rem; }
+:root[data-bubbles="square"] { --bubble: var(--belu-radius-sm); --bubble-tail: 0.1rem; }
+
 /* theme picker and the look preview */
 .theme-fold { margin: 0 0 var(--belu-space-2); border: 1px solid var(--line); border-radius: var(--belu-radius-md); }
 .theme-fold summary { padding: var(--belu-space-2) var(--belu-space-3); cursor: pointer; font-size: var(--belu-text-sm); border-radius: var(--belu-radius-md); }
@@ -312,7 +324,12 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .mini-in { border-bottom-left-radius: 0.15rem; }
 .mini-out { align-self: flex-end; width: 56%; border-bottom-right-radius: 0.15rem; }
 .mini-in span, .mini-out span { display: block; height: 0.2rem; border-radius: 1rem; opacity: 0.85; }
-.look-preview .log { animation: none; }
+/* Stays in view while the choices below it scroll. */
+@media (min-height: 34rem) {
+  .look-preview { position: sticky; top: 0.4rem; z-index: 1; }
+  .dialog { scroll-padding-top: 10.5rem; } /* a focused choice never hides under it */
+}
+.look-preview .log { animation: none; padding: var(--belu-space-2) var(--belu-space-4) var(--belu-space-3); }
 .look-preview { border: 1px solid var(--line); border-radius: var(--belu-radius-md); overflow: hidden; background: var(--bg); margin-bottom: var(--belu-space-3); }
 
 /* compact layout */
@@ -325,10 +342,10 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 
 /* file items (localspace/plans/ux-audit-2026-11-28.md §2): pictures inline, other files as a compact bubble */
 .pic {
-  display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--belu-radius-lg) var(--belu-radius-lg) var(--belu-radius-lg) var(--belu-radius-sm);
+  display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--bubble) var(--bubble) var(--bubble) var(--bubble-tail);
   overflow: hidden; background: var(--in-bubble); cursor: zoom-in; max-width: min(20rem, 100%);
 }
-.msg.out .pic { border-radius: var(--belu-radius-lg) var(--belu-radius-lg) var(--belu-radius-sm) var(--belu-radius-lg); }
+.msg.out .pic { border-radius: var(--bubble) var(--bubble) var(--bubble-tail) var(--bubble); }
 .pic img { display: block; max-width: min(20rem, 100%); max-height: 20rem; min-width: 6rem; min-height: 6rem; object-fit: cover; }
 .pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .file-bubble { display: flex; align-items: center; gap: 0.6rem; width: min(18rem, 100%); white-space: normal; }

@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "linocut",
+  "name": "Linocut",
+  "group": "beluga",
+  "dark": true,
+  "pair": "watercolour",
+  "roles": {
+    "bg": "#071f2b",
+    "panel": "#0b2936",
+    "line": "#1f4756",
+    "text": "#dcf3ee",
+    "muted": "#9cbfc2",
+    "accent": "#74d3c4",
+    "onAccent": "#06212b",
+    "inBubble": "#123644",
+    "outBubble": "#25746e",
+    "onOutBubble": "#ffffff",
+    "me": "#74d3c4",
+    "ok": "#86e0a4",
+    "warn": "#f0cf86",
+    "warnBg": "#233436",
+    "danger": "#ff9d94",
+    "focus": "#74d3c4",
+    "hover": "#0f313e"
+  }
+}
