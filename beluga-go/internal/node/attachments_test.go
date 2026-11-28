@@ -184,3 +184,55 @@ func TestWaitingFileGoesWhenContactShowsUp(t *testing.T) {
 		t.Fatalf("receiver history %+v", got)
 	}
 }
+
+// A round of retries holds a list of waiting items: one that was delivered meanwhile (the user's "try now") must not
+// be sent again from that stale copy.
+func TestResendOfStaleItemIsRefused(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("once"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := b.find("alice")
+	item := store.Message{
+		ID: []byte("stale-stale-stal"), Contact: c.Pub, Outgoing: true, State: store.StateWaiting, SentAtMS: 1,
+		File: &store.File{Name: "notes.txt", Size: 4, Path: src},
+	}
+	if _, err := b.store.AddMessage(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 { // the second call still holds the item as "waiting"
+		_, err := b.resend(context.Background(), c, item)
+		if (err == nil) != (i == 0) {
+			t.Fatalf("resend %d: %v", i, err)
+		}
+	}
+	if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != 1 {
+		t.Fatalf("the contact got the file %d times", len(h))
+	}
+	if h, _ := b.History("alice"); len(h) != 1 || h[0].State != store.StateDelivered {
+		t.Fatalf("item %+v", h)
+	}
+}
+
+// A received file whose item couldn't be stored has no item to point at.
+func TestUnstoredFileItemHasNoID(t *testing.T) {
+	t.Parallel()
+	a, b := newNode(t), newNode(t)
+	befriend(t, a, b)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, a, `CREATE TRIGGER full BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk'); END`)
+	events, stop := a.Subscribe()
+	defer stop()
+	if _, err := b.SendFile(context.Background(), "alice", src); err != nil {
+		t.Fatal(err)
+	}
+	if ev := waitEvent(t, events, "file.done"); ev["id"] != nil {
+		t.Fatalf("file.done names an item the history doesn't have: %v", ev)
+	}
+}

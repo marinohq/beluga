@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -284,15 +283,8 @@ func TestFlushUnrecordedAckKeepsScheduleAndSendsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	addPending(t, alice, pub, "hi")
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(alice.cfg.DataDir, store.DBFile)+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(context.Background(), `CREATE TRIGGER no_ack BEFORE UPDATE ON messages
-		WHEN OLD.pending = 1 BEGIN SELECT RAISE(ABORT, 'disk'); END`); err != nil {
-		t.Fatal(err)
-	}
+	execSQL(t, alice, `CREATE TRIGGER no_ack BEFORE UPDATE ON messages
+		WHEN OLD.pending = 1 BEGIN SELECT RAISE(ABORT, 'disk'); END`)
 	events, stop := alice.Subscribe()
 	defer stop()
 	if err := alice.flush(context.Background(), pub); err != nil {

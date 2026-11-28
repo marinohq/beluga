@@ -624,15 +624,18 @@ class Node:
             m = None
         if m is None or m.file is None or not m.outgoing:
             raise NodeError("no such file")
-        if m.state not in ("failed", "waiting"):
-            raise NodeError("only a file that wasn't sent can be sent again")
         return await self._resend(c, m)
 
     async def _resend(self, c: Contact, m: Message) -> dict[str, Any]:
         """Claim an item (one transfer per item at a time), mark it sending and run it."""
-        assert m.file is not None
         if m.id in self._sending_items:
             raise NodeError("that file is being sent right now")
+        # The caller's copy may be old (a transfer of the same item just ended).
+        cur = self._find_message(c.pub, m.id)
+        if cur is None or cur.file is None or cur.state not in ("failed", "waiting"):
+            raise NodeError("only a file that wasn't sent can be sent again")
+        m = cur
+        assert m.file is not None
         self._sending_items.add(m.id)
         try:
             if not await asyncio.to_thread(Path(m.file["path"]).is_file):
@@ -695,6 +698,9 @@ class Node:
         except Exception:  # any way of not reaching the contact: wait for it (review M2)
             end("waiting")
             return waiting
+        except asyncio.CancelledError:
+            end("waiting")
+            raise
         # file.started names the transfer before its progress events, so apps can label them
         # (local-api.md).
         self.emit(
@@ -710,8 +716,10 @@ class Node:
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="out", done=done, total=total)
 
+        sent = False
         try:
             offer = await filex.send_file(stream, path, progress=progress)
+            sent = True
         except filex.TransferError as e:
             if "declined" in str(e):
                 end("failed")
@@ -723,9 +731,15 @@ class Node:
             if end("waiting", broke=True) == "failed":
                 raise NodeError(f"transfer failed; {who} could not take it") from e
             return waiting
+        except asyncio.CancelledError:
+            end("waiting")  # nobody's fault: not counted as a broken transfer
+            raise
         finally:
-            await stream.close()
-        self._set_state(item, "delivered")
+            try:
+                await stream.close()
+            finally:
+                if sent:  # the contact has it, however closing goes
+                    self._set_state(item, "delivered")
         out = {
             "transfer": tid,
             "name": offer.name,

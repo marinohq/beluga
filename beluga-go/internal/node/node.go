@@ -654,9 +654,6 @@ func (n *Node) RetryFile(ctx context.Context, ref, id string) (map[string]any, e
 	if err != nil || m.File == nil || !m.Outgoing || m.File.Path == "" {
 		return nil, userErr("no such file")
 	}
-	if m.State != store.StateFailed && m.State != store.StateWaiting {
-		return nil, userErr("only a file that wasn't sent can be sent again")
-	}
 	return n.resend(ctx, c, m)
 }
 
@@ -664,6 +661,12 @@ func (n *Node) RetryFile(ctx context.Context, ref, id string) (map[string]any, e
 func (n *Node) resend(ctx context.Context, c store.Contact, m store.Message) (map[string]any, error) {
 	if !n.claimItem(m.ID) {
 		return nil, userErr("that file is being sent right now")
+	}
+	// The caller's copy may be old (a transfer of the same item just ended): only the claimed item's state counts.
+	if cur, err := n.store.GetMessage(ctx, c.Pub, m.ID); err != nil || cur.File == nil ||
+		(cur.State != store.StateFailed && cur.State != store.StateWaiting) {
+		n.releaseItem(m.ID)
+		return nil, userErr("only a file that wasn't sent can be sent again")
 	}
 	if fi, err := os.Stat(m.File.Path); err != nil || !fi.Mode().IsRegular() {
 		n.releaseItem(m.ID)
@@ -947,10 +950,14 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		slog.Warn("could not record a received file", "err", err)
 		stored = false
 	}
-	n.events.emit("file.done", Event{
+	done := Event{
 		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
-		"size": offer.Size, "path": path, "id": hex.EncodeToString(id),
-	})
+		"size": offer.Size, "path": path,
+	}
+	if stored {
+		done["id"] = hex.EncodeToString(id)
+	}
+	n.events.emit("file.done", done)
 	name := ""
 	if c, ok := n.store.Get(pub); ok {
 		name = c.Name

@@ -11,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
+
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 // fakeNode answers the local API from memory, like a node with two contacts.
@@ -137,6 +139,26 @@ func TestModelLoadsSendsAndCountsUnread(t *testing.T) {
 	}
 	if strings.Contains(m.View().Content, "\x1b[31m") {
 		t.Fatal("a contact's escape sequence reached the screen")
+	}
+}
+
+// An incoming file is announced once (the file notice) and never as a message without words (review M8).
+func TestFileItemNotification(t *testing.T) {
+	t.Parallel()
+	for _, withText := range []bool{false, true} {
+		m := New(&fakeNode{}, nil, Options{Theme: builtin[len(builtin)-1]})
+		m.notifyMode, m.background, m.notifyText = "desktop", true, withText
+		title, body := m.noticeFor(Message{Contact: "bbbb2222", File: &client.File{Name: "pic\x1b.png", Size: 2048}}, "bob")
+		if title != "bob sent a file" || (body != "") != withText || strings.Contains(body, "\x1b") {
+			t.Fatalf("notification %q %q", title, body)
+		}
+		m.newMessage(Message{Contact: "bbbb2222", File: &client.File{Name: "pic.png"}}, eventMsg{"name": "bob"})
+		if len(m.toasts) != 0 {
+			t.Fatalf("toast next to the file notice: %+v", m.toasts)
+		}
+		if title, body := m.noticeFor(Message{Text: "psst"}, "bob"); title != "New message from bob" || (body == "psst") != withText {
+			t.Fatalf("notification %q %q", title, body)
+		}
 	}
 }
 

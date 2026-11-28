@@ -35,7 +35,7 @@ Default data directories (override with `--data`):
 | `contact.add` | `{uri, name?}` | `Contact` |
 | `contact.list` | none | `{contacts: [Contact]}` |
 | `contact.safety` | `{contact}` | `{contact: short, name, safety_number: text, verified: bool}`; the 60-digit number to compare (app-protocol §1.2), as twelve space-separated groups of five |
-| `contact.remove` | `{contact}` | `{contact: short, name, removed: true}`; deletes the contact, its conversation (history and pending messages) and its share permission. Its streams are refused from then on; it can return only with a new invite |
+| `contact.remove` | `{contact}` | `{contact: short, name, removed: true}`; deletes the contact, its conversation (history and pending messages) and its share permission. Sent and received files stay where they are on disk. Its streams are refused from then on; it can return only with a new invite |
 | `contact.verify` | `{contact, verified: bool}` | `Contact`; records that the user compared the number (or takes it back). Kept across restarts and re-redeemed invites |
 | `contact.rename` | `{contact, name}` | `Contact`; gives the contact a new local name (1–64 bytes, same rules as `profile.set`, trimmed). Nobody else sees it, and a re-redeemed invite keeps it. An error if another contact already has that name |
 | `nearby.get` | none | `{on: bool, available: bool}`; whether nearby mode (Bluetooth, ADR 0006) is on, and whether this system can turn it on at all |
@@ -101,7 +101,7 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `file.offer` | `transfer, contact, name, size`, and `from` (the contact's name): an incoming file above 25 MiB waits for `file.accept`, at most 10 minutes, then is declined |
 | `file.started` | `transfer, direction ("out"), contact, name, size, id` (the file item), when an outgoing transfer begins (after the stream to the contact opened), before its first `file.progress` |
 | `file.progress` | `transfer, direction ("in" or "out"), done, total` |
-| `file.done` | `transfer, direction, contact, name, size`, `id` (the file item; not for `share.get`), and `path` for incoming files. An incoming file item also comes as `chat.message`; an outgoing one as `chat.sent` when it starts and `chat.state` when it ends |
+| `file.done` | `transfer, direction, contact, name, size`, `id` (the file item; not for `share.get`, nor when the item could not be stored), and `path` for incoming files. An incoming file item also comes as `chat.message`; an outgoing one as `chat.sent` when it starts and `chat.state` when it ends |
 | `file.failed` | `transfer, direction`, `id` for outgoing file items, and `contact` for incoming files (also when the user declined an offer) |
 
 A slow subscriber loses events instead of slowing the node (each subscriber has a bounded queue).

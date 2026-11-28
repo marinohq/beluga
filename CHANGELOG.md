@@ -31,6 +31,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Go: sending to a contact no longer hangs while older messages to them are still going out.** `chat.send` waited
   for the whole running retry (up to a minute) instead of answering "pending" within its 10 s; the running retry now
   also takes the new message along.
+- **A message can no longer fall off the retry schedule** (Go) when its sender gave up waiting just as the running
+  retry ended; a long retry round now ends on time, and waiting files go even if an ACK could not be recorded.
+- **A file is no longer sent twice** (both nodes) when "try now" delivers it while a round of automatic retries still
+  holds it as waiting. Python: a cancelled send leaves the file waiting instead of "sending" forever.
+- **Terminal app:** an incoming file is announced once, as "X sent a file", instead of also as a message without words.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its

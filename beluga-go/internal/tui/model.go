@@ -676,19 +676,29 @@ func (m *Model) newMessage(msg Message, e eventMsg) tea.Cmd {
 	name = clean(cmpOr(name, msg.Contact), false)
 	c, _ := m.selected()
 	var cmds []tea.Cmd
-	if msg.Contact != c.Short || m.background {
+	// A file already has its own notice (file.done), with where it was saved.
+	if msg.File == nil && (msg.Contact != c.Short || m.background) {
 		text := clean(msg.Text, false)
 		if lipgloss.Width(text) > 60 {
 			text = truncate(text, 60)
 		}
 		cmds = append(cmds, m.notifyAbout(lvlInfo, name+": "+text, msg.Contact))
 	}
-	body := ""
-	if m.notifyText {
-		body = msg.Text
-	}
-	cmds = append(cmds, m.desktop("New message from "+name, body))
+	title, body := m.noticeFor(msg, name)
+	cmds = append(cmds, m.desktop(title, body))
 	return tea.Batch(cmds...)
+}
+
+// noticeFor words the desktop notification for an incoming message: the content only if the user asked for it.
+func (m *Model) noticeFor(msg Message, name string) (title, body string) {
+	title = "New message from " + name
+	if msg.File != nil {
+		title = name + " sent a file"
+	}
+	if m.notifyText {
+		body = clean(msg.Body(), false)
+	}
+	return title, body
 }
 
 // desktop sends a desktop notification while the window is in the background, if the user enabled them.

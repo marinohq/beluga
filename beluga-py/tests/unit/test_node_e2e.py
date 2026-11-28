@@ -13,6 +13,7 @@ from beluga.api import ApiError, Client, serve
 from beluga.discovery import Invite
 from beluga.identity import Identity
 from beluga.node import Config, Node, NodeError
+from beluga.node.node import Message
 from beluga.session import PROTO_CHAT, HandshakeError, initiate
 from beluga.transport import dial
 
@@ -253,3 +254,58 @@ async def test_waiting_file_goes_when_the_contact_shows_up(
     [got] = a.history(b.ident.short)
     assert got.file is not None
     assert Path(got.file["path"]).read_bytes() == b"retry me"  # noqa: ASYNC240
+
+
+def _waiting_item(b: Node, src: Path) -> Message:
+    c = b.store.find("alice")
+    item = Message(
+        id=b"stale-stale-stal",
+        contact=c.pub,
+        outgoing=True,
+        text="",
+        sent_at_ms=1,
+        state="waiting",
+        file={"name": src.name, "size": 4, "path": str(src), "transfer": "t"},
+    )
+    b._record(item)
+    return item
+
+
+async def test_stale_item_is_not_sent_again(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """A round of retries holds a list of waiting items: one delivered meanwhile must not go again
+    from that stale copy."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"once")
+    item = _waiting_item(b, src)
+    c = b.store.find("alice")
+    await b._resend(c, item)
+    with pytest.raises(NodeError):
+        await b._resend(c, item)
+    assert len(a.history(b.ident.short)) == 1
+    assert [m.state for m in b.history("alice")] == ["delivered"]
+
+
+async def test_cancelled_file_send_waits(
+    pair: tuple[Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A send that is cancelled leaves a waiting item, never one stuck in "sending"."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"once")
+    started = asyncio.Event()
+
+    async def stall(*_: object, **__: object) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("beluga.node.node.filex.send_file", stall)
+    task = asyncio.create_task(b.send_file("alice", src))
+    await asyncio.wait_for(started.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [m.state for m in b.history("alice")] == ["waiting"]
+    assert b._outbox.is_waiting(a.ident.public_key)
