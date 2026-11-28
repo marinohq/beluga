@@ -131,6 +131,8 @@ private fun ext(name: String): String {
 fun openFile(context: Context, f: FileItem): String? {
     val file = File(f.path)
     if (!file.isFile) return "That file is no longer on this phone."
+    // Never offer to install an app a contact sent; sharing it on is the user's own step.
+    if (f.name.endsWith(".apk", ignoreCase = true) || f.mime == "application/vnd.android.package-archive") return shareFile(context, f)
     return try {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mime.ifEmpty { "application/octet-stream" })

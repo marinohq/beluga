@@ -3,10 +3,12 @@
   // applies at once; there is no Save button to forget.
   import { onMount } from "svelte";
   import Dialog from "./Dialog.svelte";
+  import ProtectionCard from "./ProtectionCard.svelte";
   import LookPreview from "./LookPreview.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import WallpaperPicker from "./WallpaperPicker.svelte";
   import * as node from "./node";
+  import type { Protection, ProtectionActions } from "./protection";
   import type { Nearby, Settings } from "./settings";
   import { findTheme, partnerHint, themeFor } from "./themes";
   import { wallpapers } from "./wallpaper";
@@ -15,11 +17,14 @@
     name: string;
     settings: Settings;
     systemDark?: boolean;
+    protection?: Protection | null;
+    protectionActions?: ProtectionActions;
+    onprotection?: (p: Protection) => void;
     onclose: () => void;
     onnamed: (info: node.Info) => void;
     onsettings: (s: Settings) => void;
   }
-  let { name, settings, systemDark = false, onclose, onnamed, onsettings }: Props = $props();
+  let { name, settings, systemDark = false, protection = null, protectionActions = {}, onprotection = () => {}, onclose, onnamed, onsettings }: Props = $props();
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
   let nameNote = $state("");
@@ -102,6 +107,8 @@
     </form>
     <p class="muted small" aria-live="polite">{nameNote || "Friends see it when they add you. Contacts you already have keep the name they gave you."}</p>
   </section>
+
+  {#if protection}<ProtectionCard {protection} actions={protectionActions} onchanged={onprotection} />{/if}
 
   <section class="setting" aria-labelledby="set-nearby">
     <h3 id="set-nearby">Nearby</h3>

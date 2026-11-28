@@ -34,6 +34,7 @@ type Settings struct {
 	TextSize     string `toml:"text_size" json:"text_size"`         // "normal" (default), "large", "larger"
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
 	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
+	BackupNudged bool   `toml:"backup_nudged" json:"backup_nudged"` // the recovery-file reminder was answered: never again
 }
 
 // SettingsVersion is the desktop.toml format version.

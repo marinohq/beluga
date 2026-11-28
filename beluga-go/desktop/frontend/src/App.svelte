@@ -30,6 +30,8 @@
   } from "./lib/chat";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
+  import BackupNudge from "./lib/BackupNudge.svelte";
+  import { firstRunLine, readProtection, showBackupNudge, type Protection, type ProtectionActions } from "./lib/protection";
   import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
   import { applyWallpaper } from "./lib/wallpaper";
 
@@ -55,6 +57,20 @@
     rememberTheme(t);
     applyWallpaper(settings.wallpaper, t);
   });
+
+  // What the node reports about locking its files (null: nothing, and then nothing is shown). The actions stay empty
+  // until the app has bindings for them.
+  let protection: Protection | null = $state(null);
+  const protectionActions: ProtectionActions = {};
+  const nudge = $derived(showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
+
+  async function nudged() {
+    try {
+      settings = await node.saveSettings({ ...settings, backup_nudged: true });
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
@@ -118,6 +134,7 @@
     Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
       .then(([i, cs, s]) => {
         me = i;
+        protection = readProtection(i);
         settings = s;
         // Events may have added contacts while the list loaded; keep both.
         const seen = new Set(cs.map((c) => c.short));
@@ -184,7 +201,7 @@
 {#if !ready}
   <p class="sr" role="status">Loading…</p>
 {:else if welcome}
-  <Welcome name={me.name} onnamed={(i) => (me = i)} ondone={welcomed} />
+  <Welcome locked={firstRunLine(protection)} name={me.name} onnamed={(i) => (me = i)} ondone={welcomed} />
 {:else}
 <div class="shell">
   <ContactList
@@ -206,6 +223,15 @@
         <span>{error}</span>
         <button type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}><Icon name="close" size="1.1rem" /></button>
       </div>
+    {/if}
+    {#if nudge}
+      <BackupNudge
+        onsave={() => {
+          nudged();
+          dialog = "settings";
+        }}
+        ondismiss={nudged}
+      />
     {/if}
     {#if current}
       <Conversation
@@ -264,5 +290,5 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog {protection} {protectionActions} onprotection={(p) => (protection = p)} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {/if}

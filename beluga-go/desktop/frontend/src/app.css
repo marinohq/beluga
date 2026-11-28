@@ -332,6 +332,23 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .look-preview .log { animation: none; padding: var(--belu-space-2) var(--belu-space-4) var(--belu-space-3); }
 .look-preview { border: 1px solid var(--line); border-radius: var(--belu-radius-md); overflow: hidden; background: var(--bg); margin-bottom: var(--belu-space-3); }
 
+/* protection card and the recovery reminder */
+.protect { display: flex; gap: var(--belu-space-3); align-items: flex-start; }
+.protect-main { flex: 1; min-width: 0; }
+.protect-main p { margin: 0 0 var(--belu-space-2); }
+.protect-main progress { margin-bottom: var(--belu-space-2); }
+.ok-text { color: var(--ok); }
+.protect-actions { display: flex; gap: var(--belu-space-2); flex-wrap: wrap; }
+.protect-actions button, .nudge button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer; }
+.protect-actions button:hover:not(.primary), .nudge button:hover:not(.primary) { background: var(--hover); }
+.protect-actions .primary, .nudge .primary { background: var(--accent); border-color: var(--accent); }
+.protect-form { display: flex; flex-direction: column; gap: var(--belu-space-2); }
+.protect-form label { display: flex; flex-direction: column; font-size: var(--belu-text-sm); }
+.protect-form input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; }
+.recovery-code { font-family: var(--belu-font-mono); font-size: var(--belu-text-lg); letter-spacing: 0.05em; padding: var(--belu-space-3); background: var(--bg); border-radius: var(--belu-radius-md); user-select: all; overflow-wrap: anywhere; }
+.nudge { display: flex; align-items: center; gap: var(--belu-space-2); padding: var(--belu-space-2) var(--belu-space-4); background: var(--panel); border-bottom: 1px solid var(--line); animation: fade-in var(--belu-motion-fast) linear; }
+.nudge p { margin: 0; flex: 1; font-size: var(--belu-text-sm); }
+
 /* compact layout */
 :root[data-compact] .contact { padding: 0.25rem 0.5rem; gap: 0.45rem; }
 :root[data-compact] .presence { width: 1.4rem; height: 1.4rem; }

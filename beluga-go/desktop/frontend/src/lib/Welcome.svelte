@@ -8,11 +8,13 @@
 
   interface Props {
     name: string;
+    /** One calm line about protection, only when the node reports it; "" shows nothing. */
+    locked?: string;
     onnamed: (info: node.Info) => void;
     /** Finished: "invite" or "add" opens that dialog next, "later" just shows the app. */
     ondone: (next: "invite" | "add" | "later") => void;
   }
-  let { name, onnamed, ondone }: Props = $props();
+  let { name, locked = "", onnamed, ondone }: Props = $props();
   let step: 1 | 2 = $state(1);
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
@@ -49,6 +51,7 @@
       <label for="welcome-name">What should your friends call you?</label>
       <input id="welcome-name" type="text" maxlength="64" autocomplete="nickname" bind:value={draft} bind:this={input} disabled={busy} />
       <p class="muted small">Friends see this name when they add you. You can change it later in Settings.</p>
+      {#if locked}<p class="muted small">{locked}</p>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="empty-actions">
         <button type="submit" class="primary" disabled={busy || !draft.trim()}>Continue</button>

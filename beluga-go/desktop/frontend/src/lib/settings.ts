@@ -13,6 +13,7 @@ export interface Settings {
   text_size: "normal" | "large" | "larger";
   compact: boolean;
   onboarded: boolean;
+  backup_nudged: boolean; // the recovery-file reminder was answered: never again
 }
 
 export const defaults: Settings = {
@@ -27,6 +28,7 @@ export const defaults: Settings = {
   text_size: "normal",
   compact: false,
   onboarded: false,
+  backup_nudged: false,
 };
 
 export interface Nearby {

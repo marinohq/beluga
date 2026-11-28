@@ -47,7 +47,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if got := svc.Settings(); got.Theme != "system" || got.Accent != "blue" || got.TextSize != "normal" || got.Onboarded {
 		t.Fatalf("defaults: %+v", got)
 	}
-	saved, err := svc.SaveSettings(Settings{Theme: "dark", Accent: "nope", TextSize: "large", Onboarded: true})
+	saved, err := svc.SaveSettings(Settings{Theme: "dark", Accent: "nope", TextSize: "large", Onboarded: true, BackupNudged: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("unknown accent kept: %+v", saved)
 	}
 	got := svc.Settings()
-	if got.Theme != "dark" || got.TextSize != "large" || !got.Onboarded || got.Version != SettingsVersion {
+	if got.Theme != "dark" || got.TextSize != "large" || !got.Onboarded || !got.BackupNudged || got.Version != SettingsVersion {
 		t.Fatalf("reloaded: %+v", got)
 	}
 	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
