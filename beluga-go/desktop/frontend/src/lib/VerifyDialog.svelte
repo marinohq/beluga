@@ -30,7 +30,7 @@
   }
 </script>
 
-<Dialog title="Verify {contact.name || contact.short}" {onclose}>
+<Dialog title="Verify contact" {onclose}>
   {#if error}
     <p class="error" role="alert">{error}</p>
   {:else if !sf}

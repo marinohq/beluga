@@ -29,7 +29,7 @@
   }
 </script>
 
-<Dialog title="Rename {displayName(contact)}" {onclose}>
+<Dialog title="Rename contact" {onclose}>
   <form class="add-form" onsubmit={save}>
     <label for="rename-name">Name</label>
     <!-- svelte-ignore a11y_autofocus -->

@@ -21,7 +21,7 @@
   }
 </script>
 
-<Dialog title="Remove {name}?" {onclose}>
+<Dialog title="Remove contact?" {onclose}>
   <p>This deletes {name} and your conversation from this computer, including messages still waiting to be sent. {name} can only come back with a new invite.</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="dialog-actions">

@@ -64,7 +64,7 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
-    <h1>{name}</h1>
+    <h1 class="name-heading">{name}</h1>
     <span class="status">{contact.online ? "Online" : "Offline"}</span>
     <span class="head-actions">
       <button type="button" class:verified={contact.verified} onclick={onverify}>

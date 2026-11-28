@@ -71,6 +71,7 @@ async function syncAssets() {
     await copyFile(join(repo, "assets/emotes", f), join(web, "src/assets", f));
   }
   await copyFile(join(repo, "assets/brand/tokens.css"), join(web, "src/styles/tokens.css"));
+  await copyFile(join(repo, "assets/brand/system.css"), join(web, "src/styles/system.css"));
 }
 
 await Promise.all([syncPages(), syncAssets()]);

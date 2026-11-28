@@ -1,4 +1,5 @@
-/* Beluga desktop. Brand colours from assets/brand/tokens.css; light/dark follows the desktop theme.
+/* Beluga desktop. Palette: assets/brand/tokens.css; type, spacing, shape: assets/brand/system.css (roles in
+   assets/brand/design-system.md). Light/dark follows the desktop theme unless Settings picks one.
    Every text/background pair below meets WCAG AA (4.5:1); --accent is darker than --belu-deep for that reason. */
 @font-face {
   font-family: "Belu Hand";
@@ -22,7 +23,7 @@
   --ok: #1d7a46;
   --danger: #b42318;
   color-scheme: light dark;
-  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif;
+  font: var(--belu-weight-regular) var(--belu-text-base)/var(--belu-leading-body) var(--belu-font-body);
 }
 
 /* Dark: follows the desktop unless Settings picks a theme (data-theme on <html>, lib/settings.ts). */
@@ -75,7 +76,21 @@
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); }
-h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margin: 0; }
+/* Type roles (design-system.md): Belu Hand for text the app writes, the sans-serif for anything a person typed. */
+h1, .display, .title-1, .title-2, .title-3 {
+  font-family: var(--belu-font-display); font-weight: var(--belu-weight-regular);
+  line-height: var(--belu-leading-display); margin: 0; letter-spacing: 0.01em;
+}
+.display { font-size: var(--belu-text-4xl); }
+h1, .title-1 { font-size: var(--belu-text-3xl); }
+.title-2 { font-size: var(--belu-text-2xl); }
+.title-3 { font-size: var(--belu-text-xl); }
+.name-heading {
+  font-family: var(--belu-font-body); font-weight: var(--belu-weight-strong); font-size: var(--belu-text-xl);
+  line-height: var(--belu-leading-display); margin: 0;
+}
+h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weight-strong); font-size: var(--belu-text-base); }
+.caption, .small { font-size: var(--belu-text-sm); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -84,8 +99,8 @@ h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margi
 /* sidebar */
 .sidebar { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .me { padding: 1rem; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.1rem; }
-.brand { font-family: "Belu Hand", system-ui, sans-serif; font-size: 1.5rem; color: var(--accent); }
-.me-name { color: var(--muted); font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand { font-family: var(--belu-font-display); font-size: var(--belu-text-2xl); line-height: var(--belu-leading-display); color: var(--accent); }
+.me-name { color: var(--muted); font-size: var(--belu-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .contacts { list-style: none; margin: 0; padding: 0.5rem; overflow-y: auto; flex: 1; }
 .contact {
   width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem;
@@ -97,19 +112,19 @@ h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margi
 .cname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge {
   min-width: 1.4rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent);
-  font-size: 0.8rem; text-align: center;
+  font-size: var(--belu-text-xs); text-align: center;
 }
 
 /* main */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .banner { margin: 0; padding: 0.6rem 1rem; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--line); }
 .empty { margin: auto; max-width: 28rem; padding: 2rem; text-align: center; color: var(--muted); }
-.empty h1 { color: var(--text); font-size: 2rem; margin-bottom: 0.5rem; }
+.empty h1 { color: var(--text); margin-bottom: var(--belu-space-2); }
 
 .conv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .conv-head { display: flex; align-items: baseline; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
-.conv-head h1 { font-size: 1.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+.conv-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status { color: var(--muted); font-size: var(--belu-text-sm); white-space: nowrap; }
 
 .log { list-style: none; margin: 0; padding: 1rem 1.25rem; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 0.6rem; }
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 75%; }
@@ -119,16 +134,16 @@ h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margi
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .msg.out .bubble { background: var(--accent); color: var(--on-accent); border-radius: 1rem 1rem 0.25rem 1rem; }
-.meta { color: var(--muted); font-size: 0.8rem; margin-top: 0.15rem; }
+.meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; }
 .hint { margin: auto; color: var(--muted); }
 
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); }
 .composer textarea {
   flex: 1; resize: none; font: inherit; color: inherit; background: var(--bg);
-  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.7rem;
 }
 .composer button {
-  border: 0; border-radius: 0.6rem; padding: 0 1.2rem; font: inherit; font-weight: 600;
+  border: 0; border-radius: var(--belu-radius-md); padding: 0 1.2rem; font: inherit; font-weight: var(--belu-weight-strong);
   background: var(--accent); color: var(--on-accent); cursor: pointer;
 }
 .composer button:disabled { opacity: 0.5; cursor: default; }
@@ -138,12 +153,12 @@ h1 { font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; margi
 /* buttons (shared) */
 button { font: inherit; color: inherit; }
 .side-actions button, .head-actions button, .dialog-actions button, .empty-actions button, .invite-link button {
-  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
 }
 .side-actions button:hover, .head-actions button:hover, .dialog-actions button:hover, .empty-actions button:hover { background: var(--hover); }
-button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--belu-weight-strong); }
 button.primary:hover { background: var(--accent); filter: brightness(1.08); }
-button.danger { background: var(--danger); color: #ffffff; border-color: var(--danger); font-weight: 600; }
+button.danger { background: var(--danger); color: #ffffff; border-color: var(--danger); font-weight: var(--belu-weight-strong); }
 button:disabled { opacity: 0.5; cursor: default; }
 .side-actions { display: flex; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
 .side-actions button { flex: 1; }
@@ -154,23 +169,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* dialogs */
 .dialog {
-  border: 1px solid var(--line); border-radius: 0.9rem; padding: 0; width: min(36rem, 92vw);
+  border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: 0; width: min(36rem, 92vw);
   background: var(--panel); color: var(--text);
 }
 .dialog::backdrop { background: rgb(15 20 30 / 0.45); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1.2rem 0.3rem; }
-.dialog-head h2 { margin: 0; font-family: "Belu Hand", system-ui, sans-serif; font-weight: normal; font-size: 1.5rem; }
+.dialog-head h2 { margin: 0; font-family: var(--belu-font-display); font-weight: var(--belu-weight-regular); font-size: var(--belu-text-xl); line-height: var(--belu-leading-display); }
 .icon-btn { border: 0; background: none; font-size: 1.5rem; line-height: 1; cursor: pointer; color: var(--muted); padding: 0.2rem 0.5rem; }
 .dialog-body { padding: 0.3rem 1.2rem 1.1rem; }
 .dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
 .muted { color: var(--muted); }
-.small { font-size: 0.85rem; }
 .error { color: var(--warn); }
 .invite { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
-.qr { width: 12rem; height: 12rem; image-rendering: pixelated; border-radius: 0.4rem; background: #ffffff; }
+.qr { width: 12rem; height: 12rem; image-rendering: pixelated; border-radius: var(--belu-radius-sm); background: #ffffff; }
 .invite-link { flex: 1; min-width: 14rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .invite-link textarea, .add-form textarea, .add-form input {
-  font: inherit; font-size: 0.85rem; color: inherit; background: var(--bg); border: 1px solid var(--line);
+  font: inherit; font-size: var(--belu-text-sm); color: inherit; background: var(--bg); border: 1px solid var(--line);
   border-radius: 0.5rem; padding: 0.45rem 0.6rem; resize: none; overflow-wrap: anywhere;
 }
 .invite-link button { align-self: flex-start; }
@@ -180,13 +194,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .emote { width: 2.5rem; height: 2.5rem; flex: none; }
 .safety {
   list-style: none; margin: 1rem 0; padding: 0.8rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem 1rem;
-  font: 1.25rem/1.4 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.05em; text-align: center;
-  background: var(--bg); border-radius: 0.6rem;
+  font: var(--belu-text-lg)/1.4 var(--belu-font-mono); letter-spacing: 0.05em; text-align: center;
+  background: var(--bg); border-radius: var(--belu-radius-md);
 }
 .safety-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .safety-row .safety { flex: 1; min-width: 18rem; }
 .small-qr { width: 8rem; height: 8rem; }
-.verified-note { color: var(--ok); font-weight: 600; margin-right: auto; }
+.verified-note { color: var(--ok); font-weight: var(--belu-weight-strong); margin-right: auto; }
 
 /* files (G3) */
 .conv { position: relative; }
@@ -197,30 +211,30 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .conv.file-drop-target-active .drop-hint { display: flex; }
 .transfers { list-style: none; margin: 0; padding: 0.5rem 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; border-top: 1px solid var(--line); }
-.transfer { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: 0.6rem; background: var(--in-bubble); }
+.transfer { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: var(--belu-radius-md); background: var(--in-bubble); }
 .transfer.failed { background: var(--warn-bg); }
 .t-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
-.t-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-meta { color: var(--muted); font-size: 0.85rem; }
+.t-name { font-weight: var(--belu-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-meta { color: var(--muted); font-size: var(--belu-text-sm); }
 .transfer.failed .t-meta { color: var(--warn); }
 .t-actions { display: flex; gap: 0.4rem; }
-.t-actions button { border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.3rem 0.8rem; background: var(--panel); cursor: pointer; }
+.t-actions button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.3rem 0.8rem; background: var(--panel); cursor: pointer; }
 progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .small-emote { width: 2rem; height: 2rem; }
 .composer .attach {
-  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0 0.9rem; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0 0.9rem; background: var(--panel); color: var(--text);
   font-size: 1.3rem; font-weight: normal; cursor: pointer;
 }
 
 /* G4: welcome, settings, empty states */
 .welcome { margin: auto; max-width: 32rem; padding: 2.5rem 2rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; min-height: 100%; justify-content: center; }
-.welcome h1 { font-size: 2.4rem; }
+.welcome h1 { font-size: var(--belu-text-4xl); }
 .welcome h1:focus { outline: none; }
 .welcome p { color: var(--muted); margin: 0; }
 .welcome-emote { width: 7rem; height: 7rem; }
 .welcome-form { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; text-align: left; margin-top: 0.8rem; }
 .welcome-form input, .name-row input {
-  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.5rem 0.7rem;
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.7rem;
 }
 .empty-emote { width: 5rem; height: 5rem; margin-bottom: 0.5rem; }
 .hint { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
@@ -232,14 +246,14 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 
 .setting { padding: 0.6rem 0; border-top: 1px solid var(--line); }
 .setting:first-of-type { border-top: 0; }
-.setting h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.setting h3 { margin: 0 0 var(--belu-space-2); }
 .setting fieldset { border: 0; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
-.setting legend { padding: 0; margin-bottom: 0.3rem; font-weight: 600; font-size: 0.9rem; width: 100%; }
+.setting legend { padding: 0; margin-bottom: 0.3rem; font-weight: var(--belu-weight-strong); font-size: var(--belu-text-sm); width: 100%; }
 .choice { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 .choice input { accent-color: var(--accent); }
 .name-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .name-row input { flex: 1; min-width: 10rem; }
-.name-row button { border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer; }
+.name-row button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer; }
 .swatch { width: 1rem; height: 1rem; border-radius: 50%; display: inline-block; border: 1px solid var(--line); }
 .swatch-blue { background: #2b64bd; }
 .swatch-deep { background: #1d4f9c; }

@@ -19,6 +19,9 @@ Mascot: **Balu** (placeholder; final name Balu/Balu TBD).
 
 Machine-readable versions: `tokens.css`, `tokens.json`.
 
+Type, spacing and shape are not in the sheet: they live in the hand-written `system.css` (mirrored in `system.json`),
+with the roles in `design-system.md`. The slicer never writes those three files.
+
 ## Emotes → app states (`assets/emotes/*.{png,svg}`, transparent, de-fringed)
 | File | Emote | Suggested state |
 |------|-------|-----------------|

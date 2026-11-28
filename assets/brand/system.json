@@ -1,0 +1,12 @@
+{
+  "font": {
+    "display": "Belu Hand",
+    "body": "system sans-serif",
+    "mono": "system monospace"
+  },
+  "text_rem": { "xs": 0.75, "sm": 0.875, "base": 1, "lg": 1.125, "xl": 1.375, "2xl": 1.75, "3xl": 2.25, "4xl": 3 },
+  "leading": { "display": 1.15, "body": 1.45 },
+  "weight": { "regular": 400, "strong": 600 },
+  "space_rem": { "1": 0.25, "2": 0.5, "3": 0.75, "4": 1, "5": 1.5, "6": 2, "7": 3 },
+  "radius_rem": { "sm": 0.4, "md": 0.6, "lg": 0.9, "pill": 999 }
+}

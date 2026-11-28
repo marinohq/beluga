@@ -3,6 +3,7 @@
    there is always light. Motion: one load sequence, scroll-linked depth, Balu's emote swap, the diagram draw.
    Only opacity and transforms animate. Everything moving sits under prefers-reduced-motion: no-preference. */
 @import "./tokens.css";
+@import "./system.css";
 
 @font-face {
   font-family: "Belu Hand";
@@ -17,9 +18,9 @@
 }
 
 :root {
-  --display: "Belu Hand", "Nunito", system-ui, sans-serif;
-  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --display: var(--belu-font-display);
+  --body: var(--belu-font-body);
+  --mono: var(--belu-font-mono);
   --gutter: max(1.25rem, calc((100vw - 74rem) / 2));
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
