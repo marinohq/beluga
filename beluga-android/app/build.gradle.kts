@@ -53,14 +53,23 @@ val brandRes = tasks.register<Sync>("brandRes") {
         into("drawable-nodpi")
         rename { it.replace('-', '_') }
     }
+    from(assets.resolve("icons")) {
+        include("more.png")
+        into("drawable-nodpi")
+        rename { "icon_$it" }
+    }
 }
 
-// The colour themes (assets/brand/themes/README.md), read by ui/Themes.kt.
+// The colour themes (assets/brand/themes/README.md) and our own line drawings, read by ui/Themes.kt and ui/Icons.kt.
 val brandAssets = tasks.register<Sync>("brandAssets") {
     into(layout.buildDirectory.dir("generated/brand/assets"))
     from(rootProject.file("../assets/brand/themes")) {
         include("*.json")
         into("themes")
+    }
+    from(rootProject.file("../assets/brand/ui-icons")) {
+        include("*.svg")
+        into("ui-icons")
     }
 }
 tasks.named("preBuild") { dependsOn(brandRes, brandAssets) }

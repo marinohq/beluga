@@ -68,15 +68,15 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
 }
 
 /** A bubble's corners: rounded, with a small tail corner on the sender's side (as on the desktop). */
-fun bubbleShape(out: Boolean) =
-    RoundedCornerShape(Radius.lg, Radius.lg, if (out) Radius.sm else Radius.lg, if (out) Radius.lg else Radius.sm)
+fun bubbleShape(out: Boolean, tail: Boolean = true) =
+    RoundedCornerShape(Radius.lg, Radius.lg, if (out && tail) Radius.sm else Radius.lg, if (!out && tail) Radius.sm else Radius.lg)
 
 @Composable
-fun TextBubble(text: String, out: Boolean, modifier: Modifier = Modifier) {
+fun TextBubble(text: String, out: Boolean, modifier: Modifier = Modifier, tail: Boolean = true) {
     val r = LocalRoles.current
     Text(
         text, style = Type.body, color = if (out) r.onOutBubble else r.text,
-        modifier = modifier.background(if (out) r.outBubble else r.inBubble, bubbleShape(out))
+        modifier = modifier.background(if (out) r.outBubble else r.inBubble, bubbleShape(out, tail))
             .padding(horizontal = Space.s3, vertical = if (Look.current.compact) Space.s1 else Space.s2),
     )
 }

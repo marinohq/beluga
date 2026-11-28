@@ -46,7 +46,7 @@ object Space {
 }
 
 object Radius {
-    val sm = 6.dp; val md = 10.dp; val lg = 14.dp
+    val sm = 6.dp; val md = 10.dp; val lg = 14.dp; val pill = 999.dp
 }
 
 /** assets/brand/system.json motion_ms and ease. Opacity and transforms only (design-system.md "Motion"). */

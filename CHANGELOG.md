@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   messages" pill instead of a forced scroll, Rename and Remove in a menu, an error banner you can dismiss, hand-drawn
   icons, a field that grows with its text. Short motion (message arrival, dialogs, menus, pictures), opacity and
   transform only, off under reduced motion.
+- **Android conversation and accessibility:** the same layout rules as the desktop (day separators, runs, newest at the
+  bottom, "new messages" pill), icons with spoken names and 48 dp targets, announced errors and notices, notices that
+  don't block the screen, short motion that follows "remove animations".
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

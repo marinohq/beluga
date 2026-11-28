@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -168,8 +171,12 @@ fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
         scale = (scale * z).coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
     }
+    // Fade and scale in from 0.96; instant under reduced motion.
+    val reduced = LocalReduceMotion.current
+    val shown = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!reduced) shown.animateTo(1f, tween(Motion.BASE, easing = Motion.EaseOut)) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xEB000000))) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color(0xEB000000))) {
             picture?.let {
                 Image(
                     it.asImageBitmap(), contentDescription = f.name, contentScale = ContentScale.Fit,
@@ -180,14 +187,14 @@ fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
                             })
                         }
                         .transformable(zoom)
-                        .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                        .graphicsLayer { val s = scale * (0.96f + 0.04f * shown.value); scaleX = s; scaleY = s; translationX = offset.x; translationY = offset.y },
                 )
             } ?: Text("Opening…", style = Type.body, color = Color.White, modifier = Modifier.align(Alignment.Center))
             Row(
                 Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(horizontal = Space.s2, vertical = Space.s1),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onClose) { Text("Close", style = Type.label, color = Color.White) }
+                IconBtn("close", "Close", onClose, tint = Color.White)
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = Type.label, color = Color.White, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(error ?: caption, style = Type.small, color = Color.White)
