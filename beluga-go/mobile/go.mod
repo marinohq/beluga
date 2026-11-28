@@ -1,6 +1,6 @@
 module github.com/marinohq/beluga/beluga-go/mobile
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/marinohq/beluga/beluga-go v0.0.0

@@ -10,6 +10,7 @@ make build        # go build -o bin/ ./cmd/...
 make test         # go test -race -count=1 ./...   ← -race is mandatory, never drop it
 make vet          # go vet ./...
 make lint         # golangci-lint v2 (pinned in Makefile)
+make vulncheck    # govulncheck, minus the findings accepted (with reasons) in vulncheck.sh
 make fmt          # gofmt -s -w .
 make integration  # go test -race -tags integration ./test/integration/...
 make tailcat      # build the tailcat benchmark baseline (eval only)
@@ -22,7 +23,7 @@ bash desktop/frontend/e2e/run.sh   # Playwright: the app (server mode) on a Go n
 
 ## Stack
 
-Go 1.26 · go-libp2p (Noise, QUIC/TCP, yamux, AutoNAT, UPnP/NAT-PMP, DCUtR, Circuit Relay v2) · go-libp2p-kad-dht ·
+Go 1.26 (at least the patch in `go.mod`) · go-libp2p (Noise, QUIC/TCP, yamux, AutoNAT, UPnP/NAT-PMP, DCUtR, Circuit Relay v2) · go-libp2p-kad-dht ·
 `fxamacker/cbor` · BLAKE3 · `modernc.org/sqlite` (pure Go, store) · `zalando/go-keyring` · `log/slog` · golangci-lint v2 · distroless container (`deploy/Containerfile`).
 go-libp2p is pinned at v0.52.0 (TCP + QUIC, Noise; relay, hole punching and the DHT arrive in P2–P3). BLAKE3 is `lukechampine.com/blake3`, already a libp2p dependency.
 

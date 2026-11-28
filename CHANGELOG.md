@@ -23,6 +23,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and re-encoded, which drops EXIF (location, camera, time). Picking a file no longer copies it on the main thread,
   and leaving the chat no longer stops a send.
 
+### Security
+
+- **Go 1.26.11** in every module, the CI, the dev container and the release image: closes 24 known vulnerabilities in
+  code the node calls (standard library, 27 → 3). CI now fails on any new one (`make vulncheck`); the three left come with
+  go-libp2p's dependencies and are listed with the reason in `beluga-go/vulncheck.sh`.
+
 ### Fixed
 
 - **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
