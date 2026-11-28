@@ -120,6 +120,7 @@ func (n *Node) delivered(m Message) {
 func (n *Node) flush(ctx context.Context, pub []byte) error {
 	lock := n.contactLock(pub)
 	if err := lock.lock(ctx); err != nil {
+		n.keepWaiting(pub)
 		return err
 	}
 	defer lock.unlock()
@@ -129,6 +130,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	if len(pending) == 0 {
 		n.done(pub)
+		n.keepUnsent(pub)
 		n.retryFiles(pub)
 		return nil
 	}
@@ -149,30 +151,45 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 		return err
 	}
 	sent := map[string]bool{}
+	stop := func(err error) error { // try the rest later; from the first step again if this round got anywhere
+		if len(sent) > 0 {
+			n.resetBackoff(pub)
+		}
+		n.wait(pub)
+		return err
+	}
 	for len(pending) > 0 {
 		for _, m := range pending {
+			if err := ctx.Err(); err != nil { // new messages may keep coming: the round still ends
+				return stop(err)
+			}
 			s.ExtendDeadline()
 			if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
-				n.wait(pub)
-				return err
+				return stop(err)
 			}
 			sent[string(m.ID)] = true
 			n.delivered(Message{m})
 		}
 		// A send that gave up waiting for this flush left its message pending: send it too.
 		if pending, err = n.unsent(ctx, pub, sent); err != nil {
-			n.wait(pub)
-			return err
+			return stop(err)
 		}
 	}
-	if left, err := n.store.Pending(ctx, pub); err != nil || len(left) > 0 {
-		n.wait(pub) // sent, but an ACK couldn't be recorded: try again later
-		return err
-	}
 	n.done(pub)
+	n.keepUnsent(pub)
 	slog.Debug("pending messages delivered", "count", len(sent))
 	n.retryFiles(pub) // messages first, then files
 	return nil
+}
+
+// keepUnsent puts pub back on the schedule if it still has pending messages, after done took it off: a message
+// stored since the last look (its sender saw the contact waiting and left it to the flush), or one whose ACK
+// couldn't be recorded. A message stored after this look finds the contact off the schedule and is sent directly.
+func (n *Node) keepUnsent(pub []byte) {
+	left, err := n.store.Pending(n.life, pub)
+	if err != nil || len(left) > 0 {
+		n.wait(pub)
+	}
 }
 
 // retryFiles sends a contact's waiting file items again, oldest first, in the background: a file can take minutes,
@@ -275,6 +292,19 @@ func (n *Node) wait(pub []byte) {
 	}
 	n.out.backoff[k] = b
 	n.out.waiting[k] = time.Now().Add(b)
+}
+
+// keepWaiting schedules pub unless it already is.
+func (n *Node) keepWaiting(pub []byte) {
+	if !n.isWaiting(pub) {
+		n.wait(pub)
+	}
+}
+
+func (n *Node) resetBackoff(pub []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.out.backoff, hex.EncodeToString(pub))
 }
 
 func (n *Node) done(pub []byte) {
