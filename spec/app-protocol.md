@@ -100,7 +100,7 @@ beluga://invite/<base32>
 |-----|------|------|
 | 0 | version | uint, `1` |
 | 1 | pub | bytes(32), inviter's Ed25519 public key |
-| 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty |
+| 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty. Hosts are IP addresses: a hint with a name (`/dns…`, `name:port`) is skipped, never looked up |
 | 3 | secret | bytes(16), one-time secret, proves the invite on first contact |
 | 4 | exp | uint, expiry as Unix seconds |
 
@@ -172,7 +172,8 @@ Only this protocol accepts peers that are not contacts. Chat and filex streams f
 ### 5.2 Chat protocol (`/beluga/chat/0.2.0`)
 
 The node that opens a chat stream first writes HINTS with its own current addresses (if it has any), then CHAT_MSG.
-HINTS has no reply. The receiver replaces its stored hints for that contact with them, so a contact whose IP or port
+A node may open a chat stream for HINTS alone, when a contact connects: the Go node does, because libp2p's identify
+message, which goes to anyone, names its public addresses only. HINTS has no reply. The receiver replaces its stored hints for that contact with them, so a contact whose IP or port
 changed is reachable again after either side restarts. A HINTS message anywhere but first closes the stream.
 
 The sender writes CHAT_MSG; the receiver answers each one with CHAT_ACK carrying the CHAT_MSG envelope `id`.

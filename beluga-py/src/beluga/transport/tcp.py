@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import socket
 from collections.abc import Awaitable, Callable
 
@@ -54,8 +55,26 @@ class TcpConn:
         return join_addr(peer[0], peer[1]) if peer else "?"
 
 
+def is_ip_addr(addr: str) -> bool:
+    """Whether the host of `addr` is an IP address. Addresses come from invites and contacts:
+    whoever wrote a name there would choose which DNS server sees this node, so names are never
+    looked up."""
+    try:
+        host, _ = split_addr(addr)
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return "%" not in host  # an interface of the peer's machine means nothing here
+
+
+def split_ip_addr(addr: str) -> tuple[str, int]:
+    if not is_ip_addr(addr):
+        raise AddrError("expected an IP address and port")
+    return split_addr(addr)
+
+
 async def dial(addr: str) -> TcpConn:
-    host, port = split_addr(addr)
+    host, port = split_ip_addr(addr)
     async with asyncio.timeout(DIAL_TIMEOUT):
         reader, writer = await asyncio.open_connection(host, port)
     return TcpConn(reader, writer)

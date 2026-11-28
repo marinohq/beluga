@@ -31,6 +31,7 @@ func staleAddress(t *testing.T, a, c *Node) peer.ID {
 	if err != nil {
 		t.Fatal(err)
 	}
+	disconnect(t, a, c) // first: a connected contact may still send its HINTS
 	rec, ok := a.store.Get(c.id.PublicKey())
 	if !ok {
 		t.Fatal("c is not a's contact")
@@ -39,7 +40,6 @@ func staleAddress(t *testing.T, a, c *Node) peer.ID {
 	if err := a.store.Put(context.Background(), rec); err != nil {
 		t.Fatal(err)
 	}
-	_ = a.host.Network().ClosePeer(cpid)
 	a.host.Peerstore().ClearAddrs(cpid)
 	return cpid
 }
@@ -127,11 +127,11 @@ func TestLANPeerOnlyRefreshesContacts(t *testing.T) {
 	bpid := staleAddress(t, a, b)
 	spid, _ := p2p.PeerIDFromPub(stranger.id.PublicKey())
 
-	a.lanPeer(peer.AddrInfo{ID: spid, Addrs: stranger.host.Addrs()})
+	a.lanPeer(peer.AddrInfo{ID: spid, Addrs: p2p.AllAddrs(stranger.host)})
 	if len(a.host.Peerstore().Addrs(spid)) != 0 {
 		t.Fatal("a stranger's LAN address was kept")
 	}
-	a.lanPeer(peer.AddrInfo{ID: bpid, Addrs: b.host.Addrs()})
+	a.lanPeer(peer.AddrInfo{ID: bpid, Addrs: p2p.AllAddrs(b.host)})
 	if len(a.host.Peerstore().Addrs(bpid)) == 0 {
 		t.Fatal("the contact's LAN address was not added")
 	}

@@ -47,7 +47,7 @@ the nodes' `--help` (design rule 6):
 | `--holepunch` / `--no-holepunch` | Python | TCP hole punching for file streams (on by default) |
 | `--upnp=false` | Go | no port mapping (the testbed routers have none) |
 | `--nearby-tcp ADDR`, `--nearby-advertise HOST:PORT` | Go | the Bluetooth profile over TCP, for containers without radios |
-| `--advertise HOST:PORT` | Python | the address put in invites, when the container's own address isn't reachable |
+| `--advertise IP:PORT` | Python | the address put in invites, when the container's own address isn't reachable |
 | `--auto-accept BYTES` | both | largest incoming file accepted without asking (default 25 MiB, spec §5.3); the LAN pairs use 256 MiB so the 64 MiB bench files don't wait 10 minutes for an answer |
 
 ## Benchmarks (`bench.sh`)

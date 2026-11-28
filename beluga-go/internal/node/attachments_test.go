@@ -166,11 +166,11 @@ func TestWaitingFileGoesWhenContactShowsUp(t *testing.T) {
 	// Make the first attempt fail: the contact's addresses point nowhere for a moment.
 	c, _ := b.find("alice")
 	good := c.Hints
+	disconnect(t, b, a) // first: a connected contact may still send its HINTS
 	if _, err := b.store.SetHints(context.Background(), c.Pub, []string{"/ip4/127.0.0.1/tcp/1"}); err != nil {
 		t.Fatal(err)
 	}
 	b.host.Peerstore().ClearAddrs(a.host.ID())
-	_ = b.host.Network().ClosePeer(a.host.ID())
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
 	if out, err := b.SendFile(ctx, "alice", src); err != nil || out["state"] != store.StateWaiting {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
@@ -37,4 +38,20 @@ func execSQL(t *testing.T, n *Node, q string) {
 	if _, err := db.ExecContext(context.Background(), q); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// disconnect closes every connection between a and b and waits until both see it.
+func disconnect(t *testing.T, a, b *Node) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		_ = a.host.Network().ClosePeer(b.host.ID())
+		if len(a.host.Network().ConnsToPeer(b.host.ID())) == 0 && len(b.host.Network().ConnsToPeer(a.host.ID())) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("still connected")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(30 * time.Millisecond) // a HINTS message that had arrived is stored by now
 }

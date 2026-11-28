@@ -114,13 +114,14 @@ type Node struct {
 	events broker
 
 	mu            sync.Mutex
-	out           outbox               // guarded by mu (its channel needs no lock)
-	incoming      map[string]int       // guarded by mu; open incoming transfers per contact
-	incomingTotal int                  // guarded by mu
-	offers        map[string]chan bool // guarded by mu; incoming files waiting for the user, by transfer ID
-	sendingItems  map[string]bool      // guarded by mu; outgoing file items with a transfer running, by hex ID
-	pairSecrets   map[string][]byte    // guarded by mu; per contact (hex public key), for LAN beacons
-	relays        relays               // guarded by mu
+	out           outbox                // guarded by mu (its channel needs no lock)
+	incoming      map[string]int        // guarded by mu; open incoming transfers per contact
+	incomingTotal int                   // guarded by mu
+	offers        map[string]chan bool  // guarded by mu; incoming files waiting for the user, by transfer ID
+	sendingItems  map[string]bool       // guarded by mu; outgoing file items with a transfer running, by hex ID
+	pairSecrets   map[string][]byte     // guarded by mu; per contact (hex public key), for LAN beacons
+	relays        relays                // guarded by mu
+	toldHints     map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
 
 	nearMu sync.Mutex
 	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
@@ -193,7 +194,7 @@ func New(cfg Config) (*Node, error) {
 	}
 	n := &Node{
 		cfg: cfg, id: id, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		incoming: map[string]int{}, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})

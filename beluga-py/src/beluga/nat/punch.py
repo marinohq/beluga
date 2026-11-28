@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from beluga.session import PROTO_PUNCH
-from beluga.transport.tcp import AddrError, TcpConn, split_addr
+from beluga.transport.tcp import AddrError, TcpConn, split_ip_addr
 from beluga.wire import Envelope, WireError
 
 __all__ = ["PROTO_PUNCH"]
@@ -49,7 +49,7 @@ def parse_connect(env: Envelope) -> tuple[str, ...]:
         if not isinstance(a, str) or len(a.encode()) > 256:
             raise WireError("punch: bad address")
         try:
-            split_addr(a)
+            split_ip_addr(a)
         except AddrError as e:
             raise WireError(f"punch: {e}") from e
     return tuple(addrs)
@@ -63,7 +63,7 @@ def parse_sync(env: Envelope) -> None:
 async def dial_from(addr: str, local_port: int, budget: float) -> TcpConn:
     """Connect to addr from local_port (shared with the listener through SO_REUSEPORT), so the
     NAT maps this connection to the same public port the relay saw."""
-    host, port = split_addr(addr)
+    host, port = split_ip_addr(addr)
     loop = asyncio.get_running_loop()
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:

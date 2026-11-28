@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -97,6 +98,9 @@ func NewHost(id *identity.Identity, cfg Config) (host.Host, error) {
 		libp2p.Transport(tcp.NewTCPTransport),
 		libp2p.Transport(quic.NewTransport),
 		libp2p.EnableRelay(),
+		libp2p.UserAgent("beluga"), // the default names the build
+		libp2p.AddrsFactory(announced),
+		libp2p.MultiaddrResolver(noDNS{}),
 	}
 	if !cfg.NoHolePunch {
 		opts = append(opts, libp2p.EnableHolePunching())
@@ -149,6 +153,60 @@ type relayHost struct {
 
 func (h relayHost) Close() error { return errors.Join(h.relay.Close(), h.Host.Close()) }
 
+// noDNS refuses to look up names in addresses. Beluga's own hints never hold one (AddrsFor), but libp2p also learns
+// addresses from peers (identify, the DHT), and a name in them would show this node to a DNS server of their choice.
+type noDNS struct{}
+
+var errDNS = errors.New("p2p: names in addresses are not looked up")
+
+func (noDNS) ResolveDNSAddr(context.Context, peer.ID, ma.Multiaddr, int, int) ([]ma.Multiaddr, error) {
+	return nil, errDNS
+}
+
+func (noDNS) ResolveDNSComponent(context.Context, ma.Multiaddr, int) ([]ma.Multiaddr, error) {
+	return nil, errDNS
+}
+
+// announced keeps the addresses that anyone may learn: libp2p tells them to every peer that connects (identify),
+// contact or not. Addresses of the local network, of VPNs and of virtual machines say where the user is and what runs
+// there, and a stranger can't use them. Contacts get them in invites and HINTS, over authenticated streams (Hints).
+func announced(addrs []ma.Multiaddr) []ma.Multiaddr {
+	return slices.DeleteFunc(slices.Clone(addrs), func(a ma.Multiaddr) bool { return !Announced(a) })
+}
+
+// Announced reports whether identify may name a.
+func Announced(a ma.Multiaddr) bool {
+	ip, err := manet.ToIP(a)
+	return err == nil && publicIP(ip) && manet.IsPublicAddr(a)
+}
+
+var nat64 = mustCIDR("64:ff9b::/96")
+
+func publicIP(ip net.IP) bool {
+	if ip.To4() == nil && nat64.Contains(ip) {
+		ip = net.IP(ip[12:])
+	}
+	return !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !cgnat.Contains(ip)
+}
+
+// AllAddrs returns the host's own addresses, including those announced leaves out. Only for contacts.
+func AllAddrs(h host.Host) []ma.Multiaddr {
+	out := h.Addrs()
+	if r, ok := h.(relayHost); ok {
+		h = r.Host
+	}
+	if all, ok := h.(interface{ AllAddrs() []ma.Multiaddr }); ok {
+		public := announced(all.AllAddrs())
+		for _, a := range all.AllAddrs() {
+			// Public ones are in Addrs already, minus those known to be unreachable.
+			if !ma.Contains(public, a) && !ma.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
 // PeerIDFromPub returns the libp2p peer ID for an Ed25519 public key.
 func PeerIDFromPub(pub []byte) (peer.ID, error) {
 	if len(pub) != ed25519.PublicKeySize {
@@ -180,7 +238,7 @@ func Hints(h host.Host, maxN, maxLen int) []string {
 	if err != nil {
 		return nil
 	}
-	addrs := RankAddrs(h.Addrs())
+	addrs := RankAddrs(AllAddrs(h))
 	out := []string{}
 	for _, a := range addrs {
 		s := a.Encapsulate(self).String()
@@ -297,7 +355,8 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 }
 
 // AddrsFor parses the libp2p hints that belong to want. Python `host:port` and Bluetooth hints are
-// skipped; a multiaddr for a different peer is an error.
+// skipped, and so are names (/dns…): whoever wrote the hint would choose which DNS server sees this node. A multiaddr
+// for a different peer is an error.
 func AddrsFor(want peer.ID, hints []string) ([]ma.Multiaddr, error) {
 	var out []ma.Multiaddr
 	for _, h := range hints {
@@ -311,7 +370,11 @@ func AddrsFor(want peer.ID, hints []string) ([]ma.Multiaddr, error) {
 		if info.ID != want {
 			return nil, fmt.Errorf("%w: hint is for another peer", ErrHint)
 		}
-		out = append(out, info.Addrs...)
+		for _, a := range info.Addrs {
+			if c := a[0].Protocol().Code; c == ma.P_IP4 || c == ma.P_IP6 {
+				out = append(out, a)
+			}
+		}
 	}
 	return out, nil
 }

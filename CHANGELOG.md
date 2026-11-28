@@ -58,6 +58,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   picked file can no longer fill the phone; removing a contact deletes the copies of files sent to them; received files
   go to the app's internal storage (Android 8–10 let other apps read the old place); message text loses direction
   overrides; turning the phone no longer opens an invite link again. First JVM unit tests.
+- **Go: strangers no longer learn local addresses or the build.** Anyone who connected could read the node's Wi-Fi, Tailscale
+  and virtual-machine addresses and its exact build (libp2p identify). It now announces public addresses and the name
+  `beluga`; contacts get the local addresses as before, and a connected contact is told them at once (HINTS), so a
+  friend whose address on the LAN changed is still found.
+- **Names in addresses are never looked up** (both nodes): an invite or a contact could make your node ask a DNS server
+  of their choice. Hints are IP addresses; the hidden `--advertise` option takes `IP:PORT`.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its
