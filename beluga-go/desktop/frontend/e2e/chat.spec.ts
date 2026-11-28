@@ -81,7 +81,8 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
 
   // 3b. Alice gives Bob a name only she sees; Bob's side doesn't change.
   await expect(alice.getByRole("heading", { name: "Bob" })).toBeVisible();
-  await alice.getByRole("button", { name: "Rename" }).click();
+  await alice.getByRole("button", { name: "More" }).click();
+  await alice.getByRole("menuitem", { name: "Rename" }).click();
   await alice.getByLabel("Name", { exact: true }).fill("Bobby");
   await alice.getByRole("button", { name: "Save" }).click();
   await expect(alice.getByRole("heading", { name: "Bobby" })).toBeVisible();
@@ -172,7 +173,8 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toHaveCount(0);
 
   // 6. Bob removes Alice: she disappears with the conversation.
-  await bob.getByRole("button", { name: "Remove", exact: true }).click();
+  await bob.getByRole("button", { name: "More" }).click();
+  await bob.getByRole("menuitem", { name: "Remove" }).click();
   await bob.getByRole("button", { name: "Remove Alice" }).click();
   await expect(contact(bob, "Alice")).toHaveCount(0);
   await expect(bob.getByRole("heading", { name: "No contacts yet" })).toBeVisible();

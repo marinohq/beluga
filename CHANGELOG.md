@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
   or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
   CSS variables. New "Reduce motion" switch; "Compact layout" now tightens the conversation too.
+- **Desktop conversation:** day separators, one time per run of messages, short chats sit above the composer, a "new
+  messages" pill instead of a forced scroll, Rename and Remove in a menu, an error banner you can dismiss, hand-drawn
+  icons, a field that grows with its text. Short motion (message arrival, dialogs, menus, pictures), opacity and
+  transform only, off under reduced motion.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
@@ -34,6 +38,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Desktop: a draft stays with its contact.** Text typed to one contact stayed in the field when another conversation
+  was opened, and Enter sent it there.
 - **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
   writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
   was lost. Now there is no ACK, and the sender keeps it pending and sends it again.

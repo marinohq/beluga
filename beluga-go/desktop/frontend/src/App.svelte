@@ -3,6 +3,7 @@
   import AddDialog from "./lib/AddDialog.svelte";
   import ContactList from "./lib/ContactList.svelte";
   import Conversation from "./lib/Conversation.svelte";
+  import Icon from "./lib/Icon.svelte";
   import InviteDialog from "./lib/InviteDialog.svelte";
   import RemoveDialog from "./lib/RemoveDialog.svelte";
   import RenameDialog from "./lib/RenameDialog.svelte";
@@ -65,6 +66,7 @@
     if (!st.selected) return;
     try {
       await node.pickAndSend(st.selected);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -74,6 +76,7 @@
     try {
       await node.acceptFile(id, accept);
       st = answerOffer(st, id, accept);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -82,6 +85,7 @@
   async function show(id: string) {
     try {
       await node.showDownload(id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -90,6 +94,7 @@
   async function retryFile(m: Message) {
     try {
       await node.retryFile(m.contact, m.id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -98,6 +103,7 @@
   async function showFile(m: Message) {
     try {
       await node.showFile(m.contact, m.id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -194,12 +200,16 @@
       <p class="banner" role="alert">The Beluga node stopped ({st.stopped}). Restart the app to reconnect.</p>
     {/if}
     {#if error}
-      <p class="banner" role="alert">{error}</p>
+      <div class="banner" role="alert">
+        <span>{error}</span>
+        <button type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}><Icon name="close" size="1.1rem" /></button>
+      </div>
     {/if}
     {#if current}
       <Conversation
         contact={current}
         messages={st.history[current.short] ?? []}
+        loaded={!!st.loaded[current.short]}
         onsend={send}
         onverify={() => (dialog = "verify")}
         onremove={() => (dialog = "remove")}

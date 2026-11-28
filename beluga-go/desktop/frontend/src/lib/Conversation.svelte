@@ -1,16 +1,22 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import singing from "../../../../../assets/emotes/belu-singing.svg";
+  import sleeping from "../../../../../assets/emotes/belu-sleeping.svg";
   import sad from "../../../../../assets/emotes/belu-sad.svg";
+  import Icon from "./Icon.svelte";
   import ImageViewer from "./ImageViewer.svelte";
+  import Menu from "./Menu.svelte";
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
+  import { arrivals, atBottom, rows } from "./log";
   import { displayName, mediaURL, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
   interface Props {
     contact: Contact;
     messages: Message[];
     disabled: boolean;
+    /** The history is in [messages]; until then nothing counts as a new message. */
+    loaded?: boolean;
     onsend: (text: string) => Promise<boolean>;
     onverify?: () => void;
     onremove?: () => void;
@@ -27,6 +33,7 @@
     contact,
     messages,
     disabled,
+    loaded = true,
     onsend,
     onverify,
     onremove,
@@ -48,29 +55,76 @@
     const e = i > 0 ? name.slice(i + 1) : "";
     return e.length > 0 && e.length <= 4 ? e.toUpperCase() : "FILE";
   }
-  let draft = $state("");
+  // One draft per contact: text written to one person must never be sent to another.
+  let drafts: Record<string, string> = $state({});
+  const draft = $derived(drafts[contact.short] ?? "");
   let busy = $state(false);
   let log: HTMLElement | undefined = $state();
+  let field: HTMLTextAreaElement | undefined = $state();
 
   const name = $derived(displayName(contact));
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const layout = $derived(rows(messages, Date.now()));
 
-  // Keep the newest message in view when one arrives (or the conversation changes).
-  $effect(() => {
-    void messages.length;
-    void contact.short;
+  // What this conversation has shown, to tell a message that just arrived from history.
+  let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
+  let fresh: Set<string> = $state(new Set());
+  let stuck = true; // the log is at (or near) its end
+  let behind = $state(0); // messages that arrived while reading further up
+
+  $effect.pre(() => {
+    const ids = messages.map((m) => m.id);
+    const short = contact.short;
+    const ready = loaded;
+    untrack(() => {
+      const opened = shown.short !== short;
+      const added = arrivals(opened ? null : shown.ids, messages);
+      const last = messages[messages.length - 1];
+      const grew = !opened && shown.ids !== null && !!last && !shown.ids.includes(last.id);
+      // Kept until the conversation changes: a delivery state a moment later must not cut the animation short.
+      if (opened) fresh = new Set();
+      else if (added.size) fresh = new Set([...fresh, ...added]);
+      shown = { short, ids: ready ? ids : null };
+      if (opened || (grew && last.outgoing)) stuck = true;
+      if (stuck) behind = 0;
+      else if (grew) behind += messages.filter((m) => !m.outgoing && added.has(m.id)).length || 1;
+      if (stuck) toEnd();
+    });
+  });
+
+  function toEnd() {
+    stuck = true;
+    behind = 0;
     tick().then(() => {
       if (log) log.scrollTop = log.scrollHeight;
     });
+  }
+
+  function scrolled() {
+    if (!log) return;
+    stuck = atBottom(log);
+    if (stuck) behind = 0;
+  }
+
+  /** Grows the field with its text, up to the CSS max-height (WebKitGTK has no field-sizing). */
+  $effect(() => {
+    void draft;
+    if (!field || window.CSS?.supports?.("field-sizing", "content")) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight + 2}px`;
   });
 
   async function submit(e?: Event) {
     e?.preventDefault();
-    const text = draft.trim();
+    const short = contact.short;
+    const typed = draft;
+    const text = typed.trim();
     if (!text || busy) return;
     busy = true;
-    if (await onsend(text)) draft = "";
+    // The contact may have changed while this was on its way: clear only the draft it came from, unless edited.
+    if ((await onsend(text)) && drafts[short] === typed) drafts[short] = "";
     busy = false;
+    field?.focus();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -83,24 +137,37 @@
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
     <h1 class="name-heading">{name}</h1>
-    <span class="status">{contact.online ? "Online" : "Offline"}</span>
+    <span class="status">
+      {#if contact.online}Online{:else}<img class="status-emote" src={sleeping} alt="" /> Offline · messages will wait{/if}
+    </span>
     <span class="head-actions">
       <button type="button" class:verified={contact.verified} onclick={onverify}>
         {contact.verified ? "✓ Verified" : "Verify"}
       </button>
-      <button type="button" onclick={onrename}>Rename</button>
-      <button type="button" onclick={onremove}>Remove</button>
+      <Menu
+        label="More"
+        items={[
+          { label: "Rename", run: () => onrename?.() },
+          { label: "Remove", danger: true, run: () => onremove?.() },
+        ]}
+      />
     </span>
   </header>
-  <ol class="log" role="log" aria-live="polite" bind:this={log}>
-    {#each messages as m (m.id)}
-      <li class="msg" class:out={m.outgoing} class:failed={m.state === "failed"}>
+  <div class="log-wrap">
+  {#key contact.short}
+  <ol class="log" role="log" aria-live="polite" bind:this={log} onscroll={scrolled}>
+    {#each layout as row (row.key)}
+      {#if row.kind === "day"}
+        <li class="day"><span>{row.label}</span></li>
+      {:else}
+      {@const m = row.m}
+      <li class="msg" class:out={m.outgoing} class:cont={row.cont} class:tail={row.last} class:failed={m.state === "failed"} class:arrive={fresh.has(m.id)}>
         {#if m.file}
           {@const f = m.file}
           {@const t = progress(m)}
           {#if f.image && !broken[m.id]}
             <button type="button" class="pic" onclick={() => (viewing = m)} aria-label="Picture {f.name}, {formatSize(f.size)}. Open.">
-              <img src={mediaURL(m)} alt="" loading="lazy" decoding="async" onerror={() => (broken = { ...broken, [m.id]: true })} />
+              <img src={mediaURL(m)} alt="" loading="lazy" decoding="async" onload={() => stuck && toEnd()} onerror={() => (broken = { ...broken, [m.id]: true })} />
             </button>
           {:else}
             <div class="bubble file-bubble">
@@ -116,22 +183,34 @@
           {/if}
           <span class="meta">
             {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
-            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state"> · {t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
+            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state">{" · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
             {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)}>Retry</button>{/if}
             {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
           <p class="bubble">{m.text}</p>
-          <span class="meta">
-            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}> · {stateLabel(m, name)}</span>{/if}
-          </span>
+          {#if row.meta}
+            <span class="meta">
+              {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}>{" · "}{stateLabel(m, name)}</span>{/if}
+            </span>
+          {/if}
         {/if}
       </li>
+      {/if}
     {:else}
-      <li class="hint"><img class="hint-emote" src={singing} alt="" /> No messages yet. Say hello to {name}.</li>
+      <li class="hint">
+        <img class="hint-emote" src={singing} alt="" />
+        <span>No messages yet. Say hello to {name}.</span>
+        {#if !contact.online}<span class="small">Messages wait on your computer until {name} is online.</span>{/if}
+      </li>
     {/each}
   </ol>
+  {/key}
+  {#if behind > 0}
+    <button type="button" class="new-pill" onclick={toEnd}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
+  {/if}
+  </div>
   <Transfers {transfers} {name} {onanswer} {onshow} />
   {#if viewing?.file}
     {@const v = viewing}
@@ -144,9 +223,18 @@
     />
   {/if}
   <form class="composer" onsubmit={submit}>
-    <button type="button" class="attach" onclick={onpick} {disabled} aria-label="Send a file to {name}" title="Send a file (or drop it here)">＋</button>
+    <button type="button" class="slot" onclick={onpick} {disabled} aria-label="Send a file to {name}" title="Send a file (or drop it here)"><Icon name="attach" /></button>
     <label class="sr" for="draft">Message to {name}</label>
-    <textarea id="draft" rows="2" bind:value={draft} onkeydown={keydown} {disabled} placeholder="Write a message"></textarea>
-    <button type="submit" disabled={disabled || busy || !draft.trim()}>Send</button>
+    <textarea
+      id="draft"
+      rows="1"
+      bind:this={field}
+      value={draft}
+      oninput={(e) => (drafts[contact.short] = e.currentTarget.value)}
+      onkeydown={keydown}
+      {disabled}
+      placeholder="Write a message"
+    ></textarea>
+    <button type="submit" class="slot send" class:ready={!!draft.trim()} disabled={disabled || busy || !draft.trim()} aria-label="Send" title="Send (Enter)"><Icon name="send" /></button>
   </form>
 </section>
