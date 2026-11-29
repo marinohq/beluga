@@ -101,7 +101,10 @@ func pickTheme(id string, dark bool) string {
 	return "beluga-light"
 }
 
-var errNewer = errors.New("these settings were written by a newer Beluga, so this one leaves them alone")
+var (
+	errNewer  = errors.New("these settings were written by a newer Beluga, so this one leaves them alone")
+	errBroken = errors.New("these settings can't be understood")
+)
 
 // LoadSettings reads desktop.toml, or returns the defaults when it doesn't exist or can't be read.
 func LoadSettings(path string) (Settings, error) {
@@ -110,13 +113,43 @@ func LoadSettings(path string) (Settings, error) {
 		return s.normalize(), nil
 	}
 	own := loadCustomThemes(path)
-	if _, err := toml.DecodeFile(path, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Settings{}.normalize(own...), fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	b, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return s.normalize(own...), nil
 	}
-	if s.Version > SettingsVersion {
+	if err != nil {
+		return s.normalize(own...), fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	// The version first: a newer file may hold other types.
+	var v struct {
+		Version int `toml:"version"`
+	}
+	_, verr := toml.Decode(string(b), &v)
+	_, err = toml.Decode(string(b), &s)
+	switch {
+	case verr == nil && v.Version > SettingsVersion:
+		if err != nil {
+			s = Settings{}
+		}
 		return s.normalize(own...), errNewer
+	case err != nil: // not TOML, or values of the wrong type
+		return Settings{}.normalize(own...), fmt.Errorf("read %s: %w: %w", filepath.Base(path), errBroken, err)
 	}
 	return s.normalize(own...), nil
+}
+
+// moveAside keeps a settings file that can't be understood, next to the new one, under a name nothing has yet.
+func moveAside(path string) error {
+	for i := 1; i < 100; i++ {
+		to := path + ".broken"
+		if i > 1 {
+			to = fmt.Sprintf("%s.broken-%d", path, i)
+		}
+		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
+			return os.Rename(path, to)
+		}
+	}
+	return errBroken
 }
 
 // SaveSettings writes desktop.toml (mode 0600, directory 0700) through a temporary file. The settings must be
@@ -169,10 +202,9 @@ func (s *Service) SaveSettings(st Settings) (Settings, error) {
 	saving.Lock()
 	defer saving.Unlock()
 	old, err := LoadSettings(s.SettingsPath)
-	var broken toml.ParseError
 	switch {
-	case errors.As(err, &broken):
-		if err := os.Rename(s.SettingsPath, s.SettingsPath+".broken"); err != nil {
+	case errors.Is(err, errBroken):
+		if err := moveAside(s.SettingsPath); err != nil {
 			return Settings{}, fmt.Errorf("save settings: %w", err)
 		}
 	case err != nil:

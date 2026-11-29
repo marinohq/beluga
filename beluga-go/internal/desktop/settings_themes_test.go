@@ -184,6 +184,16 @@ func TestUnreadableSettingsAreKept(t *testing.T) {
 	if _, err := svc.SaveSettings(Settings{Compact: true, Set: []string{"compact"}}); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Fatalf("newer settings: %v", err)
 	}
+	// Newer, and with other types than this version knows: still newer, not broken.
+	for _, body := range []string{"version = 99\ntheme = { name = \"dark\" }\n", "version = 2\ncompact = \"yes\"\n"} {
+		write(body)
+		if _, err := svc.SaveSettings(Settings{Compact: true, Set: []string{"compact"}}); err == nil || !strings.Contains(err.Error(), "newer") {
+			t.Fatalf("newer settings with other types: %v", err)
+		}
+		if b, err := os.ReadFile(filepath.Clean(path)); err != nil || string(b) != body {
+			t.Fatalf("newer settings were changed: %q %v", b, err)
+		}
+	}
 	write("theme = [broken")
 	if _, err := svc.SaveSettings(Settings{Compact: true, Set: []string{"compact"}}); err != nil {
 		t.Fatal(err)
@@ -193,6 +203,35 @@ func TestUnreadableSettingsAreKept(t *testing.T) {
 	}
 	if !svc.Settings().Compact {
 		t.Fatal("not saved")
+	}
+	// QA S5: right TOML, wrong types. Saves must work again, and no earlier broken file may be written over.
+	for i, body := range []string{"compact = \"yes\"\n", "theme = 1\n", "version = \"one\"\n", "version = -1\ntheme = []\n"} {
+		write(body)
+		if got := svc.Settings(); got.Theme != "system" || got.Compact {
+			t.Fatalf("%q: %+v", body, got)
+		}
+		if st, err := svc.SaveSettings(Settings{Compact: true, Set: []string{"compact"}}); err != nil || !st.Compact {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if b, err := os.ReadFile(filepath.Clean(fmt.Sprintf("%s.broken-%d", path, i+2))); err != nil || string(b) != body {
+			t.Fatalf("%q was not kept: %q %v", body, b, err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Clean(path + ".broken")); err != nil || string(b) != "theme = [broken" {
+		t.Fatalf("the first broken file is gone: %q %v", b, err)
+	}
+	// What can't be read at all (no permission, a folder) is an error, and stays.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveSettings(Settings{Compact: true, Set: []string{"compact"}}); err == nil {
+		t.Fatal("wrote over a folder")
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Fatal("the folder was moved")
 	}
 }
 
