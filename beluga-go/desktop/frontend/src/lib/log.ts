@@ -20,32 +20,43 @@ export type Row = DayRow | MsgRow;
 /** Messages by one sender closer than this form a run. */
 const RUN_MS = 3 * 60_000;
 
-const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+/**
+ * A message's time in words, "" for one that is no time. It is whatever the sender wrote (QA MF3), and Intl throws on a
+ * time that no calendar has; one thrown here would take every message after it away.
+ */
+export function stamp(f: Intl.DateTimeFormat, ms: number): string {
+  const d = new Date(Number(ms));
+  return Number.isNaN(d.getTime()) ? "" : f.format(d);
+}
+
+const startOfDay = (ms: number) => new Date(Number(ms)).setHours(0, 0, 0, 0); // NaN for a time that is none
 /** Whole calendar days from a to b (rounded, so a 23- or 25-hour day counts as one). */
 const daysBetween = (a: number, b: number) => Math.round((startOfDay(b) - startOfDay(a)) / 86_400_000);
 
-/** "Today", "Yesterday", a weekday within the last six days, else the date (with the year when it isn't this one). */
+/** "Today", "Yesterday", "" for a time that is none, a weekday within the last six days, else the date (with the year when it isn't this one). */
 export function dayLabel(ms: number, now: number, locale?: string): string {
   const days = daysBetween(ms, now);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
-  const d = new Date(ms);
-  if (days > 1 && days < 7) return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(d);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year }).format(d);
+  if (days > 1 && days < 7) return stamp(new Intl.DateTimeFormat(locale, { weekday: "long" }), ms);
+  const year = new Date(Number(ms)).getFullYear() === new Date(Number(now)).getFullYear() ? undefined : "numeric";
+  return stamp(new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year }), ms);
 }
 
 const sameRun = (a: Message | undefined, b: Message | undefined) =>
-  !!a && !!b && a.outgoing === b.outgoing && Math.abs(b.sent_at_ms - a.sent_at_ms) < RUN_MS && startOfDay(a.sent_at_ms) === startOfDay(b.sent_at_ms);
+  !!a && !!b && a.outgoing === b.outgoing && Math.abs(Number(b.sent_at_ms) - Number(a.sent_at_ms)) < RUN_MS && startOfDay(a.sent_at_ms) === startOfDay(b.sent_at_ms);
 
 const settled = (m: Message) => !m.outgoing || m.state === "delivered";
 
 export function rows(messages: Message[], now: number, locale?: string): Row[] {
   const out: Row[] = [];
+  let day = NaN;
   messages.forEach((m, i) => {
     const prev = messages[i - 1];
     const next = messages[i + 1];
-    if (!prev || startOfDay(prev.sent_at_ms) !== startOfDay(m.sent_at_ms)) {
+    const its = startOfDay(m.sent_at_ms);
+    if (!Number.isNaN(its) && its !== day) {
+      day = its;
       out.push({ kind: "day", key: `day-${m.id}`, label: dayLabel(m.sent_at_ms, now, locale) });
     }
     const last = !sameRun(m, next);

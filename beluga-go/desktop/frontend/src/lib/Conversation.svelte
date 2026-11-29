@@ -9,7 +9,7 @@
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
-  import { arrivals, atBottom, rows } from "./log";
+  import { arrivals, atBottom, rows, stamp } from "./log";
   import { displayName, mediaURL, stateLabel, type Contact, type Message, type Transfer } from "./chat";
 
   interface Props {
@@ -209,7 +209,7 @@
           {/if}
           <span class="meta">
             {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
-            {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state">{" · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
+            {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state">{stamp(time, m.sent_at_ms) && " · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
             {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)}>Retry</button>{/if}
             {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
@@ -218,7 +218,7 @@
           <p class="bubble" dir="auto">{m.text}</p>
           {#if row.meta}
             <span class="meta">
-              {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}>{" · "}{stateLabel(m, name)}</span>{/if}
+              {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}>{stamp(time, m.sent_at_ms) && " · "}{stateLabel(m, name)}</span>{/if}
             </span>
           {/if}
         {/if}
@@ -248,7 +248,7 @@
     <ImageViewer
       src={mediaURL(v)}
       name={v.file?.name ?? ""}
-      caption={time.format(new Date(v.sent_at_ms))}
+      caption={stamp(time, v.sent_at_ms)}
       onclose={() => (viewing = null)}
       onshow={() => onshowfile(v)}
     />

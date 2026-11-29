@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "./chat";
-import { arrivals, atBottom, dayLabel, rows, type MsgRow } from "./log";
+import { arrivals, atBottom, dayLabel, rows, type MsgRow, stamp } from "./log";
 
 const at = (y: number, mo: number, d: number, h = 12, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();
 let n = 0;
@@ -81,4 +81,33 @@ it("starts a new run where the clock jumps back", () => {
   const noon = at(2026, 11, 28);
   const r = rows([msg(noon), msg(noon - 10 * 60_000), msg(noon - 9 * 60_000)], noon).filter((x) => x.kind === "msg");
   expect(r.map((x) => x.kind === "msg" && x.cont)).toEqual([false, false, true]);
+});
+
+describe("absurd times (QA MF3)", () => {
+  // Whatever a message says about its time, nothing throws and nothing after it is lost.
+  const absurd = [9e15, 2 ** 63, 2 ** 64, -9e15, -1, 8.64e15, -8.64e15, NaN, Infinity, -Infinity, null, undefined, "soon", {}, 10n ** 30n] as unknown as number[];
+  const noon = at(2026, 11, 28);
+
+  it("draws every message", () => {
+    for (const ms of absurd) {
+      const list = [msg(noon), { ...msg(noon), id: "bad", sent_at_ms: ms }, msg(noon + 1000), { ...msg(noon), id: "last", sent_at_ms: ms }];
+      const r = rows(list, noon);
+      expect(r.filter((x) => x.kind === "msg").map((x) => x.kind === "msg" && x.m)).toEqual(list);
+      for (const x of r) if (x.kind === "day") expect(x.label).not.toBe("");
+      expect(() => dayLabel(ms, noon)).not.toThrow();
+      expect(() => dayLabel(noon, ms)).not.toThrow();
+    }
+  });
+
+  it("says nothing about a time that is none, and draws no day for it", () => {
+    const f = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" });
+    for (const ms of [9e15, 2 ** 63, -9e15, NaN, Infinity, undefined, "soon"] as number[]) {
+      expect(stamp(f, ms)).toBe("");
+      expect(dayLabel(ms, noon)).toBe("");
+      expect(rows([{ ...msg(noon), sent_at_ms: ms }], noon).map((x) => x.kind)).toEqual(["msg"]);
+      // The day before it goes on after it.
+      expect(rows([msg(noon), { ...msg(noon), sent_at_ms: ms }, msg(noon)], noon).map((x) => x.kind)).toEqual(["day", "msg", "msg", "msg"]);
+    }
+    expect(stamp(f, noon)).toBe(f.format(new Date(noon)));
+  });
 });
