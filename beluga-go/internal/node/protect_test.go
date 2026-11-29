@@ -254,24 +254,49 @@ func (k *slowKeyring) Durable() (keyring.Store, error) {
 	return k.memKeyring.Durable()
 }
 
-// A passphrase of the user's own takes the place of a key that was made and never used.
-func TestProtectWithPassphraseDropsAnOldKey(t *testing.T) {
+// QA S3: a passphrase of the user's own takes the place of a key that was made and not used here. A copy of the folder has
+// the same record, and its data may need that key: the entry stays.
+func TestProtectWithPassphraseKeepsTheKeyOfACopy(t *testing.T) {
 	t.Parallel()
-	dir, kr := t.TempDir(), &memKeyring{m: map[string]string{}}
-	n, err := New(Config{DataDir: dir, Listen: loopback, Protection: keyring.None, Keyring: kr, KeyringAvailable: true})
+	ctx := context.Background()
+	a, kr := t.TempDir(), &memKeyring{m: map[string]string{}}
+	old, err := New(Config{DataDir: a, Listen: loopback}) // clear
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = n.Close() }()
-	if _, err := keyring.NewKey(context.Background(), kr, dir); err != nil {
+	_ = old.Close()
+	b := t.TempDir()
+	if err := os.CopyFS(b, os.DirFS(a)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.Protect(context.Background(), "eight or more"); err != nil || len(kr.m) != 0 {
-		t.Fatalf("%v %v", err, kr.m)
+	n, err := open(t, a, kr, "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "keyring.id")); err == nil {
-		t.Fatal("still recorded")
+	if _, err := n.Protect(ctx, ""); err != nil {
+		t.Fatal(err)
 	}
+	_ = n.Close()
+	if err := os.WriteFile(filepath.Join(b, "keyring.id"), readFile(t, filepath.Join(a, "keyring.id")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kr.untrusted = true // locked: b starts in the clear
+	m, err := open(t, b, kr, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kr.untrusted = false
+	if _, err := m.Protect(ctx, "eight or more"); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.Close()
+	if _, err := os.Stat(filepath.Join(b, "keyring.id")); err == nil {
+		t.Fatal("still recorded in the folder that doesn't use it")
+	}
+	if n, err = open(t, a, kr, ""); err != nil {
+		t.Fatalf("the other folder lost its key: %v", err)
+	}
+	_ = n.Close()
 }
 
 // A failed write leaves the node unprotected and the keyring as it was.

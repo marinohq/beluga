@@ -46,7 +46,9 @@ loses everything.
   is asked again, so belugad ends with 3 before the app that started it stops waiting (30 s). Told to stop meanwhile, it
   stops, and starts nothing. A key from the keyring is used only if it opens the identity: one that a cut off protect left
   behind doesn't shut out a passphrase that was set and remembered later.
-- **A key that Beluga made is never dropped from the keyring** by `--forget-passphrase`: nobody else has it.
+- **A key that Beluga made is never dropped from the keyring** by `--forget-passphrase`: nobody else has it. Nor when
+  a folder is protected with a passphrase instead: that removes `keyring.id` only, since a copy of the folder names the
+  same entry. The one exception is a key made in the same call, when the identity could not be written.
 - **Backups are independent of the keyring** (recovery code), so they restore on another computer. `node.info`
   `backup_made` lets an app remind people: the keyring is one more thing that can be lost.
 - Android already works this way (Keystore). Python reports its state; it stays the comparison subject.

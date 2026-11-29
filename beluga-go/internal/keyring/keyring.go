@@ -184,7 +184,12 @@ func newKey(ctx context.Context, st Store, dir string) ([]byte, error) {
 	return []byte(key), nil
 }
 
-// Drop removes a key that nothing was encrypted with. Best effort for the entry; nothing refers to it afterwards.
+// Unrecord forgets in dir which entry its key is in: dir is encrypted with something else. The entry itself stays. A copy
+// of the folder has the same record, and its data may need that key.
+func Unrecord(dir string) { dropID(dir) }
+
+// Drop removes the key that NewKey just made for dir, when nothing was encrypted with it after all, and only then: a key
+// from an earlier time may be needed by a copy of the folder. Best effort for the entry; nothing refers to it afterwards.
 func Drop(ctx context.Context, kr Keyring, dir string) {
 	ctx, cancel := Budget(ctx)
 	defer cancel()

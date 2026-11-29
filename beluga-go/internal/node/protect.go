@@ -44,7 +44,7 @@ func (n *Node) Protect(ctx context.Context, passphrase string) (map[string]any, 
 	n.protection = source
 	n.protectMu.Unlock()
 	if source == keyring.FromPassphrase {
-		keyring.Drop(ctx, n.cfg.Keyring, n.cfg.DataDir) // a key from an earlier try, if there is one: nothing needs it now
+		keyring.Unrecord(n.cfg.DataDir) // of a key from an earlier try, if there is one
 	}
 	slog.Info("identity and history are encrypted at rest now", "with", string(source))
 	return map[string]any{"protection": string(source)}, nil
