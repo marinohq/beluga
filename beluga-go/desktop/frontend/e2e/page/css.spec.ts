@@ -15,6 +15,34 @@ test("the log follows", async ({ page }) => {
   await following(page, theySay(page));
 });
 
+test("a burst of file offers keeps the log at the bottom (QA S9)", async ({ page }) => {
+  const many = Array.from({ length: 40 }, (_, i) => msg({ text: `msg ${i} ` + "words ".repeat(6) }));
+  for (const spacing of [0, 5, 16]) {
+    await start(page, { contacts: people, history: { [bob.short]: many } });
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ }).click();
+    await expect(page.locator(".msg")).toHaveCount(40);
+    await page.waitForTimeout(250);
+    const gap = () => page.locator(".log-scroll").evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    expect(await gap(), `before burst (${spacing} ms)`).toBeLessThanOrEqual(2);
+    await page.evaluate(async ([short, ms]) => {
+      const stub = (window as unknown as { stub: { emit: (e: object) => void } }).stub;
+      for (let i = 1; i <= 4; i++) {
+        stub.emit({ type: "file.offer", transfer: `s9-${ms}-${i}`, short, name: `big${i}.zip`, size: 5e7 });
+        if (ms) await new Promise((r) => setTimeout(r, ms));
+      }
+    }, [bob.short, spacing] as const);
+    await expect(page.locator(".transfer")).toHaveCount(4);
+    await page.waitForTimeout(300);
+    expect(await gap(), `after 4 offers every ${spacing} ms`).toBeLessThanOrEqual(2);
+    await theySay(page)(`after ${spacing}`);
+    await expect(page.locator(".msg").last()).toContainText(`after ${spacing}`);
+    await page.waitForTimeout(250);
+    expect(await gap(), `after message (${spacing} ms)`).toBeLessThanOrEqual(2);
+    await expect(page.locator(".new-pill")).toHaveCount(0);
+  }
+});
+
 test("the log follows pictures that load late, and the sender's clock doesn't matter", async ({ page }) => {
   await page.route("**/media/**", async (r) => {
     await new Promise((done) => setTimeout(done, 300));

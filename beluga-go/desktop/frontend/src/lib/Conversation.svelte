@@ -84,6 +84,7 @@
   let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
   let fresh: Set<string> = $state(new Set());
   let stuck = true; // the log is at (or near) its end
+  let lastTop = 0; // last scrollTop seen, to tell user scroll-up from container shrink (QA S9)
   let behind = $state(0); // messages that arrived while reading further up
 
   $effect.pre(() => {
@@ -92,6 +93,7 @@
     const ready = loaded;
     untrack(() => {
       const opened = shown.short !== short;
+      if (opened) lastTop = 0;
       const added = arrivals(opened ? null : shown.ids, messages);
       const last = messages[messages.length - 1];
       const first = shown.ids?.[0];
@@ -118,6 +120,7 @@
     tick().then(() => {
       if (!log) return;
       log.scrollTop = log.scrollHeight;
+      lastTop = log.scrollTop;
       const grown = before === null ? 0 : span(list) - before;
       if (list && grown > 0 && grown < log.clientHeight) pushUp(list, grown);
     });
@@ -133,7 +136,10 @@
     // Nothing is read out: these aren't new.
     list?.setAttribute("aria-live", "off");
     tick().then(() => {
-      if (mark?.isConnected) box.scrollTop += mark.getBoundingClientRect().top - was;
+      if (mark?.isConnected) {
+        box.scrollTop += mark.getBoundingClientRect().top - was;
+        lastTop = box.scrollTop;
+      }
       setTimeout(() => list?.setAttribute("aria-live", "polite"), 500);
     });
   }
@@ -151,17 +157,35 @@
   $effect(() => {
     if (!log || !window.ResizeObserver) return;
     const box = log;
-    const ro = new ResizeObserver(() => stuck && (box.scrollTop = box.scrollHeight));
+    const ro = new ResizeObserver(() => {
+      if (!stuck) return;
+      box.scrollTop = box.scrollHeight;
+      lastTop = box.scrollTop;
+    });
     ro.observe(box);
     return () => ro.disconnect();
   });
 
   function scrolled() {
     if (!log) return;
-    stuck = atBottom(log);
-    if (stuck) behind = 0;
+    const top = log.scrollTop;
+    // Clear stuck only when scrollTop moved up (user scrolled), not when the scroll box shrank from incoming offers/banners (QA S9).
+    if (atBottom(log)) {
+      stuck = true;
+      behind = 0;
+      lastTop = top;
+    } else if (stuck) {
+      if (top < lastTop - 1) {
+        stuck = false;
+        lastTop = top;
+      } else if (top > lastTop) {
+        lastTop = top;
+      }
+    } else {
+      lastTop = top;
+    }
     // Near the top: load the next page before it is reached. After a failure only the button tries again.
-    if ((skip || older === "more") && log.scrollTop < log.clientHeight && log.scrollHeight > log.clientHeight) above();
+    if ((skip || older === "more") && top < log.clientHeight && log.scrollHeight > log.clientHeight) above();
   }
 
   /** Grows the field with its text, up to the CSS max-height (WebKitGTK has no field-sizing). */
