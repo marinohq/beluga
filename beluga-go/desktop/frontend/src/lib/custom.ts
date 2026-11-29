@@ -102,10 +102,14 @@ export function derive(m: Main): Roles {
   return repair(r, roleNames.filter((x) => !(mainRoles as readonly string[]).includes(x)));
 }
 
+/** The text on a filled colour follows that colour, so it never limits it. */
+const follower: Partial<Record<Role, Role>> = { accent: "onAccent", outBubble: "onOutBubble" };
+
 /** The nearest shade of one colour (towards black or white) that clears every pair it takes part in, or null. */
 export function suggest(r: Roles, role: Role): string | null {
   // What this colour has to differ from, and by how much. Computed once: this runs on every move of a colour picker.
-  const against = pairs.filter(([fg, bg]) => fg === role || bg === role).map(([fg, bg, least]) => [luminance(r[fg === role ? bg : fg]), least]);
+  const own = pairs.filter(([fg, bg]) => (fg === role || bg === role) && fg !== follower[role]);
+  const against = own.map(([fg, bg, least]) => [luminance(r[fg === role ? bg : fg]), least]);
   const clears = (c: string) => {
     const l = luminance(c);
     return against.every(([o, least]) => (Math.max(l, o) + 0.05) / (Math.min(l, o) + 0.05) >= least);
@@ -131,6 +135,8 @@ function repair(r: Roles, may: readonly Role[]): Roles {
       if (!issues.some((i) => i.fg === role || i.bg === role)) continue;
       const c = suggest(out, role);
       if (c) out = { ...out, [role]: c };
+      const on = follower[role];
+      if (on && contrast(out[on], out[role]) < 4.5) out = { ...out, [on]: best(out[role], out.bg, out.text, "#ffffff", "#000000") };
     }
   }
   return out;
@@ -139,27 +145,32 @@ function repair(r: Roles, may: readonly Role[]): Roles {
 /** "Fix it" for one warning: which colour changes to what. The text side moves first, then what is behind it. */
 export function fixFor(r: Roles, i: Issue): { role: Role; color: string } | null {
   for (const role of [i.fg, i.bg]) {
-    const color = suggest(r, role);
-    if (color) return { role, color };
+    const on = Object.entries(follower).find(([, f]) => f === role)?.[0] as Role | undefined;
+    const color = on ? best(r[on], r.bg, r.text, "#ffffff", "#000000") : suggest(r, role);
+    if (color && color !== r[role]) return { role, color };
   }
   return null;
 }
 
+const movable: Role[] = ["text", "muted", "accent", "outBubble", "ok", "warn", "danger", "me", "focus", "onAccent", "onOutBubble", "line", "inBubble", "hover", "warnBg", "panel"];
+
 /**
- * "Fix everything": readable for any colours at all. First the small moves; if a mid-tone background leaves no room,
- * the rest is derived again and the background moves away from the middle.
+ * "Fix everything": readable for any colours at all. First small moves; if that isn't enough, what the main colours
+ * imply is worked out again; only a background in the middle, where neither dark nor light text works, moves too.
  */
 export function fixAll(r: Roles): Roles {
-  let out = repair(r, ["text", "muted", "accent", "onAccent", "onOutBubble", "ok", "warn", "danger", "me", "focus", "line", "inBubble", "hover", "warnBg", "outBubble", "panel"]);
+  let out = repair(r, movable);
   let m = mainOf(out);
-  for (let i = 0; check(out).length && i < 12; i++) {
-    const dark = isDark(m.bg);
-    m = { ...m, bg: i ? mix(m.bg, dark ? "#000000" : "#ffffff", 0.15) : m.bg };
+  for (let i = 0; check(out).length && i < 14; i++) {
+    if (i) m = { ...m, bg: mix(m.bg, isDark(m.bg) ? "#000000" : "#ffffff", 0.15) };
+    // Text straight for the readable end if it can't get there by shades (it sits on every background at once).
+    const end = isDark(m.bg) ? "#ffffff" : "#000000";
     const first = derive(m);
-    m = { ...m, text: suggest(first, "text") ?? m.text, accent: suggest(first, "accent") ?? m.accent, outBubble: suggest(first, "outBubble") ?? m.outBubble };
-    out = repair(derive(m), roleNames.filter((x) => x !== "bg"));
+    m = { ...m, text: suggest(first, "text") ?? (contrast(m.text, m.bg) < 4.5 ? mix(m.text, end, 0.8) : m.text) };
+    out = repair(derive(m), movable);
+    m = { ...mainOf(out), bg: m.bg };
   }
-  return check(out).length ? builtin(isDark(r.bg) ? "beluga-dark" : "beluga-light")!.roles : out;
+  return out;
 }
 
 /** Plain names of the roles, as the editor and its warnings use them. */

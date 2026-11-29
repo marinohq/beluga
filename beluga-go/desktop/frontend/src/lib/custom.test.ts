@@ -75,10 +75,29 @@ describe("building a theme from a few colours", () => {
     for (let i = 0; i < 40; i++) {
       const r = derive({ bg: color(), text: color(), accent: color(), outBubble: color() });
       for (const x of roleNames) expect(isHex(r[x])).toBe(true);
-      expect(check(fixAll(r))).toEqual([]);
+      const fixed = fixAll(r);
+      expect(check(fixed)).toEqual([]);
+      for (const id of ["beluga-light", "beluga-dark"]) expect(fixed).not.toEqual(findTheme(id)!.roles); // never thrown away
       const wild = Object.fromEntries(roleNames.map((x) => [x, color()])) as Roles;
       expect(check(fixAll(wild))).toEqual([]);
     }
+  });
+
+  it("keeps the choices that were fine", () => {
+    let r = findTheme("beluga-light")!.roles;
+    for (const [k, v] of [["bg", "#fff3d6"], ["text", "#c9a86a"], ["accent", "#d9822b"], ["outBubble", "#2f6f5e"]] as const) r = edit(r, k, v);
+    const fixed = fixAll(r);
+    expect(check(fixed)).toEqual([]);
+    expect(fixed).toMatchObject({ bg: "#fff3d6", outBubble: "#2f6f5e" });
+    expect(fixed.text).not.toBe("#000000");
+    // One warning at a time gets there too.
+    let one = r;
+    for (let i = 0; i < 20 && check(one).length; i++) {
+      const fix = fixFor(one, check(one)[0])!;
+      expect(fix).not.toBeNull();
+      one = edit(one, fix.role, fix.color);
+    }
+    expect(check(one)).toEqual([]);
   });
 
   it("leaves readable themes alone", () => {
