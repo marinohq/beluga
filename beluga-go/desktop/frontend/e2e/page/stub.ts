@@ -64,7 +64,7 @@ export async function historyBefore(short: string, before: string): Promise<Page
   await new Promise((r) => setTimeout(r, stub.slow ?? 30));
   if (stub.failing) throw new Error("The node is busy.");
   const all = [...(stub.older?.[short] ?? []), ...(stub.history?.[short] ?? [])];
-  const end = all.findIndex((m) => m.id === before);
+  const end = all.findIndex((m) => m?.id === before);
   const from = Math.max(0, end - (stub.pageSize ?? 200));
   return { messages: all.slice(from, end), more: from > 0 };
 }

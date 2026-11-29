@@ -10,14 +10,18 @@ test.describe.configure({ timeout: 45_000 });
 const lost = (page: Page, box: string) =>
   page.evaluate((sel) => {
     const out: string[] = [];
-    for (const root of document.querySelectorAll(sel))
+    for (const root of document.querySelectorAll(sel)) {
+      const b = root.getBoundingClientRect();
+      const left = Math.max(0, b.left);
+      const right = Math.min(innerWidth, b.right);
       for (const e of root.querySelectorAll<HTMLElement>("button, input:not(.sr), textarea, select, a[href], summary")) {
         if (!e.checkVisibility()) continue;
         e.scrollIntoView({ block: "nearest", inline: "nearest" });
         const r = e.getBoundingClientRect();
-        if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1 || r.width < 8)
+        if (r.left < left - 1 || r.right > right + 1 || r.top < -1 || r.bottom > innerHeight + 1 || r.width < 8)
           out.push(`${e.getAttribute("aria-label") ?? e.textContent?.trim().slice(0, 30)} ${Math.round(r.left)}..${Math.round(r.right)} ${Math.round(r.top)}..${Math.round(r.bottom)}`);
       }
+    }
     // Nothing scrolls sideways but the contacts on top of a very narrow window.
     for (const e of document.querySelectorAll<HTMLElement>("#app *"))
       if (/auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches(".sidebar, textarea"))

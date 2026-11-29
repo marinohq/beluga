@@ -141,7 +141,7 @@ test("what is here already is drawn without the node, and without scroll anchori
 });
 
 test("a page that comes for a conversation opened again stays above", async ({ page }) => {
-  await open(page, { slow: 700 });
+  await open(page, { slow: 1500 });
   await log(page).evaluate((e) => (e.scrollTop = 0));
   await expect(page.getByRole("button", { name: "Loading older messages…" })).toBeVisible();
   const contacts = page.getByRole("navigation", { name: "Contacts" });
@@ -150,9 +150,13 @@ test("a page that comes for a conversation opened again stays above", async ({ p
   await contacts.getByRole("button", { name: /Carol/ }).click();
   await contacts.getByRole("button", { name: /Bob/ }).click();
   await expect(page.locator(".msg")).toHaveCount(200);
-  await expect(button(page), "what is here comes first").toHaveCount(1);
+  // While the slow node page is still in flight, hidden local messages come first, so the button must NOT say "Loading…".
+  const olderBtn = page.locator(".older");
+  await expect(olderBtn).toHaveCount(1);
+  expect(await olderBtn.textContent(), "what is here comes first").toContain("Show older messages");
+  expect(await olderBtn.getAttribute("aria-busy")).toBe("false");
   const first = await page.locator(".msg .bubble").first().textContent();
-  await page.waitForTimeout(800); // the page is here
+  await page.waitForTimeout(1600); // the page is here
   await expect(page.locator(".msg")).toHaveCount(200);
   expect(await page.locator(".msg .bubble").first().textContent()).toBe(first);
   await expect(page.locator(".msg").last()).toContainText("late 2");
@@ -165,7 +169,8 @@ test("a page with nothing new was the last one", async ({ page }) => {
     w.stub.older[s] = Array.from({ length: 300 }, () => null);
   }, bob.short);
   await log(page).evaluate((e) => (e.scrollTop = 0));
-  await expect(button(page)).toHaveCount(0);
+  await expect.poll(() => asked(page)).toBe(1);
+  await expect(page.locator(".older")).toHaveCount(0);
   await expect(page.locator(".msg")).toHaveCount(200);
   await expect(page.locator(".banner")).toHaveCount(0);
 });
