@@ -110,6 +110,15 @@
     });
   }
 
+  // A smaller window or a taller composer keeps the newest message in view.
+  $effect(() => {
+    if (!log || !window.ResizeObserver) return;
+    const box = log;
+    const ro = new ResizeObserver(() => stuck && (box.scrollTop = box.scrollHeight));
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
+
   function scrolled() {
     if (!log) return;
     stuck = atBottom(log);
@@ -148,10 +157,12 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
-    <h1 class="name-heading">{name}</h1>
-    <span class="status">
-      {#if contact.online}Online{:else}<img class="status-emote" src={sleeping} alt="" /> Offline · messages will wait{/if}
-    </span>
+    <div class="conv-title">
+      <h1 class="name-heading" dir="auto" title={name}>{name}</h1>
+      <span class="status">
+        {#if contact.online}<span>Online</span>{:else}<img class="status-emote" src={sleeping} alt="" /><span>Offline · messages will wait</span>{/if}
+      </span>
+    </div>
     <span class="head-actions">
       <button type="button" class:verified={contact.verified} onclick={onverify}>
         {contact.verified ? "✓ Verified" : "Verify"}
@@ -167,7 +178,9 @@
   </header>
   <div class="log-wrap">
   {#key contact.short}
-  <div class="log-scroll" bind:this={log} onscroll={scrolled}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (so the keyboard can scroll it in every webview) -->
+  <div class="log-scroll" role="region" aria-label="Messages" tabindex="0" bind:this={log} onscroll={scrolled}>
+  <div class="log-clip">
   <ol class="log" role="log" aria-live="polite" bind:this={list}>
     {#each layout as row (row.key)}
       {#if row.kind === "day"}
@@ -186,7 +199,7 @@
             <div class="bubble file-bubble">
               <span class="file-icon" aria-hidden="true">{ext(f.name)}</span>
               <span class="file-main">
-                <span class="file-name" title={f.name}>{f.name}</span>
+                <span class="file-name" dir="auto" title={f.name}>{f.name}</span>
                 <span class="file-meta">{formatSize(f.size)}</span>
               </span>
             </div>
@@ -202,7 +215,7 @@
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
-          <p class="bubble">{m.text}</p>
+          <p class="bubble" dir="auto">{m.text}</p>
           {#if row.meta}
             <span class="meta">
               {time.format(new Date(m.sent_at_ms))}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}>{" · "}{stateLabel(m, name)}</span>{/if}
@@ -220,9 +233,13 @@
     {/each}
   </ol>
   </div>
+  </div>
   {/key}
   {#if behind > 0}
-    <button type="button" class="new-pill" onclick={() => toEnd()}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
+    <button type="button" class="new-pill" onclick={() => {
+      toEnd();
+      log?.focus();
+    }}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
   {/if}
   </div>
   <Transfers {transfers} {name} {onanswer} {onshow} />

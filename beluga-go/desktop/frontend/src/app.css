@@ -56,7 +56,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.shell { display: grid; grid-template-columns: minmax(13rem, 18rem) 1fr; height: 100%; }
+.shell { display: grid; grid-template-columns: clamp(11rem, 32%, 18rem) minmax(0, 1fr); height: 100%; }
 
 /* sidebar */
 .sidebar { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -90,14 +90,19 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .conv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .icon { display: block; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .icon-mask { background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
-.conv-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conv-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conv-title { flex: 1; min-width: 0; }
 .conv-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status { color: var(--muted); font-size: var(--belu-text-sm); white-space: nowrap; display: flex; align-items: center; gap: 0.35rem; overflow: hidden; }
+.status { color: var(--muted); font-size: var(--belu-text-sm); white-space: nowrap; display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.status > span { overflow: hidden; text-overflow: ellipsis; }
 .status-emote { width: 1.6rem; height: 1.6rem; padding: 0.15rem; }
 
 .log-wrap { position: relative; overflow: hidden; flex: 1; min-height: 0; display: flex; }
+.log-scroll:focus-visible { outline-offset: -3px; }
 .log-scroll { flex: 1; min-width: 0; overflow-y: auto; animation: rise var(--belu-motion-base) var(--belu-ease-out); }
-.log { list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); min-height: 100%; display: flex; flex-direction: column; }
+/* The push-up moves the list inside this box, so it can't add to what the log scrolls over (QA T7). */
+.log-clip { min-height: 100%; overflow: clip; display: flex; flex-direction: column; }
+.log { flex: 1; list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); display: flex; flex-direction: column; min-width: 0; }
 .log::before { content: ""; margin-top: auto; } /* a short conversation sits above the composer */
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: min(75%, 40rem); margin-top: 0.7rem; }
 .msg.cont { margin-top: 0.2rem; }
@@ -109,7 +114,8 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .msg.out .bubble { background: var(--out-bubble); color: var(--on-out-bubble); }
 .msg.tail .bubble { border-bottom-left-radius: var(--bubble-tail); }
 .msg.out.tail .bubble { border-bottom-left-radius: var(--bubble); border-bottom-right-radius: var(--bubble-tail); }
-.meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; }
+.meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; max-width: 100%; overflow-wrap: anywhere; }
+.msg.out .meta { text-align: end; }
 .day { align-self: center; margin: var(--belu-space-4) 0 var(--belu-space-1); }
 .day span {
   display: block; padding: 0.1rem 0.8rem; border: 1px solid var(--line); border-radius: var(--belu-radius-pill);
@@ -141,16 +147,14 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .slot.send.ready:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); color: var(--on-accent); }
 .slot.send.ready:active:not(:disabled) { transform: scale(0.92); }
 
-/* Reduced motion: the system setting, or Settings > Appearance > Reduce motion (data-motion). */
+/* Reduced motion: the system setting, or Settings > Appearance > Reduce motion (data-motion). "none", not a short
+   duration: with the initial transition-property (all) a duration starts a transition on every element (QA T1).
+   ::backdrop isn't matched by * (QA T2). e2e/css.ts checks both. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
-  }
+  *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
-:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
-  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after, :root[data-motion="reduce"] *::backdrop {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
 }
 
 /* Motion (design-system.md): opacity and transform only, short, once. */
@@ -185,7 +189,7 @@ button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accen
 button.danger { background: var(--danger); color: var(--bg); border-color: var(--danger); font-weight: var(--belu-weight-strong); }
 button:disabled { opacity: 0.5; cursor: default; }
 .side-actions { display: flex; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
-.side-actions button { flex: 1; }
+.side-actions button { flex: 1 1 0; min-width: 0; padding-inline: 0.3rem; }
 .head-actions { margin-left: auto; display: flex; gap: 0.25rem; align-items: center; flex: none; }
 .menu-root { position: relative; display: inline-flex; }
 .menu {
@@ -247,7 +251,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 @media (max-width: 34rem) {
   .tabs { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .tab-list { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--belu-space-2) var(--belu-space-3); }
+  .tab-list button { padding: 0.35rem 0.55rem; }
+  .tab-list { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--belu-space-2) var(--belu-space-3); }
   .theme-grid { grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); }
 }
 .dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
@@ -442,10 +447,11 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .msg.out .file-icon { background: var(--on-out-bubble); color: var(--out-bubble); }
 .file-main { display: flex; flex-direction: column; min-width: 0; }
 .file-name { font-weight: var(--belu-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-meta { font-size: var(--belu-text-xs); opacity: 0.85; }
+.file-meta { font-size: var(--belu-text-xs); }
 .file-progress { width: min(18rem, 100%); height: 0.25rem; margin-top: 0.25rem; accent-color: var(--accent); }
 .msg.failed .pic, .msg.failed .file-bubble { outline: 1px solid var(--warn); }
 .meta .small-emote { width: 1.25rem; height: 1.25rem; vertical-align: middle; }
+.meta .link-btn { min-height: 1.5rem; }
 .link-btn { border: 0; background: none; padding: 0 0 0 0.5rem; color: var(--accent); cursor: pointer; font-size: inherit; }
 .link-btn:hover { text-decoration: underline; }
 
@@ -462,3 +468,27 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .viewer-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; padding: 0 1rem 1rem; }
 @keyframes viewer-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 
+/* Narrow windows and large text: the size is measured in the page's own rem, so 200 % text counts. First the sidebar
+   becomes a rail (names stay for screen readers), then paddings give way. No sideways scroll down to 320 px. */
+#app { container-type: inline-size; }
+@container (max-width: 34rem) {
+  .shell { grid-template-columns: 4.2rem minmax(0, 1fr); }
+  .me { justify-content: center; padding: var(--belu-space-2); }
+  .me-text { display: none; }
+  .side-actions { flex-direction: column; padding: var(--belu-space-2) var(--belu-space-1); }
+  .side-actions button { padding: 0.35rem 0.1rem; font-size: var(--belu-text-xs); overflow-wrap: anywhere; }
+  .contacts { padding: var(--belu-space-1); }
+  .contact { flex-direction: column; padding: var(--belu-space-2) 0; gap: 0.1rem; }
+  .contact .cname { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .conv-head { padding: 0.5rem 0.75rem; gap: 0.4rem; }
+  .head-actions > button { padding: 0.35rem 0.6rem; }
+  .log { padding-inline: var(--belu-space-3); }
+  .composer { padding: 0.5rem; }
+  .msg { max-width: 90%; }
+}
+@container (max-width: 24rem) {
+  .conv-head { flex-wrap: wrap; row-gap: 0.1rem; }
+  .conv-title { flex-basis: 100%; }
+  .head-actions > button { padding: 0.15rem 0.6rem; font-size: var(--belu-text-sm); }
+  .status-emote { display: none; }
+}

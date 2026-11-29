@@ -3,9 +3,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { focus, following, narrow, reducedMotion } from "./css";
 
 // Bob's node CLI, as JSON argv. Errors show the command only (arguments may be paths or invites).
 function bobCLI(...args: string[]): Promise<string> {
@@ -16,6 +17,10 @@ function bobCLI(...args: string[]): Promise<string> {
     ),
   );
 }
+// 100 MiB each: gone after the test, passed or failed (/tmp is memory on many systems).
+const temp: string[] = [];
+const tempDir = () => (temp.push(mkdtempSync(join(tmpdir(), "bgf"))), temp[temp.length - 1]);
+test.afterEach(() => temp.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 // A 1×1 PNG: enough for the webview to decode it.
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -23,7 +28,7 @@ const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9
 const contact = (p: Page, name: string) => p.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: new RegExp(name) });
 
 test("invite, add, chat, verify, files and remove in the UI", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   // Alice's context may use the clipboard, so "Copy link" can be checked end to end.
   const alice = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   const bob = await (await browser.newContext()).newPage();
@@ -157,7 +162,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(contact(bob, "Alice")).toContainText("verified");
 
   // 5. A 100 MiB file (above the 25 MiB auto-accept, so Alice is asked). G3 "done when": with a progress bar.
-  const dir = mkdtempSync(join(tmpdir(), "bgf"));
+  const dir = tempDir();
   const src = join(dir, "holiday.bin");
   const data = randomBytes(100 << 20);
   writeFileSync(src, data);
@@ -195,6 +200,18 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toBeVisible();
   await alice.keyboard.press("Escape");
   await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toHaveCount(0);
+
+  // 5c. What only a browser shows: following the log, reduced motion, narrow windows, the keyboard.
+  await following(alice, bob);
+  await reducedMotion(alice);
+  await focus(alice);
+  await narrow(alice, async (name) => {
+    await alice.getByRole("button", { name: "More" }).click();
+    await alice.getByRole("menuitem", { name: "Rename" }).click();
+    await alice.getByLabel("Name", { exact: true }).fill(name);
+    await alice.getByRole("button", { name: "Save" }).click();
+    await expect(alice.getByRole("heading", { name })).toBeVisible();
+  });
 
   // 6. Bob removes Alice: she disappears with the conversation.
   await bob.getByRole("button", { name: "More" }).click();

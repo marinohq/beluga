@@ -7,6 +7,7 @@ import { check, findTheme, type Theme } from "./themes";
 beforeAll(() => {
   // jsdom has no modal dialogs
   HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; this.dispatchEvent(new Event("close")); };
 });
 let done: (() => void) | undefined;
 afterEach(() => done?.());
@@ -117,5 +118,46 @@ describe("ThemeEditor", () => {
     const { target, click } = show({ onsave: async () => Promise.reject(new Error("The disk is full.")) });
     await click("Save theme");
     expect(target.querySelector('[role="alert"]')!.textContent).toBe("The disk is full.");
+  });
+
+  it("asks before a draft is thrown away, and only then", async () => {
+    const onclose = vi.fn();
+    const { target, click, type } = show({ onclose });
+    const esc = async () => {
+      target.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+      await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+    };
+    type(target.querySelector<HTMLInputElement>("#theme-name")!, "Sea");
+    await esc();
+    expect(target.textContent).toContain("Discard your changes?");
+    expect(document.activeElement!.textContent).toBe("Keep editing");
+    await esc(); // a second Escape doesn't discard either
+    expect(target.querySelector("dialog")!.open).toBe(true);
+    await click("Keep editing");
+    expect(target.querySelector<HTMLInputElement>("#theme-name")!.value).toBe("Sea");
+    await esc();
+    await click("Discard");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(onclose).toHaveBeenCalledTimes(1);
+    done!();
+    const fresh = show({ onclose });
+    fresh.target.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(fresh.target.querySelector("dialog")!.open).toBe(false); // nothing to lose
+  });
+
+  it("keeps the keyboard somewhere useful", async () => {
+    const { target, click, field, type } = show({ editing: true, start: { ...findTheme("nord")!, id: "mine-1", name: "Mine" }, ondelete: async () => {} });
+    type(field("Text, colour code"), "#3a4150");
+    type(field("Small grey text, colour code"), "#3a4150");
+    await click("Fix it");
+    expect(document.activeElement).not.toBe(document.body);
+    const all = [...target.querySelectorAll(".issues .primary")][0] as HTMLButtonElement | undefined;
+    if (all) await click(all.textContent!.trim());
+    expect(document.activeElement!.textContent).toBe("Save theme");
+    await click("Delete…");
+    expect(document.activeElement!.textContent).toBe("Keep it");
+    await click("Keep it");
+    expect(document.activeElement!.textContent).toBe("Delete…");
   });
 });

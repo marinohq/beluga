@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings (G4): your name, the one network switch (Nearby, design rule 1), and how the app looks. Every change
   // applies at once; there is no Save button to forget.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Dialog from "./Dialog.svelte";
   import ProtectionCard from "./ProtectionCard.svelte";
   import LookPreview from "./LookPreview.svelte";
@@ -35,6 +35,7 @@
   let draft = $state(name);
   let nameNote = $state("");
   let near: Nearby | null = $state(null);
+  let failed = $state(0); // a save that failed: the controls go back to what is stored
   let nearBusy = $state(false);
   let error = $state("");
   // svelte-ignore state_referenced_locally
@@ -75,11 +76,12 @@
     }
   }
 
-  async function change<K extends keyof Settings>(key: K, value: Settings[K]) {
+  async function change<K extends keyof Change>(key: K, value: Change[K]) {
     try {
       onsettings(await node.saveSettings({ change: { [key]: value } }));
     } catch (err) {
       error = node.errorText(err);
+      failed++;
     }
   }
 
@@ -99,11 +101,15 @@
     const change: Change = t.dark ? { dark_theme: t.id } : { light_theme: t.id };
     if (settings.theme !== "system") change.theme = t.dark ? "dark" : "light";
     onsettings(await node.saveSettings({ saveTheme: stored(t), change }));
-    editor = null;
+  }
+  // The button that opened the editor may be gone (a deleted theme): the keyboard stays with the others.
+  let make: HTMLButtonElement | undefined = $state();
+  async function editorLeft() {
+    await tick();
+    if (document.activeElement === document.body) make?.focus();
   }
   async function deleteTheme(id: string) {
     onsettings(await node.saveSettings({ deleteTheme: id }));
-    editor = null;
   }
 
   const modes = [
@@ -133,6 +139,7 @@
   {#if tab === "look"}
   <section class="setting look">
       {#key theme.id}<LookPreview />{/key}
+      {#key failed}
       <div class="look-choices">
     <fieldset>
       <legend>Light or dark</legend>
@@ -159,7 +166,7 @@
       </p>
     {/if}
     <div class="own-themes">
-      <button type="button" onclick={() => (editor = { start: { ...theme }, editing: false })}>Make your own theme</button>
+      <button type="button" bind:this={make} onclick={() => (editor = { start: { ...theme }, editing: false })}>Make your own theme</button>
       {#each own as t (t.id)}
         <button type="button" onclick={() => (editor = { start: t, editing: true })}>Change {t.name}</button>
       {/each}
@@ -192,6 +199,7 @@
     <label class="choice"><input type="checkbox" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact layout</label>
     <label class="choice"><input type="checkbox" checked={settings.reduce_motion} onchange={(e) => change("reduce_motion", e.currentTarget.checked)} /> Reduce motion</label>
     </div>
+      {/key}
   </section>
   {:else if tab === "you"}
   <section class="setting">
@@ -237,14 +245,17 @@
   </Tabs>
 </Dialog>
 
+{#key editor}
 {#if editor}
   {@const e = editor}
   <ThemeEditor
     start={e.start}
     editing={e.editing}
     taken={own.map((t) => t.id)}
+    onleave={editorLeft}
     onclose={() => (editor = null)}
     onsave={saveTheme}
     ondelete={e.editing ? () => deleteTheme(e.start.id) : undefined}
   />
 {/if}
+{/key}

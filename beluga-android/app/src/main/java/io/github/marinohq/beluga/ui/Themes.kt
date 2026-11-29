@@ -54,7 +54,7 @@ fun readable(r: Roles): Boolean {
         r.text to r.warnBg, r.muted to r.bg, r.muted to r.panel, r.muted to r.inBubble,
         r.muted to r.hover, r.accent to r.bg, r.accent to r.panel, r.accent to r.inBubble,
         r.onAccent to r.accent, r.onOutBubble to r.outBubble, r.ok to r.bg, r.ok to r.panel,
-        r.ok to r.inBubble, r.danger to r.bg, r.danger to r.panel, r.warn to r.bg,
+        r.ok to r.inBubble, r.ok to r.hover, r.danger to r.hover, r.danger to r.bg, r.danger to r.panel, r.warn to r.bg,
         r.warn to r.panel, r.warn to r.warnBg,
     )
     val graphics = listOf(r.focus to r.bg, r.focus to r.panel)

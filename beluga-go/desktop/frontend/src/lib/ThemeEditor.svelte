@@ -2,6 +2,7 @@
   // Make your own theme. Four main colours; the rest follows, and "All colours" is there for those who want it. The
   // draft shows only in the preview box, so a bad choice can't make the app itself unreadable, and it is saved only
   // when every colour pair can be read.
+  import { tick } from "svelte";
   import Dialog from "./Dialog.svelte";
   import LookPreview from "./LookPreview.svelte";
   import { derive, edit, fixAll, fixFor, isDark, issueText, mainOf, mainRoles, newID, roleLabels, takenName, validName } from "./custom";
@@ -12,13 +13,16 @@
     start: Theme;
     editing: boolean;
     taken: string[];
+    onleave?: () => void;
     onclose: () => void;
     onsave: (t: Theme) => Promise<void>;
     ondelete?: () => Promise<void>;
   }
-  let { start, editing, taken, onclose, onsave, ondelete }: Props = $props();
+  let { start, editing, taken, onleave, onclose, onsave, ondelete }: Props = $props();
   // svelte-ignore state_referenced_locally
-  let name = $state(editing ? start.name : "My theme");
+  const firstName = editing ? start.name : "My theme";
+  // svelte-ignore state_referenced_locally
+  let name = $state(firstName);
   // svelte-ignore state_referenced_locally
   let roles: Roles = $state({ ...start.roles });
   // svelte-ignore state_referenced_locally
@@ -27,6 +31,9 @@
   const pinned = new Set<Role>(); // set by hand since the editor opened: they stay when a main colour changes
   let busy = $state(false);
   let deleting = $state(false);
+  let discarding = $state(false);
+  let dialog: Dialog | undefined = $state();
+  let root: HTMLElement | undefined = $state();
   let error = $state("");
   let box: HTMLElement | undefined = $state();
 
@@ -69,8 +76,28 @@
     }
   }
 
+  const changed = $derived(name !== firstName || Object.keys(typed).length > 0 || roleNames.some((r) => roles[r] !== start.roles[r]));
+
+  /** The keyboard goes on from where it was: the first of these that is there (QA T9). */
+  async function focusOn(...selectors: string[]) {
+    await tick();
+    for (const sel of selectors) {
+      const el = root?.querySelector<HTMLElement>(sel);
+      if (el) return el.focus();
+    }
+  }
+
+  function mayclose(): boolean {
+    if (!changed || discarding) return !changed;
+    discarding = true;
+    deleting = false;
+    focusOn(".keep");
+    return false;
+  }
+
   const save = () =>
-    run(() => onsave({ id: editing ? start.id : newID(taken), name: name.trim(), group: "mine", dark: isDark(roles.bg), roles: { ...roles } }));
+    run(() => onsave({ id: editing ? start.id : newID(taken), name: name.trim(), group: "mine", dark: isDark(roles.bg), roles: { ...roles } }).then(() => dialog?.finish()));
+  const remove = () => run(() => ondelete!().then(() => dialog?.finish()));
 </script>
 
 {#snippet colour(role: Role)}
@@ -90,8 +117,8 @@
   </div>
 {/snippet}
 
-<Dialog title={editing ? "Change your theme" : "Make your own theme"} {onclose}>
-  <div class="editor">
+<Dialog title={editing ? "Change your theme" : "Make your own theme"} {mayclose} {onleave} {onclose} bind:this={dialog}>
+  <div class="editor" bind:this={root}>
     <div class="editor-preview" bind:this={box}><LookPreview /></div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="name-row">
@@ -120,14 +147,21 @@
               <li>
                 <span>{issueText(i)}</span>
                 {#if fix}
-                  <button type="button" onclick={() => set(fix.role, fix.color)}>
+                  <button type="button" onclick={() => {
+                    set(fix.role, fix.color);
+                    focusOn(".issues li button", ".issues .primary", ".save");
+                  }}>
                     <span class="swatch" aria-hidden="true" style:background={fix.color}></span> Fix it
                   </button>
                 {/if}
               </li>
             {/each}
           </ul>
-          <button type="button" class="primary" onclick={() => ((typed = {}), (roles = fixAll(roles)))}>{issues.length > 1 ? `Fix all ${issues.length}` : "Fix it for me"}</button>
+          <button type="button" class="primary" onclick={() => {
+              typed = {};
+              roles = fixAll(roles);
+              focusOn(".save:not(:disabled)", "#theme-name");
+            }}>{issues.length > 1 ? `Fix all ${issues.length}` : "Fix it for me"}</button>
         </div>
       {:else}
         <p class="ok-text small">Everything is easy to read.</p>
@@ -141,16 +175,18 @@
       <p class="all-reset"><button type="button" class="link-btn" onclick={() => (pinned.clear(), (typed = {}), (roles = derive(mainOf(roles))))}>Work these out from the main colours again</button></p>
     </details>
     <div class="dialog-actions">
-      {#if ondelete}
-        {#if deleting}
-          <span class="verified-note plain">Delete this theme?</span>
-          <button type="button" onclick={() => (deleting = false)}>Keep it</button>
-          <button type="button" class="danger" disabled={busy} onclick={() => run(ondelete)}>Delete</button>
-        {:else}
-          <button type="button" class="push-left" onclick={() => (deleting = true)}>Delete…</button>
-        {/if}
+      {#if discarding}
+        <span class="verified-note plain">Discard your changes?</span>
+        <button type="button" class="keep" onclick={() => ((discarding = false), focusOn("#theme-name"))}>Keep editing</button>
+        <button type="button" class="danger" onclick={() => dialog?.finish()}>Discard</button>
+      {:else if deleting}
+        <span class="verified-note plain">Delete this theme?</span>
+        <button type="button" class="keep" onclick={() => ((deleting = false), focusOn(".delete"))}>Keep it</button>
+        <button type="button" class="danger" disabled={busy} onclick={remove}>Delete</button>
+      {:else}
+        {#if ondelete}<button type="button" class="push-left delete" onclick={() => ((deleting = true), focusOn(".keep"))}>Delete…</button>{/if}
+        <button type="button" class="primary save" disabled={!canSave} onclick={save}>Save theme</button>
       {/if}
-      {#if !deleting}<button type="button" class="primary" disabled={!canSave} onclick={save}>Save theme</button>{/if}
     </div>
   </div>
 </Dialog>

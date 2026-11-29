@@ -322,7 +322,7 @@ var pairs = []struct {
 	{"text", "bg", AA}, {"text", "panel", AA}, {"text", "inBubble", AA}, {"text", "hover", AA}, {"text", "warnBg", AA},
 	{"muted", "bg", AA}, {"muted", "panel", AA}, {"muted", "inBubble", AA}, {"muted", "hover", AA}, {"accent", "bg", AA},
 	{"accent", "panel", AA}, {"accent", "inBubble", AA}, {"onAccent", "accent", AA}, {"onOutBubble", "outBubble", AA}, {"ok", "bg", AA},
-	{"ok", "panel", AA}, {"ok", "inBubble", AA}, {"danger", "bg", AA}, {"danger", "panel", AA}, {"warn", "bg", AA},
+	{"ok", "panel", AA}, {"ok", "inBubble", AA}, {"ok", "hover", AA}, {"danger", "hover", AA}, {"danger", "bg", AA}, {"danger", "panel", AA}, {"warn", "bg", AA},
 	{"warn", "panel", AA}, {"warn", "warnBg", AA},
 	{"me", "bg", Large}, {"focus", "bg", Large}, {"focus", "panel", Large},
 	{"inBubble", "bg", Edge}, {"inBubble", "panel", Edge}, {"outBubble", "bg", Edge}, {"line", "bg", Edge},

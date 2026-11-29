@@ -157,6 +157,7 @@ describe("Conversation", () => {
   it("keeps Rename and Remove in a menu", async () => {
     const ran: string[] = [];
     const { target } = show({ onremove: () => ran.push("remove"), onrename: () => ran.push("rename") });
+    expect(target.querySelector(".log-scroll")!.getAttribute("tabindex")).toBe("0");
     expect(target.textContent).not.toContain("Remove");
     const more = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     more.click();

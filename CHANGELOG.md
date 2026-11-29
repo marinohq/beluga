@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
   what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
   your first contact.
+- **Desktop at any size:** long names keep their place, the window works without sideways scrolling down to 320 px and
+  with 200 % text (the contact list becomes a rail), text runs in its own direction, the conversation scrolls from the
+  keyboard and keeps following new messages, and the keyboard never loses its place. Reduced motion now really means
+  none; a browser test checks it.
 - **Make your own theme** (desktop, Settings > Appearance): start from any theme and pick four colours; the rest
   follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
   until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls

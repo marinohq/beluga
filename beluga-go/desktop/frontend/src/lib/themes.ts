@@ -64,7 +64,7 @@ export const pairs: [Role, Role, number][] = [
   ["text", "bg", 4.5], ["text", "panel", 4.5], ["text", "inBubble", 4.5], ["text", "hover", 4.5], ["text", "warnBg", 4.5],
   ["muted", "bg", 4.5], ["muted", "panel", 4.5], ["muted", "inBubble", 4.5], ["muted", "hover", 4.5], ["accent", "bg", 4.5],
   ["accent", "panel", 4.5], ["accent", "inBubble", 4.5], ["onAccent", "accent", 4.5], ["onOutBubble", "outBubble", 4.5], ["ok", "bg", 4.5],
-  ["ok", "panel", 4.5], ["ok", "inBubble", 4.5], ["danger", "bg", 4.5], ["danger", "panel", 4.5], ["warn", "bg", 4.5],
+  ["ok", "panel", 4.5], ["ok", "inBubble", 4.5], ["ok", "hover", 4.5], ["danger", "hover", 4.5], ["danger", "bg", 4.5], ["danger", "panel", 4.5], ["warn", "bg", 4.5],
   ["warn", "panel", 4.5], ["warn", "warnBg", 4.5],
   ["me", "bg", 3], ["focus", "bg", 3], ["focus", "panel", 3],
   // Edges: bubbles, the selected row and lines must show against what is behind them.

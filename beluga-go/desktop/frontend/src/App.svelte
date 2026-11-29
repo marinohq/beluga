@@ -42,6 +42,7 @@
   let me = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
+  let opening = $state(0); // each opening is a dialog of its own, even right after the last one closed
   let settingsSection = $state("look");
   let settings: Settings = $state(defaults);
   let ready = $state(false); // contacts and settings loaded, so the welcome screens don't flash
@@ -103,7 +104,7 @@
     }
   }
 
-  async function show(id: string) {
+  async function showDownload(id: string) {
     try {
       await node.showDownload(id);
       error = "";
@@ -164,7 +165,8 @@
     error = "";
     if (st.loaded[short]) return;
     try {
-      st = mergeHistory(st, short, await node.history(short));
+      const past = await node.history(short); // first: messages may arrive meanwhile
+      st = mergeHistory(st, short, past);
     } catch (e) {
       error = node.errorText(e);
     }
@@ -196,6 +198,10 @@
     dialog = null;
   }
 
+  function show(name: DialogName) {
+    opening++;
+    dialog = name;
+  }
   const close = () => (dialog = null);
 
   async function welcomed(next: "invite" | "add" | "later") {
@@ -205,7 +211,7 @@
     } catch (e) {
       error = node.errorText(e);
     }
-    if (next !== "later") dialog = next;
+    if (next !== "later") show(next);
   }
 </script>
 
@@ -221,11 +227,11 @@
     unread={st.unread}
     {me}
     onselect={open}
-    oninvite={() => (dialog = "invite")}
-    onadd={() => (dialog = "add")}
+    oninvite={() => show("invite")}
+    onadd={() => show("add")}
     onsettings={() => {
       settingsSection = "look";
-      dialog = "settings";
+      show("settings");
     }}
   />
   <main class="main">
@@ -243,7 +249,7 @@
         onsave={() => {
           nudged();
           settingsSection = "protection";
-          dialog = "settings";
+          show("settings");
         }}
         ondismiss={nudged}
       />
@@ -255,13 +261,13 @@
         hello={hello === current.short}
         loaded={!!st.loaded[current.short]}
         onsend={send}
-        onverify={() => (dialog = "verify")}
-        onremove={() => (dialog = "remove")}
-        onrename={() => (dialog = "rename")}
+        onverify={() => show("verify")}
+        onremove={() => show("remove")}
+        onrename={() => show("rename")}
         transfers={transfersFor(st, current.short)}
         onpick={pick}
         onanswer={answer}
-        onshow={show}
+        onshow={showDownload}
         progress={(m) => progressOf(st, m)}
         onretry={retryFile}
         onshowfile={showFile}
@@ -274,8 +280,8 @@
           <h1>No contacts yet</h1>
           <p>Beluga has no accounts to search. You add people with an invite link: send yours, or use one a friend sent you.</p>
           <div class="empty-actions">
-            <button type="button" class="primary" onclick={() => (dialog = "invite")}>Invite a friend</button>
-            <button type="button" onclick={() => (dialog = "add")}>Add a friend's link</button>
+            <button type="button" class="primary" onclick={() => show("invite")}>Invite a friend</button>
+            <button type="button" onclick={() => show("add")}>Add a friend's link</button>
           </div>
         {:else}
           <img class="empty-emote" class:hello={!!hello} src={hello ? singing : signal} alt="" />
@@ -288,6 +294,7 @@
 </div>
 {/if}
 
+{#key opening}
 {#if dialog === "invite"}
   <InviteDialog onclose={close} />
 {:else if dialog === "add"}
@@ -308,3 +315,4 @@
 {:else if dialog === "settings"}
   <SettingsDialog short={me.short} section={settingsSection} {protection} {protectionActions} onprotection={(p) => (protection = p)} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {/if}
+{/key}

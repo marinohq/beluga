@@ -18,7 +18,7 @@
       <li class="transfer" class:failed={t.status === "failed"} class:out={t.direction === "out"}>
         {#if t.status === "failed"}<img class="emote small-emote" src={sad} alt="" />{/if}
         <div class="t-main">
-          <span class="t-name" title={t.name}>{t.name}</span>
+          <span class="t-name" dir="auto" title={t.name}>{t.name}</span>
           <span class="t-meta">
             {#if t.status === "offered"}
               {name} wants to send you this file ({formatSize(t.size)}).

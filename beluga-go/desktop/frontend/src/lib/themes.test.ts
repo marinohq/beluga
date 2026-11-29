@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import vectors from "../../../../../assets/brand/contrast-vectors.json";
 import { defaults } from "./settings";
 import css from "../app.css?raw";
+import gate from "../../../../internal/theme/theme.go?raw";
 import boot from "../../public/boot.js?raw";
-import { applyTheme, check, contrast, cssVar, findTheme, partnerHint, rememberTheme, roleNames, themeFor, themes, themesFor } from "./themes";
+import { applyTheme, check, contrast, cssVar, findTheme, pairs, partnerHint, rememberTheme, roleNames, themeFor, themes, themesFor } from "./themes";
 
 describe("themes", () => {
   it("computes the shared contrast vectors", () => {
@@ -95,5 +96,17 @@ describe("themes", () => {
       const roles = findTheme(id)!.roles;
       for (const r of roleNames) expect(css, `${id} ${r}`).toContain(`${cssVar(r)}: ${roles[r]};`);
     }
+  });
+
+  it("has the same gate as Go", () => {
+    const go = [...gate.matchAll(/\{"(\w+)", "(\w+)", (AA|Large|Edge)\}/g)].map(([, f, b, l]) => [f, b, { AA: 4.5, Large: 3, Edge: 1.15 }[l as "AA"]]);
+    expect(go.length).toBeGreaterThan(25);
+    expect(pairs).toEqual(go);
+  });
+
+  it("draws no text with opacity: it would slip under the gate", () => {
+    const rules = [...css.matchAll(/([^{}]+)\{[^{}]*\bopacity: 0?\.\d+/g)].map((m) => m[1].trim().split("\n").pop()!.trim());
+    // Disabled controls, and the bars of the theme cards (drawings, not text).
+    expect(rules.filter((r) => ![".mini-in span, .mini-out span", "button:disabled"].includes(r))).toEqual([]);
   });
 });

@@ -70,7 +70,7 @@ the failing pair as the reason.
 
 | Minimum | Pairs (foreground / background) |
 |---------|----------------------------------|
-| 4.5:1 | text/bg, text/panel, text/inBubble, text/hover, text/warnBg, muted/bg, muted/panel, muted/inBubble, muted/hover, accent/bg, accent/panel, accent/inBubble, onAccent/accent, onOutBubble/outBubble, ok/bg, ok/panel, ok/inBubble, danger/bg, danger/panel, warn/bg, warn/panel, warn/warnBg |
+| 4.5:1 | text/bg, text/panel, text/inBubble, text/hover, text/warnBg, muted/bg, muted/panel, muted/inBubble, muted/hover, accent/bg, accent/panel, accent/inBubble, onAccent/accent, onOutBubble/outBubble, ok/bg, ok/panel, ok/inBubble, ok/hover, danger/hover, danger/bg, danger/panel, warn/bg, warn/panel, warn/warnBg |
 | 3:1 | me/bg, focus/bg, focus/panel |
 | 1.15:1 | inBubble/bg, inBubble/panel, outBubble/bg, line/bg (edges that must show: bubbles, the selected row, lines) |
 
