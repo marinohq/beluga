@@ -54,7 +54,8 @@ test("the code holds", async ({ page, context }) => {
   for (let i = 0; i < 3; i++) {
     await code(page).evaluate((e) => (e as HTMLDialogElement).close());
     await expect(code(page)).toContainText(CODE);
-    expect(await code(page).evaluate((e) => e.matches(":modal"))).toBe(true);
+    // close() queues the "close" event asynchronously while allow-discrete keeps the dialog visible.
+    await expect.poll(() => code(page).evaluate((e) => e.matches(":modal")), { timeout: 2000 }).toBe(true);
   }
   expect(await page.locator("dialog[open]").count()).toBe(2); // Settings is still behind it
   await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveText("Protection");
