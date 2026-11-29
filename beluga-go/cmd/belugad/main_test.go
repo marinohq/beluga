@@ -9,23 +9,44 @@ import (
 	"testing"
 	"time"
 
-	zalando "github.com/zalando/go-keyring"
-
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/keyring"
-	"github.com/marinohq/beluga/beluga-go/internal/keyring/system"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 )
 
+// memKeyring is a keyring in memory: no D-Bus, no Keychain.
+type memKeyring map[string]string
+
+func (k memKeyring) Get(a string) (string, error) {
+	if v, ok := k[a]; ok {
+		return v, nil
+	}
+	return "", keyring.ErrNotFound
+}
+
+func (k memKeyring) Set(a, v string) error           { k[a] = v; return nil }
+func (k memKeyring) Delete(a string) error           { delete(k, a); return nil }
+func (k memKeyring) Durable() (keyring.Store, error) { return k, nil }
+func (k memKeyring) Close() error                    { return nil }
+
+// noKeyring is a headless machine's.
+type noKeyring struct{}
+
+var errNoBus = errors.New("no D-Bus")
+
+func (noKeyring) Get(string) (string, error)      { return "", errNoBus }
+func (noKeyring) Set(string, string) error        { return errNoBus }
+func (noKeyring) Delete(string) error             { return errNoBus }
+func (noKeyring) Durable() (keyring.Store, error) { return nil, errNoBus }
+
 func TestResolveKey(t *testing.T) {
-	zalando.MockInit() // in-memory keyring: no D-Bus, no Keychain
-	kr, dir := system.Keyring{}, t.TempDir()
-	if _, err := resolveKey(kr, dir, nil, true, false); err == nil {
+	kr, dir := memKeyring{}, t.TempDir()
+	if _, err := resolveKey(context.Background(), kr, dir, nil, true, false); err == nil {
 		t.Fatal("--remember-passphrase without a passphrase accepted")
 	}
-	if k, err := resolveKey(kr, dir, []byte("long sentence"), true, false); err != nil || string(k.Passphrase) != "long sentence" {
+	if k, err := resolveKey(context.Background(), kr, dir, []byte("long sentence"), true, false); err != nil || string(k.Passphrase) != "long sentence" {
 		t.Fatalf("remember: %v", err)
 	}
 	id, err := identity.Generate()
@@ -35,13 +56,13 @@ func TestResolveKey(t *testing.T) {
 	if err := id.SaveEncrypted(filepath.Join(dir, "identity.cbor"), []byte("long sentence"), identity.DefaultKDF); err != nil {
 		t.Fatal(err)
 	}
-	if k, err := resolveKey(kr, dir, nil, false, false); err != nil || string(k.Passphrase) != "long sentence" || k.Source != keyring.FromKeyring {
+	if k, err := resolveKey(context.Background(), kr, dir, nil, false, false); err != nil || string(k.Passphrase) != "long sentence" || k.Source != keyring.FromKeyring {
 		t.Fatalf("not read back from the keyring: %v %v", k.Source, err)
 	}
-	if k, err := resolveKey(kr, t.TempDir(), nil, false, false); err != nil || string(k.Passphrase) == "long sentence" || k.Source != keyring.FromKeyring {
+	if k, err := resolveKey(context.Background(), kr, t.TempDir(), nil, false, false); err != nil || string(k.Passphrase) == "long sentence" || k.Source != keyring.FromKeyring {
 		t.Fatalf("another data directory: %v %v", k.Source, err)
 	}
-	if err := keyring.Forget(kr, dir); err != nil {
+	if err := keyring.Forget(context.Background(), kr, dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := kr.Get(dir); !errors.Is(err, keyring.ErrNotFound) {
@@ -51,9 +72,8 @@ func TestResolveKey(t *testing.T) {
 
 // A headless machine: no keyring at all. A new node starts; a protected one says why it can't.
 func TestResolveKeyWithoutKeyring(t *testing.T) {
-	zalando.MockInitWithError(errors.New("no D-Bus"))
 	dir := t.TempDir()
-	if k, err := resolveKey(system.Keyring{}, dir, nil, false, false); err != nil || k.Source != keyring.None {
+	if k, err := resolveKey(context.Background(), noKeyring{}, dir, nil, false, false); err != nil || k.Source != keyring.None {
 		t.Fatalf("%v %v", k.Source, err)
 	}
 	id, err := identity.Generate()
@@ -63,7 +83,7 @@ func TestResolveKeyWithoutKeyring(t *testing.T) {
 	if err := id.SaveEncrypted(filepath.Join(dir, "identity.cbor"), []byte("x"), identity.DefaultKDF); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveKey(system.Keyring{}, dir, nil, false, false); exitCode(err) != client.ExitKey {
+	if _, err := resolveKey(context.Background(), noKeyring{}, dir, nil, false, false); exitCode(err) != client.ExitKey {
 		t.Fatalf("%v", err)
 	}
 	if c := exitCode(fmt.Errorf("load: %w", identity.ErrPassphrase)); c != client.ExitKey {
@@ -76,7 +96,6 @@ func TestResolveKeyWithoutKeyring(t *testing.T) {
 
 // QA M5: a second belugad on the same folder ends at once and leaves the first one's socket alone.
 func TestSecondNodeLeavesTheSocket(t *testing.T) {
-	zalando.MockInit()
 	t.Setenv("BELUGA_KEYRING", "off")
 	dir, err := os.MkdirTemp("", "bgd") // short: the socket path is limited
 	if err != nil {

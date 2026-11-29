@@ -43,7 +43,7 @@ Default data directories (override with `--data`):
 | `nearby.get` | none | `{on: bool, available: bool}`; whether nearby mode (Bluetooth, ADR 0006) is on, and whether this system can turn it on at all |
 | `nearby.set` | `{on: bool}` | like `nearby.get`; turns nearby mode on or off while the node runs, and the node remembers the choice for its next start (`--nearby` still turns it on at start). An error if the system has no Bluetooth or the adapter is off. Invites created while it is on carry the `bt:` hint |
 | `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
-| `identity.protect` | `{passphrase?}` (at least 8 bytes) | `{protection}`. **Go only.** Encrypts the identity file, and with it the store, of a node that isn't protected: with a new random key in the system keyring, or with `passphrase`, which is then needed at every start. The clear file is replaced only after the encrypted one was written and opened again. An error if the node is protected already, or if there is no usable keyring (nothing is changed then). Python answers method not found |
+| `identity.protect` | `{passphrase?}` (at least 8 bytes) | `{protection}`. **Go only.** Encrypts the identity file, and with it the store, of a node that isn't protected: with a new random key in the system keyring (only one that is known to keep it, "Protection"), or with `passphrase`, which is then needed at every start. The clear file is replaced only after the encrypted one was written and opened again. An error if the node is protected already, or if there is no such keyring: code 3, ask for a passphrase (nothing is changed then). Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
 | `chat.history` | `{contact, before?: hex, limit?: int}` (limit 1 to 1000, default 1000) | `{messages: [Message], more: bool}`, the last messages, oldest first: those older than the message with id `before`, or the newest without it. An answer holds at most 900 KiB of messages (and always at least one, if there is one), so it can hold fewer than `limit`; `more` says that older ones exist: ask again with the first message's `id` as `before`. An unknown `before` is an error. Go keeps history in its store across restarts; Python keeps it in memory |
 | `chat.read` | `{contact, id?}` | `{contact: short, unread: int}`; the user saw the conversation up to that message (all of it without `id`). The mark never moves back. Kept by the node (Go: across restarts) and shared by its clients; it is not a read receipt, nothing goes to the contact |
@@ -145,11 +145,14 @@ What encrypts this node's data at rest (ADR 0017), in `node.info`:
 
 - `protection`: `"keyring"` (a key in the system keyring, or the Android Keystore), `"passphrase"` (the user gave one at
   start) or `"none"`. The Go node's identity and store are protected together; Python encrypts only the identity file.
-- `keyring_available`: whether `identity.protect` can use the keyring. Always false in Python.
+- `keyring_available`: whether `identity.protect` can use the keyring, as seen when the node started: one that is known
+  to keep the key across a logout and was unlocked (macOS Keychain, Windows Credential Manager; on Linux the login or
+  default collection of GNOME Keyring, KWallet or KeePassXC, ADR 0017). Where it is false, a new node starts with
+  `protection: "none"`. Looking makes the keyring ask the user nothing. Always false in Python.
 - `backup_made`: whether a backup was ever exported from this node (Go; false in Python).
 
 The keyring entry is named by a random ID in `<data-dir>/keyring.id`, not by the path. A protected node whose key can't be found doesn't start: `belugad` changes nothing, says what helps on stderr and exits
-with code **3** (also for a wrong passphrase). Apps that start it can ask for the passphrase and pass it in
+with code **3** (also for a wrong passphrase, and for a keyring that asks to be unlocked and gets no answer in 20 s). Apps that start it can ask for the passphrase and pass it in
 `BELUGA_PASSPHRASE`. A node also refuses to start when the identity file is missing next to a store.
 
 Implementation-specific `node.info` fields, for diagnostics and the testbed:
@@ -195,7 +198,7 @@ A slow subscriber loses events instead of slowing the node (each subscriber has 
 | -32602 | Invalid params |
 | 1 | Node error: unknown contact, peer unreachable (contact protocol and files; a chat message waits instead), invite rejected, transfer failed. `message` says which |
 | 2 | Node error: the file of a file item is no longer on this machine (`file.retry`) |
-| 3 | Node error: there is no usable keyring (`identity.protect` without a passphrase) |
+| 3 | Node error: there is no keyring that can be trusted to keep the key (`identity.protect` without a passphrase); ask for one |
 
 Error messages never contain keys, invite secrets or peer addresses.
 

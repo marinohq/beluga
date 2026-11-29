@@ -137,6 +137,7 @@ type Node struct {
 	relays          relays                // guarded by mu
 	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
 
+	protecting sync.Mutex // held during Protect
 	protectMu  sync.Mutex
 	protection keyring.Source // guarded by protectMu
 

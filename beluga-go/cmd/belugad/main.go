@@ -116,7 +116,10 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer func() { _ = lock.Close() }()
 	kr := osKeyring()
-	key, err := resolveKey(kr, *data, pass, *remember, *forget)
+	key, err := resolveKey(ctx, kr, *data, pass, *remember, *forget)
+	if ctx.Err() != nil {
+		return nil // told to stop while the keyring was asking the user
+	}
 	if err != nil {
 		return err
 	}
@@ -161,9 +164,11 @@ func usage(fs *flag.FlagSet) {
 
 // resolveKey applies --remember-passphrase and --forget-passphrase and finds the key for the data directory. A new
 // install gets a random key in the OS keyring; a missing keyring is not an error then (keyring.Resolve).
-func resolveKey(kr keyring.Keyring, data string, pass []byte, remember, forget bool) (keyring.Key, error) {
+func resolveKey(ctx context.Context, kr keyring.Keyring, data string, pass []byte, remember, forget bool) (keyring.Key, error) {
+	ctx, cancel := keyring.Budget(ctx) // for all of it: the app that started belugad doesn't wait for ever
+	defer cancel()
 	if forget {
-		if err := keyring.Forget(kr, data); err != nil {
+		if err := keyring.Forget(ctx, kr, data); err != nil {
 			return keyring.Key{}, err
 		}
 		slog.Info("passphrase removed from the OS keyring")
@@ -172,12 +177,12 @@ func resolveKey(kr keyring.Keyring, data string, pass []byte, remember, forget b
 		if len(pass) == 0 {
 			return keyring.Key{}, errors.New("--remember-passphrase needs a passphrase (--passphrase-file or BELUGA_PASSPHRASE)")
 		}
-		if err := keyring.Remember(kr, data, pass); err != nil {
+		if err := keyring.Remember(ctx, kr, data, pass); err != nil {
 			return keyring.Key{}, fmt.Errorf("keyring: %w", err)
 		}
 		slog.Info("passphrase saved in the OS keyring")
 	}
-	key, err := keyring.Resolve(kr, data, pass)
+	key, err := keyring.Resolve(ctx, kr, data, pass)
 	if err == nil && key.Source == keyring.None {
 		slog.Warn("the identity, contacts and history are not encrypted (beluga protect encrypts them)", "keyring", key.Available)
 	}

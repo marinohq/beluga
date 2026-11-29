@@ -33,7 +33,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - **New installs are encrypted by default** (Go; ADR 0017): belugad makes a random key on first start, keeps it in the
-  system keyring and encrypts the identity, contacts and history with it, without a question. Without a usable keyring
+  system keyring and encrypts the identity, contacts and history with it, without a question. The key goes only
+  where it is known to survive a logout: the Keychain, the Credential Manager, or an unlocked login or default collection
+  of GNOME Keyring, KWallet or KeePassXC, and nothing asks to unlock one just because Beluga starts. Without such a keyring
   it starts as before and says so (`node.info`: `protection`, `keyring_available`, `backup_made`). Existing installs
   change only on request: `beluga protect` or `identity.protect`, crash-safe, with a keyring key or a passphrase. A lost
   key is a plain error (belugad exits with 3), never a new identity; so is a missing identity file next to a store.
@@ -46,6 +48,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Desktop: a locked keyring that nobody answers no longer keeps the window from opening** (Go). belugad asked twice and
+  took 40 s, longer than the app waits; now it asks once, gives up after 20 s, and the app offers the passphrase. Ending
+  belugad meanwhile works at once. Also: a key left behind by an interrupted protect no longer shuts out a passphrase that
+  was set and remembered later, and `node.info` answers while `identity.protect` waits for the keyring.
 - **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
   writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
   was lost. Now there is no ACK, and the sender keeps it pending and sends it again.

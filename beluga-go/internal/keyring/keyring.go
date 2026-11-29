@@ -3,6 +3,7 @@
 package keyring
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -18,11 +19,23 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
 
-// Keyring stores one secret per account (a data directory).
+// Keyring stores one secret per account (a data directory). Its own calls may ask the user to unlock it.
 type Keyring interface {
 	Get(account string) (string, error) // ErrNotFound if there is none
 	Set(account, secret string) error
 	Delete(account string) error
+	// Durable finds the place in this keyring that a key nobody else has can be trusted to: it is known to survive a
+	// logout, and it is unlocked now. Otherwise an ErrUnavailable. It never asks the user anything.
+	Durable() (Store, error)
+}
+
+// Store is the one place that Durable found. Its calls reach that place or fail, whatever the keyring's default is by
+// then, and never ask the user anything.
+type Store interface {
+	Get(account string) (string, error) // ErrNotFound if there is none
+	Set(account, secret string) error
+	Delete(account string) error
+	Close() error
 }
 
 // Errors. Their texts are for users.
@@ -52,15 +65,23 @@ const (
 type Key struct {
 	Passphrase []byte
 	Source     Source
-	Available  bool // the keyring answered, so protecting the node with it can work
+	Available  bool // a key can be kept in the keyring safely (Durable), so protecting the node with it can work
 }
 
-// timeout (nanoseconds) bounds one keyring call: a locked keyring may wait for a prompt nobody sees.
+// timeout (nanoseconds) bounds all keyring calls of one operation together (a start, a protect): a locked keyring may
+// wait for an answer that nobody gives. An app that starts belugad waits 30 s (client.EnsureNode), so it must be less.
 var timeout atomic.Int64
 
 func init() { timeout.Store(int64(20 * time.Second)) }
 
-func call[T any](fn func() (T, error)) (T, error) {
+// Budget is the time that the keyring calls of one operation have together. Nested budgets don't add up.
+func Budget(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, time.Duration(timeout.Load()))
+}
+
+// call runs fn until ctx ends: its time is up (ErrUnavailable), or the program is stopping (context.Canceled). fn itself
+// can't be stopped; what it does after that must not matter.
+func call[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	type result struct {
 		v   T
 		err error
@@ -73,11 +94,14 @@ func call[T any](fn func() (T, error)) (T, error) {
 	select {
 	case r := <-ch:
 		return r.v, r.err
-	case <-time.After(time.Duration(timeout.Load())):
+	case <-ctx.Done():
 		var zero T
-		return zero, ErrUnavailable
+		return zero, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
 	}
 }
+
+// stopping reports whether ctx was cancelled, and not just out of time.
+func stopping(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
 
 // idFile names, inside a data directory, the keyring entry of the key that Beluga made for it. The entry's account is
 // this random ID and not the path, so a moved folder keeps its key, a new folder at an old path never takes the old
@@ -116,12 +140,29 @@ func writeID(dir, id string) error {
 
 func dropID(dir string) { _ = os.Remove(filepath.Join(dir, idFile)) }
 
-// NewKey makes a random key for dir, stores it in the keyring and reads it back. Only then is it safe to encrypt
-// anything with it. If that fails nothing refers to the key any more, even if the keyring stores it later.
-func NewKey(kr Keyring, dir string) ([]byte, error) {
+// durable is kr.Durable within the time limit. The caller closes the store.
+func durable(ctx context.Context, kr Keyring) (Store, error) {
 	if kr == nil {
 		return nil, ErrUnavailable
 	}
+	return call(ctx, kr.Durable)
+}
+
+// NewKey makes a random key for dir, stores it where it is known to last (Keyring.Durable) and reads it back from
+// there. Only then is it safe to encrypt anything with it. If that fails nothing refers to the key any more, even if the
+// keyring stores it later.
+func NewKey(ctx context.Context, kr Keyring, dir string) ([]byte, error) {
+	ctx, cancel := Budget(ctx)
+	defer cancel()
+	st, err := durable(ctx, kr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	defer func() { _ = st.Close() }()
+	return newKey(ctx, st, dir)
+}
+
+func newKey(ctx context.Context, st Store, dir string) ([]byte, error) {
 	raw := make([]byte, 48)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, fmt.Errorf("keyring: %w", err)
@@ -130,29 +171,38 @@ func NewKey(kr Keyring, dir string) ([]byte, error) {
 	if err := writeID(dir, id); err != nil {
 		return nil, err
 	}
-	if _, err := call(func() (struct{}, error) { return struct{}{}, kr.Set(id, key) }); err != nil {
+	if _, err := call(ctx, func() (struct{}, error) { return struct{}{}, st.Set(id, key) }); err != nil {
 		dropID(dir)
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	got, err := get(kr, id)
+	got, err := get(ctx, st, id)
 	if err != nil || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
-		Drop(kr, dir)
+		dropID(dir)
+		_, _ = call(ctx, func() (struct{}, error) { return struct{}{}, st.Delete(id) })
 		return nil, fmt.Errorf("%w: the key could not be read back", ErrUnavailable)
 	}
 	return []byte(key), nil
 }
 
 // Drop removes a key that nothing was encrypted with. Best effort for the entry; nothing refers to it afterwards.
-func Drop(kr Keyring, dir string) {
+func Drop(ctx context.Context, kr Keyring, dir string) {
+	ctx, cancel := Budget(ctx)
+	defer cancel()
 	id, ok := readID(dir)
 	dropID(dir)
-	if ok && kr != nil {
-		_, _ = call(func() (struct{}, error) { return struct{}{}, kr.Delete(id) })
+	if !ok {
+		return
+	}
+	if st, err := durable(ctx, kr); err == nil { // where NewKey put it, unless it was locked since: no question for this
+		defer func() { _ = st.Close() }()
+		_, _ = call(ctx, func() (struct{}, error) { return struct{}{}, st.Delete(id) })
 	}
 }
 
 // Remember stores the user's own passphrase for dir, under the folder's path.
-func Remember(kr Keyring, dir string, passphrase []byte) error {
+func Remember(ctx context.Context, kr Keyring, dir string, passphrase []byte) error {
+	ctx, cancel := Budget(ctx)
+	defer cancel()
 	account, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -160,18 +210,23 @@ func Remember(kr Keyring, dir string, passphrase []byte) error {
 	if kr == nil {
 		return ErrUnavailable
 	}
-	_, err = call(func() (struct{}, error) { return struct{}{}, kr.Set(account, string(passphrase)) })
+	_, err = call(ctx, func() (struct{}, error) { return struct{}{}, kr.Set(account, string(passphrase)) })
 	return err
 }
 
 // Forget removes the passphrase that Remember stored for dir. A key that Beluga made is never forgotten while the
 // identity is encrypted with it: it exists nowhere else.
-func Forget(kr Keyring, dir string) error {
+func Forget(ctx context.Context, kr Keyring, dir string) error {
+	ctx, cancel := Budget(ctx)
+	defer cancel()
 	account, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	_, err = get(kr, account)
+	if kr == nil {
+		return ErrUnavailable
+	}
+	_, err = get(ctx, kr, account)
 	if errors.Is(err, ErrNotFound) {
 		version, verr := identityVersion(dir)
 		if _, made := readID(dir); made && (verr != nil || version == identity.FileVersionEncrypted) {
@@ -182,15 +237,12 @@ func Forget(kr Keyring, dir string) error {
 	if err != nil {
 		return err
 	}
-	_, err = call(func() (struct{}, error) { return struct{}{}, kr.Delete(account) })
+	_, err = call(ctx, func() (struct{}, error) { return struct{}{}, kr.Delete(account) })
 	return err
 }
 
-func get(kr Keyring, account string) (string, error) {
-	if kr == nil {
-		return "", ErrUnavailable
-	}
-	v, err := call(func() (string, error) { return kr.Get(account) })
+func get(ctx context.Context, kr interface{ Get(string) (string, error) }, account string) (string, error) {
+	v, err := call(ctx, func() (string, error) { return kr.Get(account) })
 	if err == nil && v == "" {
 		err = ErrNotFound
 	}
@@ -210,12 +262,17 @@ func identityVersion(dir string) (uint64, error) {
 }
 
 // Resolve finds the key for dir before a node starts there. explicit is the passphrase the user gave, if any; it wins.
+// When ctx is cancelled it returns ctx's error: a program that is stopping doesn't start in another way.
 //
-// A new install without one gets a random key in the keyring, without a question. If the keyring can't be used, the
-// node starts unprotected, as before. An existing unprotected install is left alone, whatever the keyring holds, except
-// to finish an identity.protect that was cut off (idFile and its key are there). A protected one whose key can't be found
-// is an error that says what helps; nothing is written.
-func Resolve(kr Keyring, dir string, explicit []byte) (Key, error) {
+// A new install without one gets a random key in the keyring, without a question, if the keyring has a place known to
+// last (Keyring.Durable). Otherwise the node starts unprotected, as before. An existing unprotected install is left alone,
+// whatever the keyring holds, except to finish an identity.protect that was cut off (idFile and its key are there). None
+// of that may make the keyring ask the user anything. A protected install opens with its key from any keyring, trusted or
+// not, unlocked by the user if need be: its data can't be opened otherwise. If the key can't be found, the error says what
+// helps; nothing is written.
+func Resolve(ctx context.Context, kr Keyring, dir string, explicit []byte) (Key, error) {
+	ctx, cancel := Budget(ctx)
+	defer cancel()
 	version, err := identityVersion(dir)
 	if err != nil {
 		return Key{}, err
@@ -226,38 +283,77 @@ func Resolve(kr Keyring, dir string, explicit []byte) (Key, error) {
 	if len(explicit) > 0 {
 		return Key{Passphrase: explicit, Source: FromPassphrase}, nil
 	}
-	err = ErrNotFound
-	if id, ok := readID(dir); ok {
-		var v string
-		if v, err = get(kr, id); err == nil {
-			return Key{Passphrase: []byte(v), Source: FromKeyring, Available: true}, nil
-		}
-	}
+	id, made := readID(dir)
 	if version == identity.FileVersionEncrypted {
-		account, aerr := filepath.Abs(dir)
-		if aerr != nil {
-			return Key{}, aerr
+		return resolveProtected(ctx, kr, dir, id, made)
+	}
+	st, err := durable(ctx, kr)
+	if stopping(ctx) {
+		return Key{}, ctx.Err()
+	}
+	if err != nil {
+		if version == 0 && made {
+			dropID(dir) // nothing is encrypted with it; the clear identity written next isn't an unfinished protect
 		}
-		if v, gerr := get(kr, account); gerr == nil { // the user's own passphrase (Remember)
+		return Key{Source: None}, nil //nolint:nilerr // no keyring to rely on: unprotected, and node.info says so
+	}
+	defer func() { _ = st.Close() }()
+	if made {
+		v, gerr := get(ctx, st, id)
+		if gerr == nil {
 			return Key{Passphrase: []byte(v), Source: FromKeyring, Available: true}, nil
 		}
-		return Key{}, ErrKeyMissing
+		if stopping(ctx) {
+			return Key{}, ctx.Err()
+		}
+		if version == 0 && !errors.Is(gerr, ErrNotFound) { // a key was made, and can't be read now: not a second one
+			dropID(dir)
+			return Key{Source: None}, nil
+		}
 	}
 	if version != 0 {
-		if errors.Is(err, ErrNotFound) { // is there a keyring at all?
-			_, err = get(kr, idFile)
-		}
-		return Key{Source: None, Available: err == nil || errors.Is(err, ErrNotFound)}, nil
+		return Key{Source: None, Available: true}, nil
 	}
-	if !errors.Is(err, ErrNotFound) { // a key was made, and can't be read now: not a second one
-		dropID(dir) // nothing is encrypted with it; the clear identity written next isn't an unfinished protect
-		return Key{Source: None}, nil
+	key, err := newKey(ctx, st, dir)
+	if stopping(ctx) {
+		return Key{}, ctx.Err()
 	}
-	key, err := NewKey(kr, dir)
 	if err != nil {
-		return Key{Source: None}, nil //nolint:nilerr // no usable keyring: unprotected, as before; node.info says so
+		return Key{Source: None}, nil //nolint:nilerr // as above
 	}
 	return Key{Passphrase: key, Source: FromKeyring, Available: true}, nil
+}
+
+// resolveProtected finds the key of an install that is encrypted already, wherever in the keyring it is. A key is used
+// only if it opens the identity: a protect that was cut off may have left one that nothing was encrypted with.
+func resolveProtected(ctx context.Context, kr Keyring, dir, id string, made bool) (Key, error) {
+	if kr == nil {
+		return Key{}, ErrKeyMissing
+	}
+	account, err := filepath.Abs(dir)
+	if err != nil {
+		return Key{}, err
+	}
+	accounts := []string{account} // the user's own passphrase (Remember)
+	if made {
+		accounts = []string{id, account}
+	}
+	for _, a := range accounts {
+		v, err := get(ctx, kr, a)
+		switch {
+		case stopping(ctx):
+			return Key{}, ctx.Err()
+		case errors.Is(err, ErrNotFound):
+			continue
+		case err != nil: // locked and not answered, or the user said no: not the same question again
+			return Key{}, ErrKeyMissing
+		}
+		_, err = identity.LoadWith(filepath.Join(dir, "identity.cbor"), []byte(v))
+		if !errors.Is(err, identity.ErrPassphrase) { // another error is the node's to report
+			return Key{Passphrase: []byte(v), Source: FromKeyring, Available: true}, nil
+		}
+	}
+	return Key{}, ErrKeyMissing
 }
 
 // HasData reports whether dir holds a node's data besides the identity.

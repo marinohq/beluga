@@ -6,16 +6,27 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 )
 
-// memKeyring is a keyring in memory; broken makes every call fail.
+// memKeyring is a keyring in memory; broken makes every call fail, untrusted keeps it from taking new keys.
 type memKeyring struct {
-	m      map[string]string
-	broken bool
+	m         map[string]string
+	broken    bool
+	untrusted bool
 }
+
+func (k *memKeyring) Durable() (keyring.Store, error) {
+	if k.broken || k.untrusted {
+		return nil, keyring.ErrUnavailable
+	}
+	return k, nil
+}
+
+func (k *memKeyring) Close() error { return nil }
 
 func (k *memKeyring) Get(a string) (string, error) {
 	if k.broken {
@@ -40,7 +51,7 @@ func (k *memKeyring) Delete(a string) error { delete(k.m, a); return nil }
 // open starts a node in dir the way belugad does.
 func open(t *testing.T, dir string, kr keyring.Keyring, pass string) (*Node, error) {
 	t.Helper()
-	k, err := keyring.Resolve(kr, dir, []byte(pass))
+	k, err := keyring.Resolve(context.Background(), kr, dir, []byte(pass))
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +173,107 @@ func TestProtectWithPassphrase(t *testing.T) {
 	_ = n.Close()
 }
 
+// A keyring that may forget the key: a new node says it isn't protected, and protecting it takes a passphrase.
+func TestUntrustedKeyring(t *testing.T) {
+	t.Parallel()
+	dir, kr := t.TempDir(), &memKeyring{m: map[string]string{}, untrusted: true}
+	n, err := open(t, dir, kr, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, a := state(t, n); p != "none" || a != false {
+		t.Fatalf("%v %v", p, a)
+	}
+	if _, err := n.Protect(context.Background(), ""); !errors.Is(err, ErrNoKeyring) || len(kr.m) != 0 {
+		t.Fatalf("%v %v", err, kr.m)
+	}
+	if v, _ := identity.FileVersionOf(readFile(t, filepath.Join(dir, "identity.cbor"))); v != identity.FileVersion {
+		t.Fatal("encrypted with a key that may be lost")
+	}
+	if res, err := n.Protect(context.Background(), "eight or more"); err != nil || res["protection"] != "passphrase" {
+		t.Fatalf("%v %v", res, err)
+	}
+	_ = n.Close()
+
+	dir, kr = t.TempDir(), &memKeyring{m: map[string]string{}} // protected before the keyring was replaced by another
+	if n, err = open(t, dir, kr, ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = n.Close()
+	kr.untrusted = true
+	if n, err = open(t, dir, kr, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := state(t, n); p != "keyring" {
+		t.Fatalf("%v", p)
+	}
+	_ = n.Close()
+}
+
+// QA S2: while the keyring doesn't answer, the node does.
+func TestInfoDuringProtect(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	slow := &slowKeyring{memKeyring: &memKeyring{m: map[string]string{}}, asked: make(chan struct{}), release: make(chan struct{})}
+	n, err := New(Config{DataDir: dir, Listen: loopback, Protection: keyring.None, Keyring: slow, KeyringAvailable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = n.Close() }()
+	done := make(chan error, 1)
+	go func() { _, err := n.Protect(context.Background(), ""); done <- err }()
+	<-slow.asked
+	info := make(chan any, 1)
+	go func() { info <- n.Info()["protection"] }()
+	select {
+	case p := <-info:
+		if p != "none" {
+			t.Fatalf("%v before it is", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("node.info waits for the keyring")
+	}
+	close(slow.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := state(t, n); p != "keyring" {
+		t.Fatalf("%v", p)
+	}
+}
+
+// slowKeyring answers when it is released.
+type slowKeyring struct {
+	*memKeyring
+	asked, release chan struct{}
+}
+
+func (k *slowKeyring) Durable() (keyring.Store, error) {
+	close(k.asked)
+	<-k.release
+	return k.memKeyring.Durable()
+}
+
+// A passphrase of the user's own takes the place of a key that was made and never used.
+func TestProtectWithPassphraseDropsAnOldKey(t *testing.T) {
+	t.Parallel()
+	dir, kr := t.TempDir(), &memKeyring{m: map[string]string{}}
+	n, err := New(Config{DataDir: dir, Listen: loopback, Protection: keyring.None, Keyring: kr, KeyringAvailable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = n.Close() }()
+	if _, err := keyring.NewKey(context.Background(), kr, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Protect(context.Background(), "eight or more"); err != nil || len(kr.m) != 0 {
+		t.Fatalf("%v %v", err, kr.m)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keyring.id")); err == nil {
+		t.Fatal("still recorded")
+	}
+}
+
 // A failed write leaves the node unprotected and the keyring as it was.
 func TestProtectFailureChangesNothing(t *testing.T) {
 	t.Parallel()
@@ -227,7 +339,7 @@ func TestProtectIsFinishedAtTheNextStart(t *testing.T) {
 	}
 	short := identityShort(n)
 	_ = n.Close()
-	if _, err := keyring.NewKey(kr, dir); err != nil {
+	if _, err := keyring.NewKey(context.Background(), kr, dir); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -287,7 +399,7 @@ func TestBackupRestoresWithoutTheOldKeyring(t *testing.T) {
 		"another keyring": {m: map[string]string{}}, "none": {broken: true},
 	} {
 		dir := t.TempDir()
-		k, err := keyring.Resolve(kr, dir, nil)
+		k, err := keyring.Resolve(context.Background(), kr, dir, nil)
 		if err != nil {
 			t.Fatal(name, err)
 		}
