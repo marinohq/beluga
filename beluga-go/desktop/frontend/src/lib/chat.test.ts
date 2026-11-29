@@ -186,7 +186,7 @@ describe("security", () => {
 describe("displayName", () => {
   const short = "aaaa0000aaaa0000";
   it("is always something one can see", () => {
-    for (const name of ["", "  ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\ufe0f\u20e3", "\u00a0\u0301"]) expect(displayName({ name, short }), JSON.stringify(name)).toBe(short);
+    for (const name of ["", "  ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\ufe0f\u20e3", "\u00a0\u0301", "\ufffc"]) expect(displayName({ name, short }), JSON.stringify(name)).toBe(short);
     for (const name of ["Bob", "é", "e\u0301", "\u0301a", "عمر", "नि", "🐳", "👩\u200d💻", "1", "-", "李"]) expect(displayName({ name, short })).toBe(name);
     expect(displayName({ name: " Bob ", short })).toBe("Bob");
   });

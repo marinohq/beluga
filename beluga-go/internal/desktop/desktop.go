@@ -254,7 +254,7 @@ func cleanContact(c *client.Contact) { c.Name = cleanName(c.Name) }
 func cleanName(s string) string {
 	s = client.Clean(s, false)
 	for _, r := range s {
-		if !unicode.In(r, unicode.M, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point) && r != 0x2800 && r != 0xFFFD {
+		if !unicode.In(r, unicode.M, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point) && r != 0x2800 && r != 0xFFFC && r != 0xFFFD {
 			return s
 		}
 	}

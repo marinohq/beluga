@@ -138,7 +138,7 @@ func TestForward(t *testing.T) {
 }
 
 func TestNamesThatCanBeSeen(t *testing.T) {
-	for _, s := range []string{"", " ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\u202e", "\ufe0f\u20e3"} {
+	for _, s := range []string{"", " ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\u202e", "\ufe0f\u20e3", "\ufffc"} {
 		if got := cleanName(s); got != "" {
 			t.Errorf("%+q shows as %+q", s, got)
 		}
