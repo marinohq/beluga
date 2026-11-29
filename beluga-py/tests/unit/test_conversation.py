@@ -135,3 +135,34 @@ async def test_over_api(tmp_path: Path) -> None:
         await cl.close()
         srv.close()
         await n.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("chat.send", {"contact": "alice", "text": "\ud800"}),
+        ("chat.search", {"query": "a\udfff"}),
+        ("chat.delete", {"contact": "\ud800", "id": "00"}),
+        ("contact.rename", {"contact": "alice", "name": "\ud800"}),
+        ("profile.set", {"name": "\ud800"}),
+    ],
+)
+async def test_text_that_is_not_unicode(
+    pair: tuple[Node, Node], tmp_path: Path, method: str, params: dict[str, Any]
+) -> None:
+    """Half a surrogate pair is an error for that call only: the connection and the state stay."""
+    _, b = pair
+    srv = await serve(b, tmp_path / "api.sock")
+    cl = await Client.connect(tmp_path / "api.sock")
+    try:
+        with pytest.raises(ApiError) as e:
+            await cl.call(method, params)
+        assert e.value.code == -32602
+        assert (await cl.call("node.info"))["node_id"]
+        assert b.history("alice") == []
+        assert b.store.find("alice").name == "alice"
+        ok = await cl.call("chat.send", {"contact": "alice", "text": "🐳"})  # a whole pair is fine
+        assert ok["text"] == "🐳"
+    finally:
+        await cl.close()
+        srv.close()

@@ -1266,7 +1266,7 @@ class Node:
             return
         offer = expect(first, FileOffer)
         dest = self._downloads()
-        if await self._already_here(stream, offer):
+        if await self._already_here(stream, offer, dest):
             return
         tid = secrets.token_hex(8)
         wait = SLOT_WAIT
@@ -1294,7 +1294,7 @@ class Node:
             f, bye = await self._receive_offer(stream, offer, dest, tid)
         await self._say_goodbye(f, bye)  # without the slot: the contact's next file needn't wait
 
-    async def _already_here(self, stream: SecureStream, offer: FileOffer) -> bool:
+    async def _already_here(self, stream: SecureStream, offer: FileOffer, dest: Path) -> bool:
         """A received file whose sender may not know that it arrived is offered again later, and to
         the protocol that looks like a user sending the same file twice. So each one is remembered
         before FILE_DONE goes out, and forgotten when the sender then closes the stream in good
@@ -1314,6 +1314,8 @@ class Node:
             same = await asyncio.to_thread(filex.matches, f.path, offer)
         if not same:  # the user deleted, moved or changed it: it has to come again
             self.store.heard(f)
+            if f.path.parent == dest:
+                filex.drop_placeholder(f.path)
             return False
         self._begin_goodbye(f)
         bye = filex.Goodbye(stream)

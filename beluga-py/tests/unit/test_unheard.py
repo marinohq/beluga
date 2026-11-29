@@ -347,3 +347,154 @@ def test_matches(tmp_path: Path) -> None:
     assert not filex.matches(f, o)
     assert not filex.matches(tmp_path, o)
     assert not filex.matches(tmp_path / "gone", o)
+    assert not filex.matches(Path(f"{tmp_path}/bad\x00name"), o)
+    assert not filex.matches(Path(f"{tmp_path}/bad\ud800name"), o)
+
+
+def test_corrupt_received_json_does_not_block_start(tmp_path: Path) -> None:
+    """QA §10.3: corrupt, huge, recursive, folder or unreadable received.json can't block start."""
+    ana = os.urandom(32)
+    base = tmp_path / "base"
+    base.mkdir()
+    s = Store(base)
+    s.put_contact(Contact(ana, "ana"))
+    contacts = (base / "contacts.json").read_bytes()
+
+    good = {
+        "pub": ana.hex(),
+        "file": "00" * 32,
+        "path": str(tmp_path / "f"),
+        "at": int(time.time()),
+    }
+    overflow = json.dumps([good, {**good, "at": 0}]).replace('"at": 0', '"at": 1e999').encode()
+    cases: dict[str, bytes] = {
+        "overflow_float": overflow,
+        "deep_nesting": b"[" * 100_000,
+        "bad_utf8": b"\xff\xfe",
+        "not_a_list": b"123",
+    }
+    for name, payload in cases.items():
+        d = tmp_path / name
+        d.mkdir()
+        (d / "contacts.json").write_bytes(contacts)
+        (d / "received.json").write_bytes(payload)
+        loaded = Store(d)
+        assert loaded._received == [], name
+        assert loaded.is_contact(ana), name
+
+    dir_case = tmp_path / "as_dir"
+    dir_case.mkdir()
+    (dir_case / "contacts.json").write_bytes(contacts)
+    (dir_case / "received.json").mkdir()
+    assert Store(dir_case)._received == []
+
+    mode0_case = tmp_path / "mode_000"
+    mode0_case.mkdir()
+    (mode0_case / "contacts.json").write_bytes(contacts)
+    rf = mode0_case / "received.json"
+    rf.write_text("[]")
+    rf.chmod(0o000)
+    try:
+        assert Store(mode0_case)._received == []
+    finally:
+        rf.chmod(0o600)
+
+
+async def test_resend_replaces_empty_placeholder(
+    make: Make, src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA §10.3: a crash between creating the 0-byte placeholder + writing received.json and
+    renaming in filex.save leaves an empty regular file; a resend drops it and keeps the name."""
+    a, b = await make("a"), await make("b")
+    await _befriend(a, b)
+    received = a.cfg.data_dir / "received.json"
+    disk: list[bytes] = []
+    real = os.replace
+
+    def replace(old: Any, new: Any) -> None:
+        if Path(new).parent == a._downloads():
+            assert Path(new).stat().st_size == 0
+            disk.append(received.read_bytes())
+        real(old, new)
+
+    monkeypatch.setattr(os, "replace", replace)
+    stream = await _send_only(b, a, src)
+    monkeypatch.undo()
+    await _reset(stream)
+    await a.close()
+    received.write_bytes(disk[0])
+    placeholder = a._downloads() / src.name
+    placeholder.write_bytes(b"")  # state on disk before os.replace ran
+    a = await make("a")
+    b.store.set_hints(a.ident.public_key, tuple(a.hints))
+    await _sends(b, src)
+    assert sorted(p.name for p in a._downloads().iterdir()) == [src.name]
+    assert (a._downloads() / src.name).read_bytes() == b"x"
+
+
+@pytest.mark.parametrize("kind", ["symlink", "dir", "fifo", "nonempty", "outside"])
+async def test_resend_never_removes_non_placeholder(
+    make: Make, src: Path, tmp_path: Path, kind: str
+) -> None:
+    """QA §10.3: placeholder cleanup only removes a 0-byte regular file in downloads."""
+    a, b = await make("a"), await make("b")
+    await _befriend(a, b)
+    offer = FileOffer(b"0" * 16, src.name, 1, 61440, blake3.blake3(b"x").digest())
+    dl = a._downloads()
+    target = dl / src.name
+    extra = tmp_path / "keep_empty"
+    extra.write_bytes(b"")
+    if kind == "symlink":
+        target.symlink_to(extra)
+        remembered = target
+    elif kind == "dir":
+        target.mkdir()
+        remembered = target
+    elif kind == "fifo":
+        os.mkfifo(target, 0o600)
+        remembered = target
+    elif kind == "nonempty":
+        target.write_bytes(b"keep")
+        remembered = target
+    else:
+        remembered = extra
+    a.store.add_received(b.ident.public_key, offer, remembered)
+    await _sends(b, src)
+    if kind == "outside":
+        assert extra.exists()
+        assert sorted(p.name for p in dl.iterdir()) == [src.name]
+    else:
+        assert target.exists() or target.is_symlink()
+        assert extra.exists()
+        assert sorted(p.name for p in dl.iterdir()) == ["notes (1).txt", src.name]
+        if kind == "nonempty":
+            assert target.read_bytes() == b"keep"
+
+
+def test_drop_placeholder(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.write_bytes(b"")
+    assert filex.drop_placeholder(empty)
+    assert not empty.exists()
+    assert not filex.drop_placeholder(empty)
+    nonempty = tmp_path / "nonempty"
+    nonempty.write_bytes(b"x")
+    assert not filex.drop_placeholder(nonempty)
+    assert nonempty.read_bytes() == b"x"
+    d = tmp_path / "dir"
+    d.mkdir()
+    assert not filex.drop_placeholder(d)
+    assert d.is_dir()
+    link = tmp_path / "link"
+    target = tmp_path / "target"
+    target.write_bytes(b"")
+    link.symlink_to(target)
+    assert not filex.drop_placeholder(link)
+    assert link.is_symlink()
+    assert target.exists()
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo, 0o600)
+    assert not filex.drop_placeholder(fifo)
+    assert fifo.exists()
+    assert not filex.drop_placeholder(Path(f"{tmp_path}/bad\x00name"))
+    assert not filex.drop_placeholder(Path(f"{tmp_path}/bad\ud800name"))

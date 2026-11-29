@@ -113,15 +113,19 @@ class Store:
         self._profile_name: str = json.loads(pf.read_text())["name"] if pf.exists() else ""
         rf = self.dir / "received.json"
         self._received: list[ReceivedFile] = []  # oldest first
-        if rf.exists():
-            now = int(time.time())
-            with contextlib.suppress(ValueError, KeyError, TypeError):  # worth no more than a copy
+        with contextlib.suppress(
+            ValueError, KeyError, TypeError, OverflowError, RecursionError, OSError
+        ):  # worth no more than a copy
+            if rf.exists():
+                now = int(time.time())
+                loaded: list[ReceivedFile] = []
                 for d in json.loads(rf.read_text()):
                     f = ReceivedFile(
                         bytes.fromhex(d["pub"]), d["file"], Path(d["path"]), int(d["at"])
                     )
                     if now - f.at <= UNHEARD_FOR and f.pub in self._contacts:
-                        self._received.append(f)
+                        loaded.append(f)
+                self._received = loaded
         sf = self.dir / "settings.json"
         self._settings: dict[str, Any] = json.loads(sf.read_text()) if sf.exists() else {}
 

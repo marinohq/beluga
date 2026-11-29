@@ -38,13 +38,25 @@ class RpcError(Exception):
         self.code = code
 
 
-def _str(params: dict[str, Any], key: str, *, required: bool = True) -> str:
+def _text(key: str, v: str) -> str:
+    """JSON can hold half a surrogate pair, which is no text and can't be stored or sent."""
+    if not v.isascii():
+        try:
+            v.encode()
+        except UnicodeEncodeError as e:
+            raise RpcError(INVALID_PARAMS, f"{key}: not valid Unicode") from e
+    return v
+
+
+def _str(
+    params: dict[str, Any], key: str, *, required: bool = True, local_path: bool = False
+) -> str:
     v = params.get(key)
     if v is None and not required:
         return ""
     if not isinstance(v, str) or (required and not v):
         raise RpcError(INVALID_PARAMS, f"{key}: expected a non-empty string")
-    return v
+    return v if local_path else _text(key, v)  # a path on this device is bytes, whatever they are
 
 
 Handler = Callable[[Node, dict[str, Any]], Awaitable[Any]]
@@ -140,7 +152,7 @@ async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
 
 
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
-    path = await asyncio.to_thread(Path(_str(p, "path")).expanduser)
+    path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
     return await node.send_file(_str(p, "contact"), path)
 
 
@@ -152,7 +164,7 @@ async def _profile_set(node: Node, p: dict[str, Any]) -> Any:
     name = p.get("name")
     if not isinstance(name, str):
         raise RpcError(INVALID_PARAMS, "name: expected a string")
-    return {"name": node.set_name(name)}
+    return {"name": node.set_name(_text("name", name))}
 
 
 async def _file_accept(node: Node, p: dict[str, Any]) -> Any:

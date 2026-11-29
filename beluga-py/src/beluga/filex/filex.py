@@ -103,9 +103,23 @@ def matches(path: Path, offer: FileOffer) -> bool:
         if not stat.S_ISREG(st.st_mode) or st.st_size != offer.size:
             return False
         size, digest = _hash_file(path)
-    except OSError:
+    except OSError, ValueError:
         return False
     return size == offer.size and hmac.compare_digest(digest, offer.blake3)
+
+
+def drop_placeholder(path: Path) -> bool:
+    """Remove an empty regular file left behind if a crash happened between creating the
+    placeholder in `save` and renaming the finished part over it. Never removes symlinks,
+    directories, special files or non-empty files."""
+    try:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size != 0:
+            return False
+        path.unlink()
+    except OSError, ValueError:
+        return False
+    return True
 
 
 def _hash_file(path: Path) -> tuple[int, bytes]:
