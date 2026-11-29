@@ -1,14 +1,14 @@
 <script lang="ts">
   import Dialog from "./Dialog.svelte";
   import * as node from "./node";
-  import type { Contact } from "./chat";
+  import { displayName, type Contact } from "./chat";
 
   let { contact, onclose, onremoved }: { contact: Contact; onclose: () => void; onremoved: (short: string) => void } =
     $props();
   let dialog: Dialog | undefined = $state();
   let busy = $state(false);
   let error = $state("");
-  const name = $derived(contact.name || contact.short);
+  const name = $derived(displayName(contact));
 
   async function remove() {
     busy = true;

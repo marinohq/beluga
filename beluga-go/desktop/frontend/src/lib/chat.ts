@@ -180,8 +180,12 @@ export function sortContacts(cs: Contact[]): Contact[] {
   );
 }
 
-export function displayName(c: Contact): string {
-  return c.name.trim() || c.short;
+// What draws nothing by itself: spaces, accents that sit on no letter, control and invisible characters.
+const seen = /[^\p{M}\p{Z}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800\ufffd]/u;
+
+/** The name, or the short ID when there is none or nobody could see it. */
+export function displayName(c: Pick<Contact, "name" | "short">): string {
+  return seen.test(c.name) ? c.name.trim() : c.short;
 }
 
 /**

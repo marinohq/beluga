@@ -133,20 +133,25 @@ export class ProtectionFlow {
     this.#recovering = true;
     this.step = "saving";
     const had = this.#hooks.pending();
-    // First the flag: if the window closes at any moment from here, the next start says so.
-    const flag = async (v: boolean) => {
-      if (v !== this.#hooks.pending()) await this.#hooks.remember(v).catch(() => {});
+    // First the flag: if the window closes at any moment from here, the next start says so. Without it no file is made,
+    // whose code could be lost without a word.
+    try {
+      if (!had) await this.#hooks.remember(true);
+    } catch (e) {
+      return this.#failed(`${words.noReminder} ${errorText(e)}`, true);
+    }
+    const putBack = async () => {
+      if (!had) await this.#hooks.remember(false).catch(() => {}); // at worst the next start asks once
     };
-    await flag(true);
     let r: { code: string } | null;
     try {
       r = await this.actions.saveRecovery();
     } catch (e) {
-      await flag(had);
+      await putBack();
       return this.#failed(errorText(e), false);
     }
     if (!r) {
-      await flag(had);
+      await putBack();
       this.step = "idle";
       return;
     }

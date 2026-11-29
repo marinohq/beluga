@@ -4,7 +4,7 @@ import BackupNudge from "./BackupNudge.svelte";
 import ProtectionCard from "./ProtectionCard.svelte";
 import ProtectionNotice from "./ProtectionNotice.svelte";
 import RecoveryCode from "./RecoveryCode.svelte";
-import { cardText, firstRunLine, readProtection, showBackupNudge, showCodeReminder, words, type Protection, type ProtectionActions, type ProtectResult, type ProtectionState } from "./protection";
+import { cardText, firstRunLine, readProtection, showBackupNudge, showCodeReminder, words, type Protection, type ProtectionActions, type ProtectResult, type ProtectionState, type UnlockResult } from "./protection";
 import { ProtectionFlow } from "./protection-flow.svelte";
 
 const copySecret = vi.hoisted(() => vi.fn(async (_: string) => true));
@@ -128,13 +128,57 @@ describe("ProtectionFlow", () => {
     }
   });
 
-  it("still shows the code when the flag can't be saved", async () => {
-    const { flow, store } = make({ saveRecovery: async () => ({ code: "ABCD" }) }, "keyring");
+  it("makes no file when the next start couldn't remind of its code", async () => {
+    const saveRecovery = vi.fn(async () => ({ code: "ABCD" }));
+    const { flow, store, changed } = make({ saveRecovery }, "keyring");
     store.broken = true;
     await flow.recovery();
-    expect(flow.code).toBe("ABCD");
-    await flow.written();
-    expect(flow.step).toBe("idle");
+    expect(saveRecovery).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect([flow.step, flow.code, flow.unchanged, flow.unseen]).toEqual(["failed", "", true, true]);
+    expect(flow.message).toMatch(/made no recovery file\. The disk is full\./);
+    store.broken = false;
+    await flow.retry();
+    expect([flow.step, flow.code, store.saved]).toEqual(["code", "ABCD", [true]]);
+  });
+
+  it("goes on when the reminder is there already, and shows the code whatever happens to the flag then", async () => {
+    const { flow, store } = make({ saveRecovery: async () => ((store.broken = true), { code: "ABCD" }) }, "keyring");
+    await flow.recovery();
+    expect([flow.step, flow.code, store.pending]).toEqual(["code", "ABCD", true]);
+    await flow.written(); // it can't be unset: the next start asks once more
+    expect([flow.step, flow.code, store.pending]).toEqual(["idle", "", true]);
+    await flow.recovery();
+    expect([flow.step, flow.code]).toEqual(["code", "ABCD"]);
+  });
+
+  it("opens locked messages once at a time, and forgets what was typed when it opened them", async () => {
+    const calls: (string | undefined)[] = [];
+    let give = (_: UnlockResult) => {};
+    const opened = vi.fn(async () => {});
+    const flow = new ProtectionFlow(
+      { unlock: (pass) => (calls.push(pass), new Promise((r) => (give = r))) },
+      { current: () => null, changed: () => {}, pending: () => false, remember: async () => {}, opened },
+    );
+    flow.passphrase = "three calm";
+    const wrong = flow.unlock();
+    expect(flow.step).toBe("opening");
+    flow.unlock(); // a second Enter
+    flow.leave(); // no way out of it half-way
+    expect([calls, flow.passphrase]).toEqual([["three calm"], "three calm"]);
+    give({ ok: false, locked: true });
+    await wrong;
+    // Wrong: it stays, to be corrected.
+    expect([flow.step, flow.passphrase, flow.message]).toEqual(["idle", "three calm", words.wrongPassphrase]);
+    expect(opened).not.toHaveBeenCalled();
+    flow.passphrase = "three calm whales";
+    const right = flow.unlock();
+    expect(flow.message).toBe("");
+    give({ ok: true });
+    await right;
+    expect([flow.step, flow.passphrase, flow.repeat]).toEqual(["idle", "", ""]);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual(["three calm", "three calm whales"]);
   });
 
   it("never stores the code", async () => {

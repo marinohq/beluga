@@ -87,6 +87,7 @@ export const words = {
   stillLocked: "Still locked: this computer didn't give Beluga the key.",
   wrongPassphrase: "That passphrase doesn't open them.",
   restore: "If you saved a recovery file, restore it with its code: your contacts and messages come back, up to when you saved it.",
+  noReminder: "Beluga couldn't keep a reminder about the code, so it made no recovery file.",
   nudge: "If this computer is lost or reset, the file brings back your contacts and messages, up to when you saved it.",
   reminder: "Beluga closed before you said you wrote down its code, and that code can't be shown again. Save a new file, unless you have the code.",
 };

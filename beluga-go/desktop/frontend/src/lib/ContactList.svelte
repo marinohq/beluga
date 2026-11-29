@@ -25,7 +25,7 @@
   <header class="me">
     <span class="me-text">
       <span class="brand">Beluga</span>
-      <span class="me-name" title={me.short}>{me.name || me.short}</span>
+      <span class="me-name" title={me.short}>{displayName(me)}</span>
     </span>
     <button type="button" class="icon-btn settings-btn" aria-label="Settings" title="Settings" onclick={onsettings}><Icon name="settings" /></button>
   </header>
