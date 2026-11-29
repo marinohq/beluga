@@ -63,6 +63,9 @@ This page explains, in plain words, what happens to your data. It is not a legal
   (camera names often contain the date and time) goes with it. Photos the Android app re-encodes get a neutral name.
 - **Pictures from contacts are shown in the chat by themselves** (up to 25 MiB arrive without asking), so your
   device decodes them. Beluga checks the file's real type and size first and never displays SVG.
+- **The Android app keeps running when you close its window** (you can turn that off), so that messages arrive: nobody else
+  can wake your phone for you. Its notifications say who wrote, never what, and on a locked screen not even who. The system
+  shows and may log notifications like any app's. Starting with the phone is off until you turn it on.
 - You can delete a message on your device. The other side keeps its copy, and a file on disk stays. Beluga remembers only
   a keyed hash of the deleted message's ID, so that a resent copy doesn't come back. Which messages you have seen is kept
   on your device for the unread counts; nobody is told. Searching opens your encrypted messages in memory and writes

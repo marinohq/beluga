@@ -27,7 +27,17 @@ the app's storage (a folder per contact, deleted with the contact) for previews 
 internal storage (`files/received`). The identity
 passphrase is random and sealed by the Android Keystore; the app has no cloud backup.
 
-Not yet: a foreground service (the node stops when Android ends the app), notifications, QR scanning, and Nearby
+It keeps running when the window is closed (a foreground service, on by default, Settings can turn it off), so messages
+arrive and are announced: "New message from Ana", never the text, and on a locked screen not the name. Unread counts are
+the node's, so they survive a restart. Starting with the phone is opt-in (the receiver is disabled until then).
+
+The service's type is `specialUse`: `dataSync` ends after six hours a day on Android 15, and `remoteMessaging` is for a
+user's own devices. A store needs the declaration in the manifest reviewed. The app doesn't ask to be exempt from battery
+saving: in deep Doze the phone takes no connections, and messages wait at their sender until its next try. While the
+window is closed the multicast lock is released. Battery cost, Doze behaviour and the 30-second goal are **not measured
+yet** (no phone was attached when this was built).
+
+Not yet: QR scanning, and Nearby
 (Bluetooth): Android doesn't let apps read their own Bluetooth address, which the `bt:` invite hint needs (ADR 0006
 needs a service-UUID variant first).
 

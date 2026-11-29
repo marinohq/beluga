@@ -41,7 +41,7 @@ class BelugaErrorTest {
 class CleanTest {
     @Test fun messageTextKeepsLinesAndLosesTricks() {
         assertEquals("one\ntwo\tthree", cleanText("one\ntwo\tthree"))
-        assertEquals("invoice gpj.exe", cleanText("invoice ‮gpj.exe‬"))
+        assertEquals("invoice gpj.exe", cleanText("invoice \u202Egpj.exe\u202C"))
         assertEquals("ab", cleanText("a\u0000\u001B\u0007b"))
         assertEquals("a\nb", cleanText("a\r\nb"))
         assertEquals("family 👨‍👩‍👧", cleanText("family 👨‍👩‍👧")) // the joiner inside an emoji stays

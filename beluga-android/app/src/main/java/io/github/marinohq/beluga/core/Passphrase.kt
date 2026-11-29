@@ -23,7 +23,16 @@ object Passphrase {
     fun get(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val sealed = prefs.getString("sealed", null)
-        if (sealed != null) return unseal(sealed)
+        if (sealed != null) {
+            return try {
+                unseal(sealed)
+            } catch (e: java.security.GeneralSecurityException) { // the Keystore key is gone or was made unusable
+                throw BelugaError(
+                    "This phone no longer has the key that opens your messages. This can happen when the screen lock is " +
+                        "reset or the phone is restored. Nothing was changed.",
+                )
+            }
+        }
         val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val pass = Base64.encodeToString(raw, Base64.NO_WRAP)
         prefs.edit().putString("sealed", seal(pass)).commit()

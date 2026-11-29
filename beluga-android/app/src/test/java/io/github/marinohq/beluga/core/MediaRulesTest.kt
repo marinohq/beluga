@@ -20,7 +20,7 @@ class MediaRulesTest {
         assertEquals("file", MediaRules.safeName(".."))
         assertEquals("_.._etc_passwd", MediaRules.safeName("../../etc/passwd"))
         assertEquals("a_b_c.txt", MediaRules.safeName("a/b\\c.txt"))
-        assertEquals("evil.txt", MediaRules.safeName("e‮vil.txt\u0000"))
+        assertEquals("evil.txt", MediaRules.safeName("e\u202Evil.txt\u0000"))
         assertEquals("notes.txt", MediaRules.safeName("notes.txt"))
     }
 

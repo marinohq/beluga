@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 // The local API's JSON shapes (spec/local-api.md), as the app uses them.
 
-data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean) {
+data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean, val unread: Int = 0) {
     val display: String get() = name.trim().ifEmpty { short }
 
     companion object {
@@ -13,6 +13,7 @@ data class Contact(val short: String, val name: String, val verified: Boolean, v
             name = clean(o.optString("name")),
             verified = o.optBoolean("verified"),
             online = o.optBoolean("online"),
+            unread = o.optInt("unread"),
         )
     }
 }
