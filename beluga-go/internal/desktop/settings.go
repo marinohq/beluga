@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 
@@ -138,6 +139,32 @@ func LoadSettings(path string) (Settings, error) {
 	return s.normalize(own...), nil
 }
 
+// plainly says in simple words what keeps the settings from being stored; the error underneath names folders and system
+// calls. Errors with words of their own stay.
+func plainly(err error) error {
+	var pe *fs.PathError
+	var le *os.LinkError
+	if !errors.As(err, &pe) && !errors.As(err, &le) {
+		return err
+	}
+	why := "Beluga can't use its settings folder"
+	switch {
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
+		why = "this computer doesn't let Beluga change its settings folder"
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		why = "the disk is full"
+	}
+	return settingsError{why, err}
+}
+
+type settingsError struct {
+	why   string
+	cause error
+}
+
+func (e settingsError) Error() string { return "Your settings couldn't be saved: " + e.why + "." }
+func (e settingsError) Unwrap() error { return e.cause }
+
 // moveAside keeps a settings file that can't be understood, next to the new one, under a name nothing has yet.
 func moveAside(path string) error {
 	for i := 1; i < 100; i++ {
@@ -192,6 +219,11 @@ var saving sync.Mutex
 // written and one deleted. A theme that can't be used refuses the whole save before anything is written. A settings
 // file that can't be read is kept: a broken one is moved aside, a newer one refuses the save.
 func (s *Service) SaveSettings(st Settings) (Settings, error) {
+	next, err := s.saveSettings(st)
+	return next, plainly(err)
+}
+
+func (s *Service) saveSettings(st Settings) (Settings, error) {
 	if s.SettingsPath == "" { // in memory only (tests): the page is the only state
 		if c := st.SaveTheme; c != nil {
 			t, err := theme.New(c.ID, c.Name, c.Dark, c.Roles)
