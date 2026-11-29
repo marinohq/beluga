@@ -189,7 +189,7 @@ timing and the volume. The full design is in
 
 - ~~P0: App protocol, identity, invites and shared test vectors.~~ Done.
 - ~~P1: Chat and file exchange over direct connections (Python: raw sockets + Noise XX/IK; Go: libp2p streams), with the local API and CLI.~~ Done.
-- P2: Discovery with mDNS and a DHT using blinded rendezvous.
+- P2: Discovery with blinded LAN beacons and a DHT using blinded rendezvous.
 - P3: NAT traversal: AutoNAT, UPnP, DCUtR and relay v2 in Go; STUN and hole punching in Python.
 - P4: Metadata hardening and the contacts-only relay policy.
 - P4b: Bluetooth RFCOMM nearby channel.

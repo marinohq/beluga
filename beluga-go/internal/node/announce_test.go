@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,4 +109,75 @@ func TestIdentifyKeepsLocalHints(t *testing.T) {
 	if c, _ := b.store.Get(pub); c.Hints[0] != "/ip4/192.168.1.21/tcp/7401"+self || slices.Contains(c.Hints, local[0]) {
 		t.Fatalf("hints %v", c.Hints)
 	}
+}
+
+// A contact that keeps connecting gets the same HINTS once a minute, and new ones at once.
+func TestHintsAreNotRepeated(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob := newNode(t), newNode(t)
+	befriend(t, alice, bob)
+	streams := onChat(alice, func(string) {})
+	if err := bob.host.Connect(ctx, peer.AddrInfo{ID: alice.PeerID()}); err != nil {
+		t.Fatal(err)
+	}
+	pid := alice.PeerID()
+	bob.mu.Lock()
+	delete(bob.toldHints, pid)
+	bob.mu.Unlock()
+	time.Sleep(100 * time.Millisecond) // streams from connecting are over
+	before := streams()
+	told := func() int { time.Sleep(100 * time.Millisecond); return streams() - before }
+	for range 3 {
+		bob.tellHints(ctx, pid)
+	}
+	if n := told(); n != 1 {
+		t.Fatalf("the same hints went %d times", n)
+	}
+	bob.mu.Lock()
+	h := bob.toldHints[pid]
+	bob.toldHints[pid] = toldHints{h.text, h.at.Add(-hintsEvery - time.Second)}
+	bob.mu.Unlock()
+	bob.tellHints(ctx, pid)
+	if n := told(); n != 2 {
+		t.Fatalf("after a minute: %d", n)
+	}
+	bob.mu.Lock()
+	bob.toldHints[pid] = toldHints{"other addresses", time.Now()}
+	bob.mu.Unlock()
+	bob.tellHints(ctx, pid)
+	if n := told(); n != 3 {
+		t.Fatalf("changed hints: %d", n)
+	}
+}
+
+// A contact heard on the LAN is dialled at the address in its beacon, though its stored hints are stale and identify
+// names no local address: the filter on identify doesn't reach LAN discovery (the blinded beacons, spec §7).
+func TestBeaconReachesAContactThatMoved(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob := newNode(t), newNode(t)
+	befriend(t, alice, bob)
+	disconnect(t, bob, alice)
+	pub, pid := alice.id.PublicKey(), alice.PeerID()
+	if _, err := bob.store.SetHints(ctx, pub, []string{"/ip4/127.0.0.1/tcp/1/p2p/" + pid.String()}); err != nil {
+		t.Fatal(err)
+	}
+	bob.host.Peerstore().ClearAddrs(pid)
+	if m, err := bob.SendChat(ctx, "alice", "are you there?"); err != nil || m.State != store.StatePending {
+		t.Fatalf("reached without a beacon: %v %v", m.State, err)
+	}
+	alice.mu.Lock()
+	clear(alice.toldHints) // she told him a moment ago; he has "moved away" from that only in this test
+	alice.mu.Unlock()
+	events, stop := bob.Subscribe()
+	defer stop()
+	bob.onBeacon(pub, net.IPv4(127, 0, 0, 1), int(alice.tcpPort())) //nolint:gosec // a port
+	for {
+		ev := waitEvent(t, events, "chat.state")
+		if ev["message"].(map[string]any)["state"] == store.StateDelivered {
+			break
+		}
+	}
+	waitHints(t, bob, pub, "/tcp/"+strconv.FormatUint(alice.tcpPort(), 10)+"/") // and its stored addresses are right again
 }

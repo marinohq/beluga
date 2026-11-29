@@ -21,6 +21,19 @@ const numbered = 100
 // a file: the final name is created exclusively first (so parallel transfers can't agree on one), then the part is
 // renamed over that empty file. Names too long for the file system are cut on a character boundary.
 func save(part, dest, name string) (string, error) {
+	return saveWith(createNew, part, dest, name)
+}
+
+// createNew makes an empty file that wasn't there.
+func createNew(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // one checked path element in dest
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func saveWith(create func(path string) error, part, dest, name string) (string, error) {
 	limit := maxNameBytes
 	for i := 0; i < numbered+16; {
 		cand := candidateName(name, i, limit)
@@ -32,7 +45,7 @@ func save(part, dest, name string) (string, error) {
 			cand = withSuffix(name, " ("+hex.EncodeToString(b)+")", limit)
 		}
 		p := filepath.Join(dest, cand)
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // name is one checked path element
+		err := create(p)
 		switch {
 		case errors.Is(err, os.ErrExist):
 			i++
@@ -43,7 +56,6 @@ func save(part, dest, name string) (string, error) {
 		case err != nil:
 			return "", fmt.Errorf("filex: save: %w", err)
 		}
-		_ = f.Close()
 		if err := os.Rename(part, p); err != nil {
 			_ = os.Remove(p) // our own empty file
 			return "", fmt.Errorf("filex: save: %w", err)

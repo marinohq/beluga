@@ -35,7 +35,7 @@
 │   framing (spec/py-transport)  │   │   Noise · QUIC/TCP · yamux              │
 │ transport: raw asyncio TCP/UDP │   │   AutoNAT · UPnP/NAT-PMP · DCUtR        │
 │ nat: STUN · UDP hole punch     │   │   Circuit Relay v2 (client; opt-in svc) │
-│ discovery: invite · mdns · dht │   │ discovery: invite · mdns · kad-dht      │
+│ discovery: invite · lan · dht  │   │ discovery: invite · lan · kad-dht       │
 └────────────────────────────────┘   └─────────────────────────────────────────┘
 ```
 
@@ -115,7 +115,7 @@ Full version, with per-row status: [`threat-model.md`](threat-model.md).
 |-------|-------------|------|
 | P0 ✓ | `spec/app-protocol.md`, identity, invite, vectors | py + go |
 | P1 ✓ | Python: raw-socket chat + filex over Noise XX/IK. Go: libp2p host + chat + filex over streams. Local API + CLI in both | py + go |
-| P2 | Discovery: mDNS + DHT with blinded rendezvous | go (py: LAN + small DHT) |
+| P2 | Discovery: LAN beacons + DHT with blinded rendezvous | go (py: LAN + small DHT) |
 | P3 | NAT: Go UPnP/DCUtR/relay v2, reservations with contacts only (done, `testbed/p3.sh`). Py: contact relay, address reflection by contacts (done, ADR 0010) | go, py |
 | P4 | Metadata hardening + relay policy (contacts-only) | go |
 | P4b | Bluetooth RFCOMM nearby channel (week 7) | py → go |

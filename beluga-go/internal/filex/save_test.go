@@ -1,6 +1,7 @@
 package filex
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -136,5 +137,36 @@ func TestSaveSameNameInParallel(t *testing.T) {
 	left, _ := os.ReadDir(dir)
 	if len(left) != n {
 		t.Fatalf("%d files for %d transfers", len(left), n)
+	}
+}
+
+// A file system that takes fewer bytes than 255 (encrypted homes: 143): the name is cut further, and a save that fails
+// for another reason still ends.
+func TestSaveOnAShorterFileSystem(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	tries := 0
+	short := func(path string) error {
+		tries++
+		if len(filepath.Base(path)) > 143 {
+			return &os.PathError{Op: "open", Path: path, Err: errors.New("file name too long")}
+		}
+		return createNew(path)
+	}
+	seen := map[string]bool{}
+	for i := range 3 {
+		p, err := saveWith(short, writePart(t, dir, fmt.Sprint(i)), dir, strings.Repeat("語", 80)+".pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := filepath.Base(p)
+		if len(base) > 143 || len(base) < 64 || !utf8.ValidString(base) || filepath.Ext(base) != ".pdf" || seen[base] {
+			t.Fatalf("%q (%d bytes)", base, len(base))
+		}
+		seen[base] = true
+	}
+	tries = 0
+	if _, err := saveWith(func(string) error { tries++; return os.ErrPermission }, writePart(t, dir, "x"), dir, strings.Repeat("a", 255)); err == nil || tries > 10 {
+		t.Fatalf("%v after %d tries", err, tries)
 	}
 }

@@ -29,7 +29,7 @@ so either command-line client works with either node.
 |-------|------|--------|
 | P0 | Protocol, identity, invites, vectors | done |
 | P1 | Chat and file exchange over direct connections, local API, CLI | done |
-| P2 | Discovery: mDNS and a DHT with blinded rendezvous (Go; Python: LAN beacon) | done |
+| P2 | Discovery: blinded LAN beacons and a DHT with blinded rendezvous (DHT: Go) | done |
 | P3 | NAT traversal: contact relays (both), hole punching (Go) | done |
 | P4 | Bluetooth nearby mode (built; radio test pending); metadata hardening | in progress |
 

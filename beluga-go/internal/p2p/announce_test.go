@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"context"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -182,5 +183,19 @@ func TestHostLooksUpNoNames(t *testing.T) {
 	byName := peer.AddrInfo{ID: ids[1].ID(), Addrs: []ma.Multiaddr{ma.StringCast("/dns4/localhost/tcp/" + port)}}
 	if err := ids[0].Connect(ctx, byName); err == nil {
 		t.Fatal("localhost was looked up and dialled")
+	}
+}
+
+// The node's own list, without libp2p's: the two overlap, and neither is to be relied on alone.
+func TestPublicIP(t *testing.T) {
+	t.Parallel()
+	for ip, want := range map[string]bool{
+		"8.8.8.8": true, "2607:f8b0:4005:805::200e": true, "100.64.0.1": false, "100.127.255.254": false, "100.128.0.1": true,
+		"10.1.2.3": false, "172.17.0.1": false, "192.168.122.1": false, "169.254.1.1": false, "127.0.0.1": false, "0.0.0.0": false,
+		"fd7a:115c:a1e0::1": false, "fe80::1": false, "::1": false, "64:ff9b::a00:1": false, "64:ff9b::808:808": true,
+	} {
+		if got := publicIP(net.ParseIP(ip)); got != want {
+			t.Errorf("%s public: %v", ip, got)
+		}
 	}
 }
