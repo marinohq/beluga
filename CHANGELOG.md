@@ -73,6 +73,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Names in addresses are never looked up** (both nodes): an invite or a contact could make your node ask a DNS server
   of their choice. Hints are IP addresses; the hidden `--advertise` option takes `IP:PORT`.
 - **Desktop:** a dark window no longer flashes white before the page draws.
+- **Unanswered large files no longer hold up other files** (both nodes): two offers waiting for an answer took both of a
+  contact's transfer slots, so even a one-byte file was refused as "declined". Offers now wait without a slot, and busy
+  or short of disk space means "later" instead of "declined": the file waits and goes by itself.
+- **A contact can't fill the disk with messages** (both nodes): a budget per contact and a disk reserve; messages above
+  it wait on the sender's side.
+- **One node per data folder** (both nodes): a second one used to take the first one's socket away. It now stops with an
+  error. Parts of interrupted transfers are removed at the next start.
+- **A removed contact stays removed** (both nodes): transfers and messages that were on their way no longer put it back on
+  the retry schedule or leave a row in the store.
 - **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
   declining, which could overtake the answer; it now closes it, so the sender reads "declined".
 - **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its

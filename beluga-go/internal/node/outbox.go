@@ -60,7 +60,7 @@ func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) 
 	m := Message{store.Message{
 		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: text, SentAtMS: body.SentAtMS, State: store.StatePending,
 	}}
-	if _, err := n.store.AddMessage(ctx, m.Message); err != nil {
+	if _, err := n.store.AddContactMessage(ctx, m.Message); err != nil {
 		return Message{}, err
 	}
 	n.events.emit("chat.sent", Event{"message": m.Public()})
@@ -136,6 +136,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	c, ok := n.store.Get(pub) // fresh hints
 	if !ok {
+		n.done(pub)
 		return errors.New("node: contact removed")
 	}
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
@@ -278,8 +279,13 @@ func (n *Node) isWaiting(pub []byte) bool {
 	return ok
 }
 
-// wait schedules the next attempt for pub, doubling the backoff up to maxBackoff.
+// wait schedules the next attempt for pub, doubling the backoff up to maxBackoff. A contact that was removed meanwhile
+// is taken off the schedule instead.
 func (n *Node) wait(pub []byte) {
+	if !n.store.IsContact(pub) {
+		n.done(pub)
+		return
+	}
 	k := hex.EncodeToString(pub)
 	n.mu.Lock()
 	defer n.mu.Unlock()

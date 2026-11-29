@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -74,8 +75,12 @@ func (s *Store) AddMessage(ctx context.Context, m Message) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
+}
+
+func (s *Store) insertLocked(ctx context.Context, conv, mid []byte, pending int, sealed []byte) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (conv, mid, pending, sealed) VALUES (?, ?, ?, ?)`,
-		conv, mid, pendingCol(m.State), sealed)
+		conv, mid, pending, sealed)
 	if err != nil {
 		return false, fmt.Errorf("store: %w", err)
 	}
@@ -84,6 +89,25 @@ func (s *Store) AddMessage(ctx context.Context, m Message) (bool, error) {
 		return false, fmt.Errorf("store: %w", err)
 	}
 	return n == 1, nil
+}
+
+// ErrNotContact: the message's contact is not (or no longer) in the store.
+var ErrNotContact = errors.New("store: not a contact")
+
+// AddContactMessage is AddMessage for a running conversation: a message that was on its way while its contact was
+// removed is not stored.
+func (s *Store) AddContactMessage(ctx context.Context, m Message) (bool, error) {
+	conv, mid, rowAD := s.msgKeys(m.Contact, m.ID)
+	sealed, err := s.sealJSONAD(m, rowAD)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.contacts[hex.EncodeToString(m.Contact)]; !ok {
+		return false, ErrNotContact
+	}
+	return s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
 }
 
 // SetState changes a stored message's state.

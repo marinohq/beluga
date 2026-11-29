@@ -48,6 +48,7 @@ func (n *Node) RemoveContact(ctx context.Context, ref string) (map[string]any, e
 	k := hex.EncodeToString(c.Pub)
 	_ = n.share.Allow(k, false) //nolint:errcheck // the contact is gone either way; a stale entry grants nothing
 	n.done(c.Pub)
+	n.chatBudgets.forget(c.Pub)
 	n.mu.Lock()
 	delete(n.pairSecrets, k)
 	n.mu.Unlock()

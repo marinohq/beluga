@@ -25,6 +25,11 @@ const DefaultMaxSize = 4 << 30
 var (
 	// ErrDeclined means the receiver refused the offer.
 	ErrDeclined = errors.New("filex: peer declined the file")
+	// ErrNotAccepted means the receiver ended the transfer before it answered the offer: it is busy, short of disk space,
+	// or gone. Nothing was sent; the file can go later.
+	ErrNotAccepted = errors.New("filex: the offer was not answered")
+	// ErrBusy: this side ends a transfer before answering, so that the sender tries again later.
+	ErrBusy = errors.New("filex: not now")
 	// ErrCorrupt means the receiver's BLAKE3 check failed.
 	ErrCorrupt = errors.New("filex: BLAKE3 mismatch")
 	// ErrProtocol means the peer broke the transfer rules.
@@ -118,7 +123,7 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	waitLong(rw, AcceptTimeout)
 	env, err := wire.ReadMessage(rw)
 	if err != nil {
-		return nil, fmt.Errorf("filex: read accept: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrNotAccepted, err)
 	}
 	acc, err := wire.Expect[wire.FileAccept](env)
 	if err != nil {

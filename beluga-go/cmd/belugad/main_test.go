@@ -1,17 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	zalando "github.com/zalando/go-keyring"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
+	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/keyring/system"
+	"github.com/marinohq/beluga/beluga-go/internal/node"
 )
 
 func TestResolveKey(t *testing.T) {
@@ -66,5 +71,39 @@ func TestResolveKeyWithoutKeyring(t *testing.T) {
 	}
 	if c := exitCode(errors.New("port in use")); c != 1 {
 		t.Fatalf("exit code %d", c)
+	}
+}
+
+// QA M5: a second belugad on the same folder ends at once and leaves the first one's socket alone.
+func TestSecondNodeLeavesTheSocket(t *testing.T) {
+	zalando.MockInit()
+	t.Setenv("BELUGA_KEYRING", "off")
+	dir, err := os.MkdirTemp("", "bgd") // short: the socket path is limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	args := []string{"--data", dir, "--listen", "/ip4/127.0.0.1/tcp/0", "--lan=false", "--dht=false", "--upnp=false"}
+	ctx, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() { first <- run(ctx, args) }()
+	sock := config.SocketPath(dir)
+	for deadline := time.Now().Add(20 * time.Second); !client.Alive(sock); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first node did not start")
+		}
+	}
+	if err := run(context.Background(), args); !errors.Is(err, node.ErrInUse) {
+		t.Fatalf("second node: %v", err)
+	}
+	if !client.Alive(sock) {
+		t.Fatal("the second node took the first one's socket away")
+	}
+	cancel()
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sock); err == nil {
+		t.Fatal("socket left behind")
 	}
 }

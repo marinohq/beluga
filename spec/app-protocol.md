@@ -183,6 +183,10 @@ A sender may resend a message whose ACK it never got, with the same envelope `id
 but treat a repeated `id` from the same contact as the same message: they record and show it once. Both nodes
 remember at least the last 4096 IDs per contact.
 
+A receiver may limit how much a contact sends (local policy, not wire format). It then closes the stream without
+acknowledging, and the messages wait at the sender. Both nodes allow 16 MiB at once and 32 KiB/s after that per contact,
+counting 256 bytes per message on top of its text, and stop when less than 64 MiB of disk space is left.
+
 ### 5.3 File exchange (`/beluga/filex/0.2.0`)
 
 One file per stream. The receiver pulls chunks, so it controls the pace.
@@ -200,8 +204,11 @@ One file per stream. The receiver pulls chunks, so it controls the pace.
    has the file from an attempt whose FILE_DONE got lost may answer FILE_ACCEPT and FILE_DONE without requesting chunks.
 
 All `file_id` values on a stream must equal the offer's. The default `chunk_size` is 61440, so a CHUNK fits the
-65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: above a local size limit,
-when too many transfers are open, or when disk space is short. The sender only learns that the offer was declined.
+65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: the user declined, or the file
+is above a local size limit. The sender only learns that the offer was declined, and doesn't try again by itself. A
+receiver that can't take the file *now* (too many transfers or unanswered offers, disk space short) closes the stream
+without FILE_ACCEPT; the sender treats that like an unreachable contact and tries again later. Offers that wait for the
+user hold no transfer slot.
 
 ### 5.4 Shared folder (`/beluga/filex/0.2.0`, ADR 0008)
 

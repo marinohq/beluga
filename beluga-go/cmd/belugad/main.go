@@ -109,6 +109,12 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// First of all: two nodes starting at once must not both make a key here, and the second must not touch the socket.
+	lock, err := node.LockDataDir(*data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	kr := osKeyring()
 	key, err := resolveKey(kr, *data, pass, *remember, *forget)
 	if err != nil {
@@ -123,6 +129,7 @@ func run(ctx context.Context, args []string) error {
 		DataDir: *data, Listen: listen, Downloads: *downloads, Passphrase: key.Passphrase, LAN: *lan, DHT: *useDHT,
 		PortMap: *upnp, RelayService: *relay, BehindNAT: *behindNAT, NoHolePunch: !*holePunch, Nearby: near,
 		NewNearby:  newNearby,
+		Lock:       lock,
 		Protection: key.Source, Keyring: kr, KeyringAvailable: key.Available,
 		AutoAccept: *autoAccept,
 	})

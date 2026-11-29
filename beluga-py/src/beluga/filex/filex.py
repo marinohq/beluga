@@ -45,6 +45,11 @@ class TransferError(Exception):
     """The transfer was refused, broken off, or failed verification."""
 
 
+class NotAcceptedError(TransferError):
+    """The receiver ended the transfer before it answered the offer: it is busy, short of disk
+    space, or gone. Nothing was sent; the file can go later."""
+
+
 @dataclass(frozen=True, slots=True)
 class Received:
     path: Path
@@ -81,8 +86,12 @@ async def send_file(
     size, digest = await asyncio.to_thread(_hash_file, path)
     offer = FileOffer(secrets.token_bytes(16), name, size, chunk_size, digest)
     await stream.send_message(offer.envelope())
-    async with asyncio.timeout(ACCEPT_TIMEOUT):
-        acc = expect(await stream.recv_message(), FileAccept)
+    try:
+        async with asyncio.timeout(ACCEPT_TIMEOUT):
+            answer = await stream.recv_message()
+    except (OSError, asyncio.IncompleteReadError) as e:
+        raise NotAcceptedError("the offer was not answered") from e
+    acc = expect(answer, FileAccept)
     _same_file(offer, acc.file_id)
     if not acc.accept:
         raise TransferError("peer declined the file")

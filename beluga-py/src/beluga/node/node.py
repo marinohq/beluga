@@ -29,7 +29,22 @@ from beluga.filex import share
 from beluga.identity import Identity, file_version, safety_number
 from beluga.nat import punch
 from beluga.nat.relay import Pipe, RelayHint
-from beluga.node.limits import DISK_RESERVE, MAX_HANDSHAKES, Bucket, SeenIds, TransferSlots, Unheard
+from beluga.node.datadir import lock_data_dir, sweep_parts
+from beluga.node.errors import NodeError
+from beluga.node.limits import (
+    ACCEPTED_WAIT,
+    CHAT_DISK_RESERVE,
+    DISK_RESERVE,
+    MAX_HANDSHAKES,
+    MAX_OFFERS_PER_CONTACT,
+    MAX_OFFERS_TOTAL,
+    SLOT_WAIT,
+    Bucket,
+    ChatBudgets,
+    SeenIds,
+    TransferSlots,
+    Unheard,
+)
 from beluga.node.mime import mime_of
 from beluga.node.outbox import Outbox
 from beluga.node.presence import Presence
@@ -71,10 +86,6 @@ EVENT_QUEUE = 256
 HISTORY_LIMIT = 1000
 MAX_FILE_ATTEMPTS = 5  # broken transfers of one file item before the outbox gives up
 AUTO_ACCEPT = 25 << 20  # incoming files up to 25 MiB are accepted without asking (§5.3)
-
-
-class NodeError(Exception):
-    """A user-facing failure (unknown contact, peer unreachable, invite rejected...)."""
 
 
 class FileGoneError(NodeError):
@@ -189,6 +200,10 @@ class Node:
     _seen: SeenIds = field(default_factory=SeenIds, init=False)
     _slots: TransferSlots = field(default_factory=TransferSlots, init=False)
     _unheard: Unheard = field(default_factory=Unheard, init=False)
+    _open_offers: TransferSlots = field(
+        default_factory=lambda: TransferSlots(MAX_OFFERS_PER_CONTACT, MAX_OFFERS_TOTAL), init=False
+    )
+    _chat_budgets: ChatBudgets = field(default_factory=ChatBudgets, init=False)
     _strangers: Bucket = field(default_factory=Bucket, init=False)
     _handshakes: int = field(default=0, init=False)
     _offers: dict[str, asyncio.Future[bool]] = field(default_factory=dict, init=False)
@@ -206,6 +221,16 @@ class Node:
     def __post_init__(self) -> None:
         self.cfg.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.cfg.data_dir, 0o700)
+        self._lock = lock_data_dir(self.cfg.data_dir)
+        try:
+            self._open_state()
+        except BaseException:
+            os.close(self._lock)
+            raise
+
+    def _open_state(self) -> None:
+        downloads = self.cfg.downloads or self.cfg.data_dir / "downloads"
+        sweep_parts(downloads, own=downloads.parent == self.cfg.data_dir)
         self.ident = load_identity(self.cfg.data_dir, self.cfg.passphrase)
         self.store = Store(self.cfg.data_dir)
         self.share = share.ShareConfig.load(self.cfg.data_dir)
@@ -270,6 +295,9 @@ class Node:
             self._server.close()
             self._server.close_clients()  # relay attach streams would block wait_closed
             await self._server.wait_closed()
+        if self._lock >= 0:  # last: another node may start here now
+            os.close(self._lock)
+            self._lock = -1
 
     @property
     def hints(self) -> tuple[str, ...]:
@@ -547,10 +575,10 @@ class Node:
             try:
                 await self._deliver(c, [m])
             except _UNDELIVERED:
-                self._outbox.wait(c.pub)
+                self._wait(c.pub)
             except Exception as e:  # B4: a bug must not strand a stored message
                 log.warning("delivery failed unexpectedly: %s", type(e).__name__)
-                self._outbox.wait(c.pub)
+                self._wait(c.pub)
         return self._find_message(c.pub, m.id) or m
 
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
@@ -576,14 +604,21 @@ class Node:
             try:
                 await self._deliver(c, pending)
             except _UNDELIVERED:
-                self._outbox.wait(pub)
+                self._wait(pub)
                 return
             except Exception as e:  # B4: keep the contact scheduled, whatever broke
                 log.warning("delivery failed unexpectedly: %s", type(e).__name__)
-                self._outbox.wait(pub)
+                self._wait(pub)
                 return
             self._outbox.done(pub)
             self._outbox.spawn(self._retry_files(pub))  # messages first, then files
+
+    def _wait(self, pub: bytes) -> None:
+        """Schedule the next attempt; a contact that was removed meanwhile is not scheduled."""
+        if self.store.is_contact(pub):
+            self._outbox.wait(pub)
+        else:
+            self._outbox.done(pub)
 
     def _find_message(self, pub: bytes, mid: bytes) -> Message | None:
         return next((m for m in self._history.get(pub, []) if m.id == mid), None)
@@ -685,7 +720,7 @@ class Node:
                 )
                 self.emit("chat.state", message=new.public())
             if state == "waiting":
-                self._outbox.wait(c.pub)
+                self._wait(c.pub)
             return state
 
         # Waiting is normal (design rule 4), like a pending message: a result, not an error.
@@ -725,6 +760,9 @@ class Node:
         try:
             offer = await filex.send_file(stream, path, progress=progress)
             sent = True
+        except filex.NotAcceptedError:
+            end("waiting")  # busy, or short of disk space: not a broken transfer
+            return waiting
         except filex.TransferError as e:
             if "declined" in str(e):
                 end("failed")
@@ -803,6 +841,7 @@ class Node:
         self._history.pop(c.pub, None)
         self._outbox.done(c.pub)
         self.presence.forget(c.pub)
+        self._chat_budgets.forget(c.pub)
         self._pair_secrets.pop(c.pub, None)
         if c.pub in self.share.allowed:
             self.share.allowed.discard(c.pub)
@@ -912,6 +951,8 @@ class Node:
         return page[::-1], start > 0
 
     def _record(self, m: Message) -> None:
+        if not self.store.is_contact(m.contact):  # on its way while the contact was removed
+            raise NodeError("not a contact")
         h = self._history.setdefault(m.contact, [])
         h.append(m)
         if len(h) > HISTORY_LIMIT:  # trim the oldest, but never a message still waiting to go
@@ -1082,7 +1123,7 @@ class Node:
                 await self._serve_filex(stream)
         except (WireError, TimeoutError, asyncio.IncompleteReadError, ConnectionError) as e:
             log.debug("stream %s ended: %s", stream.proto, type(e).__name__)
-        except filex.TransferError as e:
+        except (filex.TransferError, NodeError) as e:
             log.info("inbound transfer failed: %s", e)
         except OSError as e:  # a disk that can't take the file: no FILE_DONE went out
             log.warning("stream %s ended: %s", stream.proto, type(e).__name__)
@@ -1117,6 +1158,13 @@ class Node:
         self._outbox.showed_up(peer)
 
     async def _on_chat(self, peer: bytes, mid: bytes, msg: ChatMsg) -> None:
+        # Raising ends the stream without an ACK: the sender keeps the message pending.
+        if not self._chat_budgets.allow(peer, len(msg.text.encode())):
+            raise ConnectionAbortedError("above the contact's chat budget")
+        if shutil.disk_usage(self.cfg.data_dir).free < CHAT_DISK_RESERVE:
+            raise ConnectionAbortedError("not enough disk space for messages")
+        if not self.store.is_contact(peer):
+            raise ConnectionAbortedError("removed meanwhile")
         if not self._seen.first_sighting(peer, mid):
             return  # a retry whose ACK was lost: chat.serve ACKs it again, we record it once
         m = Message(mid, peer, False, msg.text, msg.sent_at_ms)
@@ -1132,17 +1180,37 @@ class Node:
             return
         offer = expect(first, FileOffer)
         dest = self._downloads()
-        async with self._slots.wait_admit(stream.peer_pub) as ok:
-            if not ok:
-                await filex.decline(stream, offer, "too many transfers at once")
+        if self._unheard.take(stream.peer_pub, offer):
+            await filex.already_have(stream, offer)
+            return
+        tid = secrets.token_hex(8)
+        wait = SLOT_WAIT
+        # Busy or short of disk space is not "declined": the stream ends without an answer, and the
+        # sender tries later.
+        if self.cfg.auto_accept < offer.size <= self.cfg.max_file_size:
+            if not self._has_room(dest, offer.size):  # before asking the user for nothing
+                log.debug("incoming file not now: not enough disk space")
                 return
-            if self._unheard.take(stream.peer_pub, offer):
-                await filex.already_have(stream, offer)
+            with self._open_offers.admit(stream.peer_pub) as ok:
+                if not ok:
+                    log.debug("incoming file not now: too many offers wait for the user")
+                    return
+                accepted = await self._ask_user(tid, stream.peer_pub, offer)
+            if not accepted:
+                await filex.decline(stream, offer, "the user declined or did not answer")
+                who = short_pub(stream.peer_pub)
+                self.emit("file.failed", transfer=tid, direction="in", contact=who)
                 return
-            if shutil.disk_usage(dest).free < offer.size + DISK_RESERVE:
-                await filex.decline(stream, offer, "not enough disk space")
+            wait = ACCEPTED_WAIT
+        async with self._slots.wait_admit(stream.peer_pub, wait) as ok:
+            if not ok or not self._has_room(dest, offer.size):
+                log.debug("incoming file not now: no free slot or disk space")
                 return
-            await self._receive_offer(stream, offer, dest)
+            await self._receive_offer(stream, offer, dest, tid)
+
+    @staticmethod
+    def _has_room(dest: Path, size: int) -> bool:
+        return shutil.disk_usage(dest).free >= size + DISK_RESERVE
 
     def accept_file(self, tid: str, accept: bool) -> dict[str, Any]:
         """Answer a file.offer event (an incoming file above the auto-accept size)."""
@@ -1173,14 +1241,10 @@ class Node:
         finally:
             del self._offers[tid]
 
-    async def _receive_offer(self, stream: SecureStream, offer: FileOffer, dest: Path) -> None:
-        tid = secrets.token_hex(8)
+    async def _receive_offer(
+        self, stream: SecureStream, offer: FileOffer, dest: Path, tid: str
+    ) -> None:
         who = short_pub(stream.peer_pub)
-        ask = self.cfg.auto_accept < offer.size <= self.cfg.max_file_size
-        if ask and not await self._ask_user(tid, stream.peer_pub, offer):
-            await filex.decline(stream, offer, "the user declined or did not answer")
-            self.emit("file.failed", transfer=tid, direction="in", contact=who)
-            return
 
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="in", done=done, total=total)
