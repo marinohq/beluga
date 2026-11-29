@@ -28,8 +28,8 @@ internal storage (`files/received`). The identity
 passphrase is random and sealed by the Android Keystore; the app has no cloud backup.
 
 It keeps running when the window is closed (a foreground service, on by default, Settings can turn it off), so messages
-arrive and are announced: "New message from Ana", never the text, and on a locked screen not the name. Unread counts are
-the node's, so they survive a restart. Starting with the phone is opt-in (the receiver is disabled until then).
+arrive and are announced: "New message from Ana", never the text (on a locked screen not the name either, if the
+phone hides sensitive notifications there). Unread counts are the node's, so they survive a restart. Starting with the phone is opt-in (the receiver is disabled until then).
 
 The service's type is `specialUse`: `dataSync` ends after six hours a day on Android 15, and `remoteMessaging` is for a
 user's own devices. A store needs the declaration in the manifest reviewed. The app doesn't ask to be exempt from battery

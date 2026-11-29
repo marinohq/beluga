@@ -1,14 +1,14 @@
 package io.github.marinohq.beluga.core
 
 /**
- * What a notification says. Private by default: who wrote, never what; on the lock screen not even who. No Android here,
- * so it is tested on the JVM.
+ * What a notification says. Private by default: who wrote, never what; not even who on a lock screen that hides sensitive
+ * content. No Android here, so it is tested on the JVM.
  */
 data class Notice(
     val contact: String, // short ID: one notification per contact
     val title: String,
     val text: String?,
-    val publicTitle: String, // what a locked screen shows
+    val publicTitle: String, // what a locked screen shows if the user hides sensitive content there
 )
 
 object NoticeRules {

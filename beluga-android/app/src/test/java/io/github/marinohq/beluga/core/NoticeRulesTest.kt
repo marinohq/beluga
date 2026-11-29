@@ -18,7 +18,7 @@ class NoticeRulesTest {
         val n = message()!!
         assertEquals("New message from Ana", n.title)
         assertNull("no message text, ever", n.text)
-        assertEquals("the lock screen names nobody", "New message", n.publicTitle)
+        assertEquals("the version without sensitive content names nobody", "New message", n.publicTitle)
         assertEquals(ana, n.contact)
     }
 
