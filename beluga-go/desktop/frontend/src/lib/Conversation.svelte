@@ -26,7 +26,7 @@
     onrename?: () => void;
     transfers?: Transfer[];
     onpick?: () => void;
-    onanswer?: (id: string, accept: boolean) => void;
+    onanswer?: (id: string, accept: boolean) => unknown;
     onshow?: (id: string) => void;
     progress?: (m: Message) => Transfer | undefined;
     onretry?: (m: Message) => void;
@@ -210,8 +210,8 @@
           <span class="meta">
             {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
             {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state">{stamp(time, m.sent_at_ms) && " · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
-            {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)}>Retry</button>{/if}
-            {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
+            {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)}>Retry</button>{/if}
+            {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
@@ -242,7 +242,7 @@
     }}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
   {/if}
   </div>
-  <Transfers {transfers} {name} {onanswer} {onshow} />
+  <Transfers {transfers} {name} {onanswer} {onshow} ondone={() => (draft.trim() ? log : field)?.focus()} />
   {#if viewing?.file}
     {@const v = viewing}
     <ImageViewer

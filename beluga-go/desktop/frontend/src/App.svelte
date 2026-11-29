@@ -112,13 +112,15 @@
     }
   }
 
-  async function answer(id: string, accept: boolean) {
+  async function answer(id: string, accept: boolean): Promise<boolean> {
     try {
       await node.acceptFile(id, accept);
       st = answerOffer(st, id, accept);
       error = "";
+      return true;
     } catch (e) {
       error = node.errorText(e);
+      return false;
     }
   }
 

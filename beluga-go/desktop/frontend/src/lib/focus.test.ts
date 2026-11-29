@@ -39,6 +39,53 @@ describe("keepFocus", () => {
     expect(at()).toBe("opener");
   });
 
+  it("finds a place when a dialog closes and what opened it is gone", async () => {
+    document.body.innerHTML = `<div id="box"><button id="opener" data-x="500"></button><button id="near" data-x="480"></button></div><dialog open><button id="in" data-x="100"></button></dialog>`;
+    $("#opener").focus();
+    $("#in").focus();
+    $("#opener").remove(); // the work of the dialog: a deleted theme, a removed contact
+    $("dialog").removeAttribute("open");
+    $("#in").blur(); // what a browser does when it closes
+    await frame();
+    $("dialog").remove(); // it has faded out
+    await frame();
+    expect(at()).toBe("near");
+  });
+
+  it("goes back through the dialogs that closed, and never behind one that is open", async () => {
+    document.body.innerHTML = `<button id="page" data-x="1"></button><dialog id="outer" open><div id="own"><button id="change" data-x="500"></button><button id="make" data-x="510"></button></div><button id="tab" data-x="90"></button><dialog id="inner" open><button id="in" data-x="100"></button></dialog></dialog>`;
+    $("#page").focus();
+    $("#change").focus();
+    $("#in").focus();
+    $("#change").remove();
+    $("#inner").removeAttribute("open");
+    $("#in").blur();
+    await frame();
+    expect(at()).toBe("make"); // next to what opened it, not next to where the work was done
+    $("#outer").removeAttribute("open");
+    $("#make").blur();
+    await frame();
+    expect(at()).toBe("page");
+  });
+
+  it("never lands on what answers, sends or deletes", async () => {
+    document.body.innerHTML = `<button id="far" data-x="900"></button><ul><li id="one"><button id="yes" class="primary" data-x="100"></button></li><li><button class="primary" data-x="101"></button><button data-once data-x="99"></button><button class="danger" data-x="98"></button><button type="submit" data-x="97"></button></li></ul>`;
+    $("#yes").focus();
+    $("#one").remove();
+    await frame();
+    expect(at()).toBe("far");
+  });
+
+  it("lets a held Enter do one thing", () => {
+    document.body.innerHTML = `<button id="b"></button><textarea id="t"></textarea>`;
+    const press = (id: string, more: object) => $(id).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...more }));
+    expect(press("#b", {})).toBe(true);
+    expect(press("#b", { repeat: true })).toBe(false);
+    expect(press("#t", { repeat: true })).toBe(false);
+    expect(press("#t", { repeat: true, shiftKey: true })).toBe(true);
+    expect(press("#b", { repeat: true, key: "ArrowDown" })).toBe(true);
+  });
+
   it("stays inside an open dialog", async () => {
     document.body.innerHTML = `<button id="out" data-x="100"></button><dialog open><p id="p"><button id="gone" data-x="100"></button></p><button id="stay" data-x="400"></button></dialog>`;
     $("#gone").focus();

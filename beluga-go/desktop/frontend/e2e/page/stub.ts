@@ -16,6 +16,7 @@ export interface Stub {
   // Filled in by this module.
   emit?: (e: NodeEvent) => void;
   saved?: Save[];
+  answered?: string[];
   copied?: string[];
   /** The answers the running protect and saveRecovery wait for. */
   protectCalls?: (string | undefined)[];
@@ -79,7 +80,10 @@ export async function copy(text: string): Promise<boolean> {
 }
 export const copySecret = copy;
 export const pickAndSend = async (): Promise<void> => {};
-export const acceptFile = async (): Promise<void> => {};
+export async function acceptFile(id: string, accept: boolean): Promise<void> {
+  if (stub.failing) throw new Error("The disk is full.");
+  (stub.answered ??= []).push(`${id} ${accept ? "yes" : "no"}`);
+}
 export const showDownload = async (): Promise<void> => {};
 export const showFile = async (): Promise<void> => {};
 export const retryFile = async (): Promise<void> => {};
