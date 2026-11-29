@@ -83,6 +83,17 @@ it("starts a new run where the clock jumps back", () => {
   expect(r.map((x) => x.kind === "msg" && x.cont)).toEqual([false, false, true]);
 });
 
+it("keeps the rows that didn't change", () => {
+  const noon = at(2026, 11, 28);
+  const [a, b, c] = [msg(noon), msg(noon + 60_000), msg(noon + 2 * 60_000)];
+  const one = rows([a, b], noon);
+  const two = rows([a, b, c], noon);
+  expect(two[1]).toBe(one[1]);
+  expect(two[2]).not.toBe(one[2]); // b no longer ends its run
+  expect(two[2]).toMatchObject({ last: false, meta: false });
+  expect(rows([a, { ...b, state: "pending", outgoing: true }], noon)[2]).not.toBe(one[2]);
+});
+
 describe("absurd times (QA MF3)", () => {
   // Whatever a message says about its time, nothing throws and nothing after it is lost.
   const absurd = [9e15, 2 ** 63, 2 ** 64, -9e15, -1, 8.64e15, -8.64e15, NaN, Infinity, -Infinity, null, undefined, "soon", {}, 10n ** 30n] as unknown as number[];

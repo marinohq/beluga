@@ -44,7 +44,7 @@
 
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | "protect" | null;
 
-  let st: ChatState = $state(emptyState());
+  let st: ChatState = $state.raw(emptyState()); // never changed in place: a long conversation costs no signals
   let me = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);

@@ -48,6 +48,16 @@ const sameRun = (a: Message | undefined, b: Message | undefined) =>
 
 const settled = (m: Message) => !m.outgoing || m.state === "delivered";
 
+/** The row of a message that looks as it did: the same object, so a new message doesn't draw a thousand others again. */
+const drawn = new WeakMap<Message, MsgRow>();
+function row(m: Message, cont: boolean, last: boolean, meta: boolean): MsgRow {
+  const old = drawn.get(m);
+  if (old && old.cont === cont && old.last === last && old.meta === meta) return old;
+  const r: MsgRow = { kind: "msg", key: m.id, m, cont, last, meta };
+  drawn.set(m, r);
+  return r;
+}
+
 export function rows(messages: Message[], now: number, locale?: string): Row[] {
   const out: Row[] = [];
   let day = NaN;
@@ -60,7 +70,7 @@ export function rows(messages: Message[], now: number, locale?: string): Row[] {
       out.push({ kind: "day", key: `day-${m.id}`, label: dayLabel(m.sent_at_ms, now, locale) });
     }
     const last = !sameRun(m, next);
-    out.push({ kind: "msg", key: m.id, m, cont: sameRun(prev, m), last, meta: last || !settled(m) || !!m.file });
+    out.push(row(m, sameRun(prev, m), last, last || !settled(m) || !!m.file));
   });
   return out;
 }
