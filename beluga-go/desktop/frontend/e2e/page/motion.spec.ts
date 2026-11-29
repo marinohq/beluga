@@ -1,7 +1,7 @@
 // Motion (design-system.md): only opacity and transform, nothing that keeps running, nothing under reduced motion, and no
 // work that grows with the conversation. The timings are printed; their limits are wide, for busy computers.
 import { expect, test, type Page } from "@playwright/test";
-import { allKinds, bob, carol, emit, msg, people, start } from "./people";
+import { allKinds, bob, carol, dora, emit, msg, people, start } from "./people";
 
 const history = () => Array.from({ length: 1000 }, (_, i) => msg({ text: `number ${i} ` + "and some words ".repeat(i % 7), outgoing: i % 3 === 0, state: i % 3 ? "received" : "delivered" }));
 
@@ -63,8 +63,11 @@ const steps: [string, (p: Page) => Promise<unknown>][] = [
   ["opening 1000 messages", (p) => contacts(p).getByRole("button", { name: /Bob/ }).click()],
   ["a message arrives", arrive],
   ["a message is sent", say],
+  ["a message from someone else", (p) => emit(p, { type: "chat.message", short: carol.short, message: msg({ contact: carol.short }) })],
   ["a burst of 30", async (p) => { for (let i = 0; i < 30; i++) await arrive(p); }],
   ["switching chats", async (p) => { for (const who of [/Carol/, /Bob/, /Dora/, /Bob/]) await contacts(p).getByRole("button", { name: who }).click(); }],
+  ["one more from someone else", (p) => emit(p, { type: "chat.message", short: dora.short, message: msg({ contact: dora.short }) })],
+  ["someone comes online", (p) => emit(p, { type: "contact.presence", short: dora.short, online: true })],
   ["a menu opens", (p) => p.getByRole("button", { name: "More" }).click()],
   ["and closes", (p) => p.keyboard.press("Escape")],
   ["Settings opens", (p) => p.getByRole("button", { name: "Settings" }).click()],
@@ -83,12 +86,13 @@ for (const [label, rate, reduce] of [["as it is", 1, ""], ["a computer four time
     await expect(contacts(page)).toBeVisible();
     if (rate > 1) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
     const out: string[] = [];
+    const never = ["a message from someone else", "one more from someone else", "someone comes online"]; // the contact list
     for (const [what, act] of steps) {
       const s = await during(page, () => act(page), rate > 1 ? 700 : 450);
       out.push(`${what}: worst ${s.worst} ms, ${s.late} of ${s.frames} late, ${s.started} started`);
       expect.soft(s.running, `${what}: nothing keeps running`).toBe(0);
       expect.soft(s.moved.filter((m) => !allowed.includes(m) && !(what === "a theme change" && fades.includes(m))), what).toEqual([]);
-      if (reduce) expect.soft(s.started, `${what}: nothing moves`).toBe(0);
+      if (reduce || never.includes(what)) expect.soft(s.started, `${what}: nothing moves`).toBe(0);
       expect.soft(s.worst, `${what}: the longest frame`).toBeLessThan(250 * rate);
     }
     console.log(`${label}\n  ${out.join("\n  ")}`);

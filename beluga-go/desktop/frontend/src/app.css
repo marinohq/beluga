@@ -179,6 +179,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 /* Balu's small moments: a step of protecting the computer, "The numbers match". */
 @keyframes moment { from { opacity: 0; transform: scale(0.75) rotate(-8deg); } 55% { opacity: 1; transform: scale(1.06) rotate(3deg); } to { transform: none; } }
 .moment { animation: moment var(--belu-motion-slow) var(--belu-ease-out); }
+.banner, .transfer { animation: rise var(--belu-motion-base) var(--belu-ease-out); }
 .hello { animation: hello var(--belu-motion-moment) var(--belu-ease-out); }
 button { transition: transform var(--belu-motion-fast) var(--belu-ease-out); }
 button:active:not(:disabled, .contact, .pic, .slot) { transform: scale(0.96); }

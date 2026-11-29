@@ -45,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   start, the window says so and offers "Try again", a passphrase and the way back in, instead of an error.
 - **Older messages on the desktop** (shown once the app can load them): the next page comes by itself near the top and
   what you are reading stays in place; "Show older messages" does the same from the keyboard.
+- **Long conversations open at once on the desktop:** the last 200 messages are drawn first, the rest as you reach it
+  (longest frame with 1000 messages in Chromium: opening 133 → 33 ms, switching 100 → 17 ms). No recovery file is made
+  when Beluga couldn't remind you of its code, a settings error says what is wrong instead of naming a folder, and a
+  name nobody could see (only accents or invisible characters) shows as the contact's ID.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

@@ -46,7 +46,7 @@ Motion says "this is new" or "this opened", nothing more. It must stay smooth on
 | Token | Value | Use |
 |-------|-------|-----|
 | `--belu-motion-fast` | 120 ms | hover and press, the switch knob, menus, anything leaving, theme change |
-| `--belu-motion-base` | 180 ms | a dialog, a conversation or the picture viewer opening |
+| `--belu-motion-base` | 180 ms | a dialog, a conversation or the picture viewer opening, a file offer or an error line coming in |
 | `--belu-motion-slow` | 240 ms | a message arriving, the send button's plane, Balu on the welcome screens and with each step of protecting the computer, a screen push (Android) |
 | `--belu-motion-moment` | 600 ms | Balu's hello when the very first contact is added, once |
 | `--belu-ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | everything entering |
