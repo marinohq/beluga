@@ -151,9 +151,14 @@ describe("ThemeEditor", () => {
     type(field("Text, colour code"), "#3a4150");
     type(field("Small grey text, colour code"), "#3a4150");
     await click("Fix it");
-    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement!.textContent!.trim()).toBe("Fix it");
     const all = [...target.querySelectorAll(".issues .primary")][0] as HTMLButtonElement | undefined;
     if (all) await click(all.textContent!.trim());
+    expect(document.activeElement!.textContent).toBe("Save theme");
+    // The last one there is to fix.
+    type(field("Small grey text, colour code"), "#4a5263");
+    while (target.querySelectorAll(".issues li").length > 1) await click("Fix it");
+    if (target.querySelector(".issues")) await click("Fix it");
     expect(document.activeElement!.textContent).toBe("Save theme");
     await click("Delete…");
     expect(document.activeElement!.textContent).toBe("Keep it");

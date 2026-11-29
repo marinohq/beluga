@@ -50,6 +50,12 @@ test("the code holds", async ({ page, context }) => {
   await page.keyboard.press("Enter");
   await expect(code(page)).toContainText(CODE);
   await expect(code(page).getByRole("alert")).toContainText("Write the code down first");
+  // A browser that closes it on its own.
+  for (let i = 0; i < 3; i++) {
+    await code(page).evaluate((e) => (e as HTMLDialogElement).close());
+    await expect(code(page)).toContainText(CODE);
+    expect(await code(page).evaluate((e) => e.matches(":modal"))).toBe(true);
+  }
   expect(await page.locator("dialog[open]").count()).toBe(2); // Settings is still behind it
   await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveText("Protection");
   // Tab stays inside.

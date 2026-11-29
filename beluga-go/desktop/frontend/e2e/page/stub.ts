@@ -17,6 +17,7 @@ export interface Stub {
   asked?: string[];
   /** Saves fail while set. */
   failing?: boolean;
+  inviteUntil?: number;
   /** Bindings for the Protection card exist. */
   protect?: boolean;
   // Filled in by this module.
@@ -90,7 +91,7 @@ export interface Safety {
   verified: boolean;
   qr: string;
 }
-export const createInvite = async (): Promise<Invite> => ({ uri: "beluga://invite/" + "x".repeat(180), qr: pixel, expires_at_ms: Date.now() + 864e5 });
+export const createInvite = async (): Promise<Invite> => ({ uri: "beluga://invite/" + "x".repeat(180), qr: pixel, expires_at_ms: stub.inviteUntil ?? Date.now() + 864e5 });
 export const addContact = async (_: string, name: string): Promise<Contact> => ({ node_id: "n", short: "cccc0000cccc0000", name: name || "Carol", verified: false, online: true });
 export const safety = async (short: string): Promise<Safety> => ({ short, name: "", groups: Array.from({ length: 12 }, (_, i) => String(10000 + i * 311)), verified: false, qr: pixel });
 const find = (short: string) => stub.contacts!.find((c) => c.short === short)!;

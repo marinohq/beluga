@@ -39,6 +39,7 @@ for (const [width, height, text] of sizes) {
     await size(page);
     soft(await lost(page, "#app"), "nothing open").toEqual([]);
     await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ }).click();
+    soft(await page.locator(".meta").evaluateAll((es) => es.filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth).map((e) => e.textContent))).toEqual([]);
     await page.locator("#draft").fill("some words");
     await page.waitForTimeout(250);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/window-${width}-${text}.png` });
@@ -52,6 +53,20 @@ for (const [width, height, text] of sizes) {
     soft((await page.locator("#draft").boundingBox())!.width, "room to write").toBeGreaterThanOrEqual(96);
     await page.getByRole("button", { name: "More" }).click();
     soft(await lost(page, ".menu"), "the menu").toEqual([]);
+  });
+
+  test(`a name without a space: ${at}`, async ({ page }) => {
+    const name = "W".repeat(40);
+    await start(page, { contacts: [{ ...bob, name }], history: { [bob.short]: allKinds() } });
+    await size(page);
+    await page.locator(".contact").click();
+    await page.waitForTimeout(250);
+    const log = (await page.locator(".log-scroll").boundingBox())!;
+    for (const m of await page.locator(".meta").all()) {
+      const r = await m.boundingBox();
+      if (r) soft(r.x >= log.x - 1 && r.x + r.width <= log.x + log.width + 1, (await m.textContent())!.slice(0, 40)).toBe(true);
+    }
+    soft(await lost(page, "#app"), "a chat").toEqual([]);
   });
 
   test(`dialogs: ${at}`, async ({ page }) => {
@@ -85,7 +100,19 @@ for (const [width, height, text] of sizes) {
         await page.waitForTimeout(250);
         soft(await lost(page, "dialog[open]:last-of-type"), "the editor").toEqual([]);
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/editor-${width}-${text}.png` });
+        const ed = page.getByRole("dialog", { name: "Make your own theme" });
+        await ed.getByLabel("Name", { exact: true }).fill("Mine");
         await page.keyboard.press("Escape");
+        soft(await lost(page, "dialog[open]:last-of-type"), "the editor asks").toEqual([]);
+        await ed.getByRole("button", { name: "Keep editing" }).click();
+        await ed.getByRole("button", { name: "Save theme" }).click();
+        await expect(ed).toHaveCount(0);
+        await page.getByRole("button", { name: "Change Mine" }).click();
+        await page.waitForTimeout(250);
+        soft(await lost(page, "dialog[open]:last-of-type"), "changing a theme").toEqual([]);
+        await page.getByRole("button", { name: "Delete…" }).click();
+        soft(await lost(page, "dialog[open]:last-of-type"), "deleting a theme").toEqual([]);
+        await page.getByRole("button", { name: "Delete", exact: true }).click();
         await page.waitForTimeout(150);
       }
       await page.keyboard.press("Escape");

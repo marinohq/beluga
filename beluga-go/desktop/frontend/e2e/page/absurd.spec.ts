@@ -18,5 +18,21 @@ test("absurd times hide nothing", async ({ page }) => {
   await expect(page.locator(".msg")).toHaveCount(history.length + 2 * times.length);
   await expect(page.locator(".msg").last()).toContainText("live after 9");
   expect(await page.locator(".log").innerText()).not.toMatch(/Invalid|NaN/);
+  // No day of its own for a time that is none: no empty box between the messages, and never twice the same day in a row.
+  const days = await page.locator(".day").allInnerTexts();
+  expect(days.length).toBeGreaterThan(0);
+  expect(days.filter((d) => !d.trim())).toEqual([]);
+  expect(days.filter((d, i) => i && d === days[i - 1])).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("an invite without a time it ends", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await start(page, { contacts: people, inviteUntil: 9e15 });
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const d = page.getByRole("dialog", { name: "Invite a friend" });
+  await expect(d.getByRole("button", { name: /Copy/ })).toBeVisible();
+  expect(await d.innerText()).not.toMatch(/Invalid|NaN|until\s*[.,]|until\s*$/m);
   expect(errors).toEqual([]);
 });

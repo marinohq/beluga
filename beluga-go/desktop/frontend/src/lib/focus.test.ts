@@ -107,6 +107,82 @@ describe("keepFocus", () => {
     expect(at()).toBe("send");
   });
 
+  it("never goes into what is switched off", async () => {
+    document.body.innerHTML = `<button id="far" data-x="900"></button><div inert><button id="off" data-x="101"></button></div><p id="p"><button id="gone" data-x="100"></button></p>`;
+    $("#gone").focus();
+    $("#p").remove();
+    await frame();
+    expect(at()).toBe("far");
+  });
+
+  it("remembers what opened a dialog first, whatever came on top of it since", async () => {
+    document.body.innerHTML = `<button id="opener" data-x="500"></button><button id="near" data-x="90"></button><dialog id="a" open><button id="in" data-x="100"></button></dialog><dialog id="b" open><button id="top" data-x="91"></button></dialog>`;
+    $("#opener").focus();
+    $("#in").focus();
+    $("#top").focus(); // a second dialog, beside the first in the page
+    $("#b").removeAttribute("open");
+    $("#top").blur();
+    await frame();
+    expect(at()).toBe("in");
+    $("#a").removeAttribute("open");
+    $("#in").blur();
+    await frame();
+    expect(at()).toBe("opener");
+  });
+
+  it("doesn't go behind a dialog that came meanwhile", async () => {
+    document.body.innerHTML = `<button id="opener" data-x="100"></button><dialog id="a" open><button id="in" data-x="100"></button></dialog><dialog id="b" open><button id="top" data-x="900"></button></dialog>`;
+    $("#opener").focus();
+    $("#in").focus();
+    $("#a").remove();
+    await frame();
+    expect(at()).toBe("top");
+  });
+
+  it("never goes into what is switched off", async () => {
+    document.body.innerHTML = `<button id="far" data-x="900"></button><div inert><button id="off" data-x="101"></button></div><p id="p"><button id="gone" data-x="100"></button></p>`;
+    $("#gone").focus();
+    $("#p").remove();
+    await frame();
+    expect(at()).toBe("far");
+  });
+
+  it("remembers what opened a dialog first, whatever came on top of it since", async () => {
+    document.body.innerHTML = `<button id="opener" data-x="500"></button><button id="near" data-x="90"></button><dialog id="a" open><button id="in" data-x="100"></button></dialog><dialog id="b" open><button id="top" data-x="91"></button></dialog>`;
+    $("#opener").focus();
+    $("#in").focus();
+    $("#top").focus(); // a second dialog, beside the first in the page
+    $("#b").removeAttribute("open");
+    $("#top").blur();
+    await frame();
+    expect(at()).toBe("in");
+    $("#a").removeAttribute("open");
+    $("#in").blur();
+    await frame();
+    expect(at()).toBe("opener");
+  });
+
+  it("doesn't go behind a dialog that came meanwhile", async () => {
+    document.body.innerHTML = `<button id="opener" data-x="100"></button><dialog id="a" open><button id="in" data-x="100"></button></dialog><dialog id="b" open><button id="top" data-x="900"></button></dialog>`;
+    $("#opener").focus();
+    $("#in").focus();
+    $("#a").remove();
+    await frame();
+    expect(at()).toBe("top");
+  });
+
+  it("comes back to a busy control that never takes the keyboard from elsewhere", async () => {
+    document.body.innerHTML = `<button id="other" data-x="8"></button><button id="save" class="primary" data-x="9"></button>`;
+    const b = $<HTMLButtonElement>("#save");
+    b.focus();
+    b.blur();
+    b.disabled = true;
+    await frame();
+    b.disabled = false;
+    await frame();
+    expect(at()).toBe("save");
+  });
+
   it("leaves the keyboard alone after a click beside everything, and where it is", async () => {
     document.body.innerHTML = `<button id="a"></button><p id="x"></p><button id="b"></button>`;
     $("#a").focus();

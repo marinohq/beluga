@@ -44,7 +44,8 @@ export async function following(me: Page, theySay: (text: string) => Promise<unk
   await expect(pill).toHaveCount(0);
   soft(await me.evaluate(() => document.activeElement !== document.body), "the pill keeps focus").toBe(true);
   soft(await short(me)).toBeLessThanOrEqual(2);
-  // The log scrolls by keyboard.
+  // The log scrolls by keyboard, in webviews too that don't focus a scrolling box by themselves.
+  await soft(log(me)).toHaveAttribute("tabindex", "0");
   await log(me).focus();
   await me.keyboard.press("Home");
   await soft.poll(() => log(me).evaluate((e) => e.scrollTop)).toBe(0);

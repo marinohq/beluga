@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../../../assets/brand/theme-vectors.json";
-import { customThemes, derive, edit, fixAll, fixFor, isDark, issueText, mainOf, newID, parseTheme, stored, suggest } from "./custom";
+import { validName, customThemes, derive, edit, fixAll, fixFor, isDark, issueText, mainOf, newID, parseTheme, stored, suggest } from "./custom";
 import { check, contrast, findTheme, isHex, partnerHint, roleNames, themeFor, themes, themesFor, type Roles } from "./themes";
 import { defaults } from "./settings";
 
@@ -133,4 +133,9 @@ describe("building a theme from a few colours", () => {
     expect(r.panel).toBe(derive(mainOf(r)).panel);
     expect(edit(r, "bg", "blue")).toBe(r);
   });
+});
+
+it("takes no name that is not text", () => {
+  for (const bad of ["\ud800", "a\udc00", "\ud800 b", 5, null]) expect(validName(bad), JSON.stringify(bad)).toBe(false);
+  expect(validName("🐳 blue")).toBe(true);
 });

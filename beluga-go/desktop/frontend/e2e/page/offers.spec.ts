@@ -44,6 +44,35 @@ for (const [what, reply] of [["Accept", "yes"], ["Decline", "no"]] as const) {
   });
 }
 
+test("a key that is still held answers nothing it is moved onto", async ({ page }) => {
+  await offers(page);
+  await button(page, "Accept").focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 3; i++) {
+    await button(page, "Accept").last().focus(); // as the page moving it there would
+    await page.keyboard.down("Enter"); // a repeat
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(150);
+  expect(await answered(page)).toEqual(["b1 yes"]);
+  // It is the press that counts, so a new one answers.
+  await button(page, "Accept").first().press("Enter");
+  expect(await answered(page)).toEqual(["b1 yes", "b2 yes"]);
+});
+
+test("Accept and Decline in one moment: the first one counts", async ({ page }) => {
+  await offers(page);
+  await page.locator(".transfer").first().evaluate((e) => {
+    const [no, yes] = e.querySelectorAll("button");
+    yes.click();
+    yes.click();
+    no.click();
+  });
+  await page.waitForTimeout(150);
+  expect(await answered(page)).toEqual(["b1 yes"]);
+});
+
 test("the last one: the composer, and nothing is sent or taken", async ({ page }) => {
   await offers(page);
   for (let i = 0; i < 3; i++) await button(page, "Decline").click();

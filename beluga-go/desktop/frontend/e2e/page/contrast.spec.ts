@@ -53,11 +53,12 @@ test("the conversation", async ({ page }) => {
 
 test("menu, pill, banner, drop hint", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 420 });
-  await chat(page);
+  await chat(page, { older: { [bob.short]: [msg()] }, slow: 1e9 });
   await page.locator(".log-scroll").evaluate((e) => (e.scrollTop = 0));
   await page.waitForTimeout(150);
   await emit(page, { type: "chat.message", short: bob.short, message: msg() });
   await expect(page.locator(".new-pill")).toBeVisible();
+  await expect(page.locator(".older")).toBeInViewport();
   await emit(page, { type: "node.stopped", error: "it ended" });
   await page.getByRole("button", { name: "More" }).click();
   await inEveryTheme(page, "menu", "one");
