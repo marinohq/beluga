@@ -65,6 +65,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .me-name { color: var(--muted); font-size: var(--belu-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .contacts { list-style: none; margin: 0; padding: 0.5rem; overflow-y: auto; flex: 1; }
 .contact {
+  position: relative;
   width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem;
   border: 0; border-radius: var(--belu-radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
@@ -219,7 +220,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* dialogs */
 .dialog {
   border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: 0; width: min(36rem, 94vw);
-  background: var(--panel); color: var(--text); flex-direction: column; overflow: hidden; max-height: 92vh;
+  background: var(--panel); color: var(--text); flex-direction: column; overflow: hidden; max-height: 92vh; overflow-wrap: anywhere;
 }
 .dialog[open] { display: flex; }
 .dialog.wide { width: min(48rem, 96vw); height: min(40rem, 92vh); }
@@ -257,7 +258,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .look-preview .msg.out { transform-origin: 100% 100%; }
 .look-preview { flex: none; margin: var(--belu-space-3) var(--belu-space-4) 0; }
 .look-choices { flex: 1; min-height: 0; overflow-y: auto; padding: var(--belu-space-3) var(--belu-space-4) var(--belu-space-4); }
-@media (max-height: 32rem) { /* little height: the preview scrolls with the choices */
+@container (max-height: 32rem) { /* little height: the preview scrolls with the choices */
   .look { display: block; overflow-y: auto; }
   .look-choices { overflow: visible; }
 }
@@ -267,12 +268,12 @@ button:disabled { opacity: 0.5; cursor: default; }
   .tab-list { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--belu-space-2) var(--belu-space-3); }
   .theme-grid { grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); }
 }
-.dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; align-items: center; margin-top: 1rem; }
 .muted { color: var(--muted); }
 .error { color: var(--warn); }
 .invite { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
-.qr { width: 12rem; height: 12rem; image-rendering: pixelated; border-radius: var(--belu-radius-sm); background: #ffffff; }
-.invite-link { flex: 1; min-width: 14rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.qr { width: 12rem; max-width: 100%; aspect-ratio: 1; image-rendering: pixelated; border-radius: var(--belu-radius-sm); background: #ffffff; }
+.invite-link { flex: 1; min-width: min(14rem, 100%); display: flex; flex-direction: column; gap: 0.4rem; }
 .invite-link textarea, .add-form textarea, .add-form input {
   font: inherit; font-size: var(--belu-text-sm); color: inherit; background: var(--bg); border: 1px solid var(--line);
   border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; resize: none; overflow-wrap: anywhere;
@@ -288,8 +289,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bg); border-radius: var(--belu-radius-md);
 }
 .safety-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-.safety-row .safety { flex: 1; min-width: 18rem; }
-.small-qr { width: 8rem; height: 8rem; }
+.safety-row .safety { flex: 1; min-width: min(18rem, 100%); }
+.small-qr { width: 8rem; }
 .verified-note { color: var(--ok); font-weight: var(--belu-weight-strong); margin-right: auto; }
 
 /* files (G3) */
@@ -301,13 +302,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .conv.file-drop-target-active .drop-hint { display: flex; }
 .transfers { list-style: none; margin: 0; padding: 0.5rem 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; border-top: 1px solid var(--line); }
-.transfer { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: var(--belu-radius-md); background: var(--in-bubble); }
+.transfer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: var(--belu-radius-md); background: var(--in-bubble); }
 .transfer.failed { background: var(--warn-bg); }
-.t-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.t-main { flex: 1 1 min(10rem, 100%); min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
 .t-name { font-weight: var(--belu-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-meta { color: var(--muted); font-size: var(--belu-text-sm); }
 .transfer.failed .t-meta { color: var(--warn); }
-.t-actions { display: flex; gap: 0.4rem; }
+.t-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .small-emote { width: 2rem; height: 2rem; }
 /* G4: welcome, settings, empty states */
@@ -398,7 +399,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .editor-preview .bubble { color: var(--text); }
 .editor select, .editor .name-row input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; flex: 1; min-width: 0; }
 .editor .name-row label { width: 6rem; }
-.colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--belu-space-2) var(--belu-space-4); }
+.colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--belu-space-2) var(--belu-space-4); }
 .colours.all { padding: var(--belu-space-2) var(--belu-space-3); }
 .colour { display: flex; align-items: center; gap: var(--belu-space-2); min-width: 0; }
 .colour > span { flex: 1; min-width: 0; }
@@ -482,7 +483,7 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 
 /* Narrow windows and large text: the size is measured in the page's own rem, so 200 % text counts. First the sidebar
    becomes a rail (names stay for screen readers), then paddings give way. No sideways scroll down to 320 px. */
-#app { container-type: inline-size; }
+#app { container-type: size; }
 @container (max-width: 34rem) {
   .shell { grid-template-columns: 4.2rem minmax(0, 1fr); }
   .me { justify-content: center; padding: var(--belu-space-2); }
@@ -503,4 +504,39 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .conv-title { flex-basis: 100%; }
   .head-actions > button { padding: 0.15rem 0.6rem; font-size: var(--belu-text-sm); }
   .status-emote { display: none; }
+}
+/* Very narrow (320 px with large text): the rail lies on top, and the conversation has the whole width. */
+@container (max-width: 17rem) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sidebar { flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .me, .side-actions { border-bottom: 0; flex: none; }
+  .side-actions { flex-direction: row; }
+  .side-actions button { flex: none; padding: 0.35rem 0.6rem; }
+  .contacts { display: flex; flex: none; overflow: visible; }
+  .contact { width: 3.4rem; align-items: center; }
+  .protect { flex-direction: column; }
+  .protect-main { align-self: stretch; }
+  .safety { grid-template-columns: repeat(2, 1fr); padding: var(--belu-space-2); }
+  .conv-head { gap: 0.1rem 0.4rem; }
+  .composer { gap: 0.2rem; padding: 0.4rem; }
+  .welcome { padding: var(--belu-space-3); }
+  .empty { padding: var(--belu-space-3); }
+  .empty-actions { flex-wrap: wrap; }
+}
+/* Little height (the smallest window with large text): the parts scroll as a whole instead of squeezing the log away. */
+@container (max-height: 21rem) {
+  .sidebar { overflow-y: auto; }
+  .contacts { overflow: visible; flex: none; }
+  .main { overflow-y: auto; }
+  .conv { flex: 1 0 auto; }
+  .log-wrap { min-height: 9rem; }
+  .log-scroll { position: absolute; inset: 0; } /* its length doesn't count */
+  .composer { position: sticky; bottom: 0; z-index: 1; }
+  .composer textarea { max-height: 5rem; }
+  .welcome { justify-content: flex-start; }
+  .dialog, .dialog.wide { height: auto; overflow-y: auto; }
+  .dialog[open] { display: block; }
+  .dialog-body, .dialog.wide .dialog-body, .tab-list, .tab-panel, .tab-panel:has(> .look), .look, .look-choices { overflow: visible; display: block; }
+  .tab-list { display: flex; }
+  .editor-preview { position: static; }
 }
