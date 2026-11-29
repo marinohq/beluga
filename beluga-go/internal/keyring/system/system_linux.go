@@ -92,7 +92,7 @@ func busAddress() string {
 	}
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
 		sock := filepath.Join(dir, "bus")
-		if _, err := os.Stat(sock); err == nil {
+		if _, err := os.Stat(sock); err == nil { //nolint:gosec // the session bus, where the user's own environment says it is
 			return "unix:path=" + dbus.EscapeBusAddressValue(sock)
 		}
 	}

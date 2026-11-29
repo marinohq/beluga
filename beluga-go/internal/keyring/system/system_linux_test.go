@@ -105,7 +105,7 @@ const helperEnv = "BELUGA_KEYRING_TEST_HELPER"
 
 // helper is a process that hides its executable from its own user, as a program with a file capability does.
 func helper() {
-	if err := os.WriteFile("/proc/self/comm", []byte(os.Getenv(helperEnv)), 0o600); err != nil {
+	if err := os.WriteFile("/proc/self/comm", []byte(os.Getenv(helperEnv)), 0o600); err != nil { //nolint:gosec // a fixed path, in a test
 		panic(err)
 	}
 	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
@@ -118,7 +118,7 @@ func helper() {
 // start runs a program and returns its /proc directory, once it said something (or at once, if it says nothing).
 func start(t *testing.T, wait bool, env []string, name string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), name, args...)
+	cmd := exec.CommandContext(context.Background(), name, args...) //nolint:gosec // a test's own programs
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
