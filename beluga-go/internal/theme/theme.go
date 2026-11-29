@@ -178,7 +178,7 @@ func Parse(b []byte) (Theme, error) {
 	if _, taken := Lookup(f.ID); taken {
 		return Theme{}, fmt.Errorf("theme: %q is a built-in theme; give yours another ID", f.ID)
 	}
-	if slices.ContainsFunc(builtins, func(b Theme) bool { return strings.EqualFold(b.Name, strings.TrimSpace(f.Name)) }) {
+	if slices.ContainsFunc(builtins, func(b Theme) bool { return strings.EqualFold(nameKey(b.Name), nameKey(f.Name)) }) {
 		return Theme{}, fmt.Errorf("theme: %q is the name of a built-in theme", f.Name)
 	}
 	t := Theme{ID: f.ID, Name: f.Name, Group: GroupMine, Pair: f.Pair, Inherit: f.Inherit}
@@ -304,8 +304,24 @@ func (t Theme) Validate() error {
 // invisible are letters and symbols that show nothing, and the mark of damaged text.
 const invisible = "\u115f\u1160\u3164\uffa0\u2800\ufffd"
 
+// nameKey is what is left of a name when spaces, accents and marks that only change how a letter is drawn don't count,
+// to tell names apart that look alike (compare with EqualFold). é is the only accented letter the built-in names have.
+func nameKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r), unicode.In(r, unicode.Mn):
+			return -1
+		case r == 'é', r == 'É':
+			return 'e'
+		case r >= 0xff01 && r <= 0xff5e: // full-width letters
+			return r - 0xfee0
+		}
+		return r
+	}, s)
+}
+
 func validName(s string) bool {
-	if strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > 40 || !utf8.ValidString(s) {
+	if nameKey(s) == "" || utf8.RuneCountInString(s) > 40 || !utf8.ValidString(s) {
 		return false
 	}
 	return !strings.ContainsFunc(s, func(r rune) bool {

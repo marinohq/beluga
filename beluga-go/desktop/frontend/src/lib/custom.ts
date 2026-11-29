@@ -12,11 +12,17 @@ export interface CustomTheme {
 
 const builtin = (id: unknown) => themes.find((t) => t.id === id);
 const validID = (s: unknown): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s) && !/^(con|prn|aux|nul|(com|lpt)[0-9])$/.test(s);
+/** What tells names apart: no spaces, accents or marks that only change how a letter is drawn (internal/theme nameKey). */
+const nameKey = (s: string): string =>
+  s.replace(/[\s\p{Mn}]/gu, "").replace(/[éÉ]/g, "e").replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 // Control, formatting (bidi overrides too) and invisible characters have no place in a name.
 export const validName = (s: unknown): s is string =>
-  typeof s === "string" && s.trim() !== "" && [...s].length <= 40 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800\ufffd]/u.test(s);
-/** A built-in's name, in any case: a theme of one's own can't pass for it. */
-export const takenName = (s: string): boolean => themes.some((t) => t.name.toLowerCase() === s.trim().toLowerCase());
+  typeof s === "string" && nameKey(s) !== "" && [...s].length <= 40 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\u115f\u1160\u3164\uffa0\u2800\ufffd]/u.test(s);
+/** A built-in's name, or one that looks like it: a theme of one's own can't pass for it. /iu folds case as Go does (ſ is an s). */
+export const takenName = (s: string): boolean => {
+  const same = new RegExp(`^${nameKey(s).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`, "iu");
+  return themes.some((t) => same.test(nameKey(t.name)));
+};
 
 const keys = ["format", "version", "id", "name", "group", "dark", "pair", "inherit", "roles"];
 
