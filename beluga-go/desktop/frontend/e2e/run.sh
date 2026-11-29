@@ -12,7 +12,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 front=$(dirname "$here"); desk=$(dirname "$front"); gomod=$(dirname "$desk"); repo=$(dirname "$gomod")
 [ $# -gt 0 ] || set -- go py
-tmp=$(mktemp -d /tmp/bge2e.XXXX) # short: Unix socket paths are limited to ~104 bytes
+# Short: Unix socket paths are limited to ~104 bytes. It needs about 1 GB; E2E_TMP names another place than /tmp.
+tmp=$(mktemp -d "${E2E_TMP:-/tmp}/bge2e.XXXX")
 pids=""
 # shellcheck disable=SC2329 # called by the trap below
 cleanup() {
@@ -22,6 +23,8 @@ cleanup() {
 }
 trap cleanup EXIT
 export BELUGA_PASSPHRASE="e2e passphrase, not a secret"
+mkdir "$tmp/t"
+export TMPDIR="$tmp/t" # the 100 MiB test files go with the rest (/tmp may be in memory)
 export BELUGA_KEYRING=off # a test never touches the developer's keyring
 
 echo "building belugad, beluga, the bindings, the frontend and the app (server mode)…"
