@@ -17,7 +17,7 @@ go run ./cmd/belugad               # run a node
 go test -fuzz=Fuzz ./internal/wire # fuzz decoders
 cd desktop && wails3 task build    # desktop app (own module; Wails v3, Svelte 5 + TS, pnpm)
 cd desktop/frontend && pnpm test && pnpm run check   # Vitest + svelte-check
-bash desktop/frontend/e2e/run.sh   # Playwright: the app (server mode) on a Go node and on a Python node
+bash desktop/frontend/e2e/run.sh   # Playwright: the page alone (e2e/page), then the app (server mode) on a Go node and on a Python node
 ```
 
 ## Stack

@@ -134,7 +134,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
   flex: 1; resize: none; font: inherit; color: inherit; background: var(--bg); field-sizing: content; max-height: 13rem; overflow-y: auto;
   border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.7rem; min-height: 2.6rem;
 }
-.composer textarea::placeholder { color: var(--muted); opacity: 1; }
+::placeholder { color: var(--muted); opacity: 1; }
 /* Two fixed slots beside the field, so nothing shifts when the send button wakes up (the mic shares its slot later). */
 .slot {
   flex: none; width: 2.6rem; height: 2.6rem; display: grid; place-items: center; border: 0; border-radius: var(--belu-radius-pill);
@@ -180,13 +180,17 @@ button:active:not(:disabled, .contact, .pic, .slot) { transform: scale(0.96); }
 
 /* buttons (shared) */
 button { font: inherit; color: inherit; }
-.side-actions button, .head-actions > button, .dialog-actions button, .empty-actions button, .invite-link button {
+/* :where(): a plain button's look never wins over .primary and .danger below (their labels would vanish). */
+:where(.side-actions button, .head-actions > button, .dialog-actions button, .empty-actions button, .invite-link button,
+  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button) {
   border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
 }
-.side-actions button:hover, .head-actions > button:hover, .dialog-actions button:hover, .empty-actions button:hover { background: var(--hover); }
+:where(.side-actions button, .head-actions > button, .dialog-actions button, .empty-actions button, .invite-link button,
+  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button):where(:hover:not(:disabled)) { background: var(--hover); }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--belu-weight-strong); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 button.danger { background: var(--danger); color: var(--bg); border-color: var(--danger); font-weight: var(--belu-weight-strong); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, var(--text)); }
 button:disabled { opacity: 0.5; cursor: default; }
 .side-actions { display: flex; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
 .side-actions button { flex: 1 1 0; min-width: 0; padding-inline: 0.3rem; }
@@ -296,7 +300,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .t-meta { color: var(--muted); font-size: var(--belu-text-sm); }
 .transfer.failed .t-meta { color: var(--warn); }
 .t-actions { display: flex; gap: 0.4rem; }
-.t-actions button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.3rem 0.8rem; background: var(--panel); cursor: pointer; }
 progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .small-emote { width: 2rem; height: 2rem; }
 /* G4: welcome, settings, empty states */
@@ -325,7 +328,6 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .choice input { accent-color: var(--accent); }
 .name-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .name-row input { flex: 1; min-width: 10rem; }
-.name-row button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer; }
 .swatch { width: 1rem; height: 1rem; border-radius: 50%; display: inline-block; border: 1px solid var(--line); }
 .swatch-blue { background: #2b64bd; }
 .swatch-deep { background: #1d4f9c; }
@@ -343,7 +345,10 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 
 /* Chat wallpaper: one cached tile behind the log (it doesn't scroll). No text sits on it: the time line gets a plate. */
 :root[data-wallpaper] :is(.log-wrap, .look-preview) { background-image: var(--wallpaper); }
-:root[data-wallpaper] :is(.log, .look-preview .log) .meta { background: var(--bg); border-radius: var(--belu-radius-pill); padding: 0 0.45rem; margin-inline: -0.2rem; }
+:root[data-wallpaper] :is(.log, .look-preview .log) .meta {
+  background: var(--bg); padding: 0 0.45rem; margin-inline: -0.2rem; max-width: calc(100% + 0.4rem);
+  border-radius: var(--belu-radius-md); /* not a pill: two lines of text would reach into its corners */
+}
 :root[data-wallpaper] .hint { background: var(--bg); border-radius: var(--belu-radius-lg); padding: var(--belu-space-4) var(--belu-space-5); }
 .wall-grid { padding: var(--belu-space-2) var(--belu-space-3) var(--belu-space-3); }
 .theme-mini.wall-mini { background-color: var(--bg); border-color: var(--line); background-size: 7rem; }
@@ -366,7 +371,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .theme-card input:checked ~ .theme-mini { outline: 3px solid var(--accent); outline-offset: 2px; }
 .theme-card input:focus-visible ~ .theme-mini { outline: 3px solid var(--focus); outline-offset: 2px; }
 .theme-card input:checked ~ .theme-name { font-weight: var(--belu-weight-strong); }
-.theme-name { display: block; margin-top: var(--belu-space-1); font-size: var(--belu-text-xs); line-height: 1.3; }
+.theme-name { display: block; margin-top: var(--belu-space-2); font-size: var(--belu-text-xs); line-height: 1.3; }
 .mini-side { width: 24%; border-right: 1px solid; padding: 0.4rem 0.3rem; }
 .mini-side span { display: block; height: 0.3rem; border-radius: 1rem; }
 .mini-log { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 0.35rem; padding: 0 0.4rem; }
@@ -379,10 +384,6 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 
 /* your own themes */
 .own-themes { display: flex; flex-wrap: wrap; gap: var(--belu-space-2); margin: var(--belu-space-3) 0; }
-.own-themes button, .issues button {
-  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
-}
-.own-themes button:hover, .issues button:not(.primary):hover { background: var(--hover); }
 .editor { display: flex; flex-direction: column; gap: var(--belu-space-3); }
 .editor-preview { color: var(--text); border-radius: var(--belu-radius-md); position: sticky; top: 0; z-index: 1; }
 .editor-preview .bubble { color: var(--text); }
@@ -413,9 +414,6 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .protect-main progress { margin-bottom: var(--belu-space-2); }
 .ok-text { color: var(--ok); }
 .protect-actions { display: flex; gap: var(--belu-space-2); flex-wrap: wrap; }
-.protect-actions button, .nudge button { border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer; }
-.protect-actions button:hover:not(.primary), .nudge button:hover:not(.primary) { background: var(--hover); }
-.protect-actions .primary, .nudge .primary { background: var(--accent); border-color: var(--accent); }
 .protect-form { display: flex; flex-direction: column; gap: var(--belu-space-2); }
 .protect-form label { display: flex; flex-direction: column; font-size: var(--belu-text-sm); }
 .protect-form input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; }

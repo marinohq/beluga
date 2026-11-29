@@ -58,6 +58,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Desktop: a draft stays with its contact.** Text typed to one contact stayed in the field when another conversation
   was opened, and Enter sent it there.
+- **Desktop: labels that vanished.** "Accept" on a file offer and "Fix all" in the theme editor were drawn in the colour
+  of their own background in every theme, and "Remove" lost its label under the pointer. A browser test now measures
+  every text and icon on screen against the pixels behind it, in all 31 themes, plain and over each wallpaper, at rest
+  and under the pointer.
 - **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
   writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
   was lost. Now there is no ACK, and the sender keeps it pending and sends it again.

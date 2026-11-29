@@ -32,7 +32,7 @@
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
   import BackupNudge from "./lib/BackupNudge.svelte";
-  import { firstRunLine, readProtection, showBackupNudge, type Protection, type ProtectionActions } from "./lib/protection";
+  import { firstRunLine, readProtection, showBackupNudge, type Protection } from "./lib/protection";
   import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
   import { applyWallpaper } from "./lib/wallpaper";
 
@@ -65,7 +65,7 @@
   // What the node reports about locking its files (null: nothing, and then nothing is shown). The actions stay empty
   // until the app has bindings for them.
   let protection: Protection | null = $state(null);
-  const protectionActions: ProtectionActions = {};
+  const { protectionActions } = node;
   const nudge = $derived(showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
 
   async function nudged() {

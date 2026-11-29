@@ -3,6 +3,7 @@ import vectors from "../../../../../assets/brand/contrast-vectors.json";
 import { defaults } from "./settings";
 import css from "../app.css?raw";
 import gate from "../../../../internal/theme/theme.go?raw";
+import kotlin from "../../../../../beluga-android/app/src/main/java/io/github/marinohq/beluga/ui/Themes.kt?raw";
 import boot from "../../public/boot.js?raw";
 import { applyTheme, check, contrast, cssVar, findTheme, pairs, partnerHint, rememberTheme, roleNames, themeFor, themes, themesFor } from "./themes";
 
@@ -102,6 +103,21 @@ describe("themes", () => {
     const go = [...gate.matchAll(/\{"(\w+)", "(\w+)", (AA|Large|Edge)\}/g)].map(([, f, b, l]) => [f, b, { AA: 4.5, Large: 3, Edge: 1.15 }[l as "AA"]]);
     expect(go.length).toBeGreaterThan(25);
     expect(pairs).toEqual(go);
+  });
+
+  it("has the same gate as Android, which has no me role", () => {
+    const body = kotlin.slice(kotlin.indexOf("fun readable"), kotlin.indexOf("object Themes"));
+    const least: Record<string, number> = Object.fromEntries([...body.matchAll(/(\w+)\.all \{ \(f, b\) -> contrast\(f, b\) >= ([\d.]+)f \}/g)].map(([, n, v]) => [n, Number(v)]));
+    const got = [...body.matchAll(/val (\w+) = listOf\(([\s\S]*?)\)\s*(?:\/\/.*)?\n/g)].flatMap(([, n, list]) => [...list.matchAll(/r\.(\w+) to r\.(\w+)/g)].map(([, f, b]) => `${f}/${b} ${least[n]}`));
+    expect(got.sort()).toEqual(pairs.filter(([f]) => f !== "me").map((p) => `${p[0]}/${p[1]} ${p[2]}`).sort());
+  });
+
+  it("lets no shared button style win over a filled button's", () => {
+    // ".box button { background }" ties with "button.primary" and the later one wins: a label in its own colour.
+    const rules = [...css.matchAll(/^([^{}@/]+)\{([^}]*)\}/gm)].filter(([, , body]) => /(^|[;\s])background(-color)?:/.test(body)).flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((x) => x.trim()));
+    const risky = rules.filter((x) => !x.startsWith(":where(") && /\sbutton(:hover)?$/.test(x));
+    // These hold no filled buttons.
+    expect(risky.filter((x) => !/^\.(menu|tab-list|viewer-bar) button/.test(x))).toEqual([]);
   });
 
   it("draws no text with opacity: it would slip under the gate", () => {

@@ -3,8 +3,8 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import wails from "@wailsio/runtime/plugins/vite";
 import { fileURLToPath } from "node:url";
 
-// Only the tests read it: the contrast gate must be the same in Go and here.
-const themes = fileURLToPath(new URL("../../internal/theme", import.meta.url));
+// Only the tests read them: the contrast gate must be the same in Go, in Kotlin and here.
+const gates = ["../../internal/theme", "../../../beluga-android/app/src/main/java/io/github/marinohq/beluga/ui"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
 // Brand tokens, emotes and the Belu Hand font come from the repo's assets/ (generated, never copied here).
 const assets = fileURLToPath(new URL("../../../assets", import.meta.url));
 
@@ -13,7 +13,7 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
-    fs: { allow: [".", assets, themes] },
+    fs: { allow: [".", assets, ...gates] },
   },
   build: { assetsInlineLimit: 0 }, // emotes as files: the CSP allows 'self' images
   plugins: [svelte(), wails("./bindings")],

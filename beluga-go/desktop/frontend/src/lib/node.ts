@@ -3,6 +3,7 @@ import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent } from "./chat";
+import type { ProtectionActions } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
 export interface Info {
@@ -83,3 +84,7 @@ const settingsStore = new SettingsStore({
 });
 export const settings = (): Promise<Settings> => settingsStore.load();
 export const saveSettings = (s: Save): Promise<Settings> => settingsStore.save(s);
+
+// "Protect this computer" and the recovery file (Settings > Protection). Empty until the app has bindings for them; an
+// action that isn't here has no button.
+export const protectionActions: ProtectionActions = {};
