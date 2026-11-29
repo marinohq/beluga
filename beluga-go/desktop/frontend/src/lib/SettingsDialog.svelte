@@ -35,7 +35,6 @@
   let draft = $state(name);
   let nameNote = $state("");
   let near: Nearby | null = $state(null);
-  let failed = $state(0); // a save that failed: the controls go back to what is stored
   let nearBusy = $state(false);
   let error = $state("");
   // svelte-ignore state_referenced_locally
@@ -81,8 +80,14 @@
       onsettings(await node.saveSettings({ change: { [key]: value } }));
     } catch (err) {
       error = node.errorText(err);
-      failed++;
+      back();
     }
+  }
+  /** After a save that failed, the controls show what is stored again; focus, scrolling and open folds stay. */
+  let choices: HTMLElement | undefined = $state();
+  function back() {
+    const now: Record<string, unknown> = { ...settings, light_theme: light.id, dark_theme: dark.id };
+    for (const i of choices?.querySelectorAll("input") ?? []) i.checked = i.type === "radio" ? now[i.name] === i.value : !!now[i.name];
   }
 
   const hint = $derived(partnerHint(settings));
@@ -139,8 +144,7 @@
   {#if tab === "look"}
   <section class="setting look">
       {#key theme.id}<LookPreview />{/key}
-      {#key failed}
-      <div class="look-choices">
+      <div class="look-choices" bind:this={choices}>
     <fieldset>
       <legend>Light or dark</legend>
       {#each modes as [v, label] (v)}
@@ -193,13 +197,12 @@
     <fieldset>
       <legend>Text size</legend>
       {#each sizes as [v, label] (v)}
-        <label class="choice"><input type="radio" name="text" value={v} checked={settings.text_size === v} onchange={() => change("text_size", v)} /> {label}</label>
+        <label class="choice"><input type="radio" name="text_size" value={v} checked={settings.text_size === v} onchange={() => change("text_size", v)} /> {label}</label>
       {/each}
     </fieldset>
-    <label class="choice"><input type="checkbox" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact layout</label>
-    <label class="choice"><input type="checkbox" checked={settings.reduce_motion} onchange={(e) => change("reduce_motion", e.currentTarget.checked)} /> Reduce motion</label>
+    <label class="choice"><input type="checkbox" name="compact" checked={settings.compact} onchange={(e) => change("compact", e.currentTarget.checked)} /> Compact layout</label>
+    <label class="choice"><input type="checkbox" name="reduce_motion" checked={settings.reduce_motion} onchange={(e) => change("reduce_motion", e.currentTarget.checked)} /> Reduce motion</label>
     </div>
-      {/key}
   </section>
   {:else if tab === "you"}
   <section class="setting">

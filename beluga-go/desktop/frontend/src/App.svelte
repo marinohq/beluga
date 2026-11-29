@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import AddDialog from "./lib/AddDialog.svelte";
   import ContactList from "./lib/ContactList.svelte";
   import Conversation from "./lib/Conversation.svelte";
@@ -29,6 +29,7 @@
     type Contact,
     type Message,
   } from "./lib/chat";
+  import { keepFocus } from "./lib/focus";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Change, type Settings } from "./lib/settings";
   import BackupNudge from "./lib/BackupNudge.svelte";
@@ -148,6 +149,7 @@
     }
   }
 
+  onMount(keepFocus);
   onMount(() => {
     const off = node.onEvent((e) => {
       const before = st.contacts.length;
@@ -181,6 +183,7 @@
   async function open(short: string) {
     st = select(st, short);
     error = "";
+    tick().then(() => document.getElementById("draft")?.focus()); // ready to write, wherever it was opened from
     if (st.loaded[short]) return;
     try {
       const past = await node.history(short); // first: messages may arrive meanwhile
