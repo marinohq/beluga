@@ -33,6 +33,10 @@ var shortRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 type Info struct {
 	Name  string `json:"name"`
 	Short string `json:"short"`
+	// What encrypts the node's data (local-api.md "Protection"): "keyring", "passphrase", "none", or KeyMissing.
+	Protection       string `json:"protection"`
+	KeyringAvailable bool   `json:"keyring_available"`
+	BackupMade       bool   `json:"backup_made"`
 }
 
 // Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
@@ -74,6 +78,9 @@ type Service struct {
 func (s *Service) Info() (Info, error) {
 	var r Info
 	if err := s.API.Call("node.info", nil, &r); err != nil {
+		if errors.Is(err, client.ErrKey) {
+			return Info{Protection: KeyMissing}, nil
+		}
 		return Info{}, err
 	}
 	r.Name = client.Clean(r.Name, false)

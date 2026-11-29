@@ -48,7 +48,7 @@ func Start(dataDir, downloads, passphrase string) (*Node, error) {
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: dataDir, Listen: listen, Downloads: downloads, Passphrase: []byte(passphrase),
 		Protection: keyring.FromKeyring, // the Android Keystore wraps it
-		LAN: true, DHT: true, RelayService: p2p.RelayContacts,
+		LAN:        true, DHT: true, RelayService: p2p.RelayContacts,
 	})
 	if err != nil {
 		return nil, err

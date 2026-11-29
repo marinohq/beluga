@@ -42,6 +42,9 @@ var ErrUser = errors.New("node")
 // ErrFileGone is an ErrUser: the file of a file item is no longer on disk.
 var ErrFileGone = userErr("the file is no longer there")
 
+// ErrNoKeyring is an ErrUser: Protect can't keep a key here.
+var ErrNoKeyring = userErr("this computer has no keyring that Beluga can use (it may be locked); set a passphrase instead")
+
 const (
 	streamTimeout = 30 * time.Second
 	historyLimit  = 1000

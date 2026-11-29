@@ -188,6 +188,7 @@ A slow subscriber loses events instead of slowing the node (each subscriber has 
 | -32602 | Invalid params |
 | 1 | Node error: unknown contact, peer unreachable (contact protocol and files; a chat message waits instead), invite rejected, transfer failed. `message` says which |
 | 2 | Node error: the file of a file item is no longer on this machine (`file.retry`) |
+| 3 | Node error: there is no usable keyring (`identity.protect` without a passphrase) |
 
 Error messages never contain keys, invite secrets or peer addresses.
 

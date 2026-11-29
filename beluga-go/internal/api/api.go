@@ -31,6 +31,7 @@ const (
 	CodeInvalidParams  = -32602
 	CodeNode           = 1
 	CodeFileGone       = 2
+	CodeNoKeyring      = 3
 )
 
 const ttlMin, ttlMax = 60, 30 * 86400
@@ -353,7 +354,7 @@ func (s *Server) stream(ctx context.Context, w io.Writer) {
 	}
 }
 
-// nodeError maps node failures to code 1 (2 for a file that is gone). Only ErrUser messages are shown; anything else may
+// nodeError maps node failures to code 1, or to the code of a known one. Only ErrUser messages are shown; anything else may
 // carry addresses, so it is logged at debug level and replaced by a generic message.
 func nodeError(err error) *Error {
 	if errors.Is(err, node.ErrUser) {
@@ -361,8 +362,11 @@ func nodeError(err error) *Error {
 		if len(msg) > len("node: ") {
 			msg = msg[len("node: "):]
 		}
-		if errors.Is(err, node.ErrFileGone) {
+		switch {
+		case errors.Is(err, node.ErrFileGone):
 			return &Error{CodeFileGone, msg}
+		case errors.Is(err, node.ErrNoKeyring):
+			return &Error{CodeNoKeyring, msg}
 		}
 		return &Error{CodeNode, msg}
 	}

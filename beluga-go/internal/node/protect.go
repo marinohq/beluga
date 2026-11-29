@@ -27,7 +27,7 @@ func (n *Node) Protect(_ context.Context, passphrase string) (map[string]any, er
 		var err error
 		if key, err = keyring.NewKey(n.cfg.Keyring, n.cfg.DataDir); err != nil {
 			slog.Debug("protect: no key", "err", err)
-			return nil, userErr("this computer has no keyring that Beluga can use (it may be locked); set a passphrase instead")
+			return nil, ErrNoKeyring
 		}
 		source = keyring.FromKeyring
 	} else if len(passphrase) < minPassphrase {

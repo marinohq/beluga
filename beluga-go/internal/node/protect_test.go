@@ -140,6 +140,9 @@ func TestProtectWithPassphrase(t *testing.T) {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
+	if _, err := n.Protect(ctx, ""); !errors.Is(err, ErrNoKeyring) {
+		t.Fatalf("%v", err)
+	}
 	if v, _ := identity.FileVersionOf(readFile(t, filepath.Join(dir, "identity.cbor"))); v != identity.FileVersion {
 		t.Fatal("a refused protect changed the file")
 	}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -61,18 +62,16 @@ func run(args []string) error {
 		}
 		return err
 	}
-	node, err := client.EnsureNode(context.Background(), client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs})
-	if err != nil {
+	b := &Beluga{
+		svc: &desktop.Service{API: &client.Gate{}, SettingsPath: *settings}, notes: notifications.New(),
+		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs},
+	}
+	defer b.close()
+	// A node that can't open its data (the key is gone from the keyring) is no reason to show nothing: the window says
+	// so and offers the way back (Info "key_missing", Unlock).
+	if err := b.connect(""); err != nil && !errors.Is(err, client.ErrKey) {
 		return err
 	}
-	defer node.Stop()
-	calls, stream, closeAll, err := client.Connect(node.Socket)
-	if err != nil {
-		return err
-	}
-	defer closeAll()
-
-	b := &Beluga{svc: &desktop.Service{API: calls, SettingsPath: *settings}, events: stream, notes: notifications.New()}
 	app := application.New(application.Options{
 		Name:        "Beluga",
 		Description: "Private chat and file exchange, no server",
@@ -96,7 +95,7 @@ func run(args []string) error {
 		Height:           680,
 		MinWidth:         560,
 		MinHeight:        400,
-		BackgroundColour: application.NewRGB(0xf6, 0xf8, 0xfb),
+		BackgroundColour: windowColour(b.svc.Settings().Theme, app.Env.IsDarkMode),
 		URL:              "/",
 		EnableFileDrop:   true, // onto elements with data-file-drop-target (the conversation)
 	})
@@ -113,9 +112,6 @@ func run(args []string) error {
 		}
 	})
 	b.tray = newTray(app, win)
-	if node.Started {
-		go func() { <-node.Done(); slog.Warn("belugad exited") }()
-	}
 	// Wails installs no signal handler in GUI mode: quit cleanly so the deferred Stop ends the node we started.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -184,7 +180,11 @@ func randID() string {
 // The notification service is started here, not registered with Wails, so the page can't send notifications itself.
 type Beluga struct {
 	svc    *desktop.Service
-	events client.Events
+	node   client.NodeOptions
+	mu     sync.Mutex
+	events client.Events // guarded by mu; nil until connected
+	stop   func()        // guarded by mu; ends the connections and a node the app started
+	up     bool          // guarded by mu; the app runs, so events can be relayed
 	notes  *notifications.NotificationService
 	app    *application.App
 	win    *application.WebviewWindow
@@ -196,8 +196,89 @@ func (b *Beluga) ServiceStartup(ctx context.Context, opts application.ServiceOpt
 	if err := b.notes.ServiceStartup(ctx, opts); err != nil {
 		slog.Debug("notifications unavailable", "err", err)
 	}
-	go b.svc.Forward(b.events)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.up = true
+	if b.events != nil {
+		go b.svc.Forward(b.events)
+	}
 	return nil
+}
+
+// connect starts or finds the node and opens the gate to it.
+func (b *Beluga) connect(passphrase string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.events != nil {
+		return nil
+	}
+	opt := b.node
+	opt.Passphrase = passphrase
+	node, err := client.EnsureNode(context.Background(), opt)
+	if err != nil {
+		return err
+	}
+	calls, stream, closeAll, err := client.Connect(node.Socket)
+	if err != nil {
+		node.Stop()
+		return err
+	}
+	b.stop = func() { closeAll(); node.Stop() }
+	b.events = stream
+	b.svc.API.(*client.Gate).Open(calls) //nolint:errcheck // set in run
+	if node.Started {
+		go func() { <-node.Done(); slog.Warn("belugad exited") }()
+	}
+	if b.up {
+		go b.svc.Forward(stream)
+	}
+	return nil
+}
+
+func (b *Beluga) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stop != nil {
+		b.stop()
+		b.stop = nil
+	}
+}
+
+// Unlock starts the node with the user's passphrase after Info said "key_missing", and returns the new Info. An error
+// means that the passphrase doesn't open the data, or that the node didn't start; nothing was changed.
+func (b *Beluga) Unlock(passphrase string) (desktop.Info, error) {
+	if err := b.connect(passphrase); err != nil {
+		if errors.Is(err, client.ErrKey) {
+			return desktop.Info{}, errors.New("that passphrase doesn't open your data")
+		}
+		return desktop.Info{}, err
+	}
+	return b.svc.Info()
+}
+
+// Protect encrypts this computer's data: with a key in the system keyring, or with a passphrase.
+func (b *Beluga) Protect(passphrase string) desktop.ProtectResult { return b.svc.Protect(passphrase) }
+
+// SaveRecovery asks where to save a recovery file and saves it; null if the user cancels.
+func (b *Beluga) SaveRecovery() (*desktop.Recovery, error) {
+	path, err := b.app.Dialog.SaveFile().SetFilename("beluga-recovery").SetMessage("Save a recovery file").PromptForSingleSelection()
+	if err != nil || path == "" {
+		return nil, nil //nolint:nilerr,nilnil // a cancelled dialog is not an error; null tells the page
+	}
+	r, err := b.svc.SaveRecovery(path)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// windowColour is what the window shows before the page draws: the page background of the Beluga theme that is about
+// to appear (assets/brand/system.css), so a dark window doesn't flash white.
+func windowColour(theme string, systemDark func() bool) application.RGBA {
+	if theme == "dark" || (theme != "light" && systemDark()) {
+		return application.NewRGB(0x14, 0x1b, 0x27)
+	}
+	return application.NewRGB(0xf6, 0xf8, 0xfb)
 }
 
 // ServiceShutdown stops the notification service.
