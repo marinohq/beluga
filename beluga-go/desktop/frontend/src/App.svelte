@@ -202,7 +202,7 @@
     if (st.loaded[short]) return;
     try {
       const past = await node.history(short); // first: messages may arrive meanwhile
-      st = mergeHistory(st, short, past, !!node.historyBefore && past.length >= node.historyLimit);
+      st = mergeHistory(st, short, past, !!node.historyBefore && past?.length >= node.historyLimit);
     } catch (e) {
       error = node.errorText(e);
     }
@@ -215,7 +215,10 @@
     try {
       const page = await node.historyBefore(short, first.id);
       if (st.older[short] !== "loading") return; // the contact was removed meanwhile
-      st = mergeHistory(st, short, page.messages, page.more && page.messages.length > 0);
+      const had = st.history[short]?.length ?? 0;
+      st = mergeHistory(st, short, page?.messages, !!page?.more);
+      // A page with nothing new was the last one, whatever it says.
+      if ((st.history[short]?.length ?? 0) === had) st = { ...st, older: { ...st.older, [short]: "end" } };
     } catch (e) {
       if (st.older[short] !== "loading") return;
       st = { ...st, older: { ...st.older, [short]: "failed" } };

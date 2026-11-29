@@ -74,6 +74,18 @@ describe("chat state", () => {
     expect(o.history[alice.short].map((m) => m.id)).toEqual(["from2100", "old", "live"]);
   });
 
+  it("takes only this contact's messages, each once, whatever the node answers", () => {
+    const again = { ...msg("a", 10), text: "twice" };
+    let s = mergeHistory(emptyState(), alice.short, [msg("a", 10), again, { ...msg("x", 5), contact: bob.short }, null as never, msg("b", 20)]);
+    expect(s.history[alice.short].map((m) => m.id)).toEqual(["a", "b"]);
+    expect(s.history[alice.short][0].text).not.toBe("twice");
+    expect(s.history[bob.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.state", message: msg("b", 20, { state: "delivered" }) });
+    s = mergeHistory(s, alice.short, [{ ...msg("x", 5), contact: bob.short }, msg("b", 20), msg("b", 20)]);
+    expect(s.history[alice.short].map((m) => [m.id, m.state])).toEqual([["b", "delivered"], ["a", "received"]]);
+    for (const bad of [null, undefined, {}, "x"]) expect(mergeHistory(s, alice.short, bad as never).history[alice.short]).toHaveLength(2);
+  });
+
   it("puts older pages before what is shown, and knows when there are no more", () => {
     let s = mergeHistory(emptyState(), alice.short, [msg("c", 30), msg("d", 40)], true);
     expect(s.older[alice.short]).toBe("more");

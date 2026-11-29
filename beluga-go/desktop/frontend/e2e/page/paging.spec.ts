@@ -102,10 +102,9 @@ test("a long conversation draws its end first, and the rest when it is reached",
   await expect(msgs).toHaveCount(401);
   await expect(page.locator(".new-pill")).toContainText("1 new message");
   await still(page, before);
-  await button(page).press("Enter"); // the focus brings it near the top, which draws the next ones by itself
-  for (const total of [801, 1001]) {
+  for (const total of [601, 801, 1001]) {
     await log(page).evaluate((e) => (e.scrollTop = 100));
-    await expect.poll(() => msgs.count()).toBeGreaterThanOrEqual(total);
+    await expect(msgs).toHaveCount(total);
   }
   expect(await asked(page)).toBe(0);
   const n = await page.locator(".msg .bubble").evaluateAll((es) => es.map((e) => Number(/number (\d+)/.exec(e.textContent!)![1])));
@@ -118,6 +117,57 @@ test("a long conversation draws its end first, and the rest when it is reached",
   await opening();
   await expect(msgs).toHaveCount(200);
   await expect(msgs.last()).toContainText("just now");
+});
+
+test("what is here already is drawn without the node, and without scroll anchoring", async ({ page }) => {
+  await start(page, { contacts: people, history: { [bob.short]: many(500) } });
+  await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ }).click();
+  await expect(page.locator(".msg")).toHaveCount(200);
+  await page.waitForTimeout(300);
+  await log(page).evaluate((e) => (e.style.overflowAnchor = "none")); // as WebKit
+  for (const total of [400, 500]) {
+    await log(page).evaluate((e) => (e.scrollTop = 200));
+    const before = await place(page);
+    await expect(page.locator(".msg")).toHaveCount(total);
+    await still(page, before, `${total}`);
+  }
+  await expect(button(page)).toHaveCount(0);
+  // The button is there as long as there is more, and does it too.
+  await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Carol/ }).click();
+  await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ }).click();
+  await expect(page.locator(".msg")).toHaveCount(200);
+  await button(page).evaluate((e) => (e as HTMLElement).click());
+  await expect(page.locator(".msg")).toHaveCount(400);
+});
+
+test("a page that comes for a conversation opened again stays above", async ({ page }) => {
+  await open(page, { slow: 700 });
+  await log(page).evaluate((e) => (e.scrollTop = 0));
+  await expect(page.getByRole("button", { name: "Loading older messages…" })).toBeVisible();
+  const contacts = page.getByRole("navigation", { name: "Contacts" });
+  // Enough came meanwhile that not all of it is drawn.
+  for (let i = 0; i < 3; i++) await emit(page, { type: "chat.message", short: bob.short, message: msg({ text: `late ${i}` }) });
+  await contacts.getByRole("button", { name: /Carol/ }).click();
+  await contacts.getByRole("button", { name: /Bob/ }).click();
+  await expect(page.locator(".msg")).toHaveCount(200);
+  await expect(button(page), "what is here comes first").toHaveCount(1);
+  const first = await page.locator(".msg .bubble").first().textContent();
+  await page.waitForTimeout(800); // the page is here
+  await expect(page.locator(".msg")).toHaveCount(200);
+  expect(await page.locator(".msg .bubble").first().textContent()).toBe(first);
+  await expect(page.locator(".msg").last()).toContainText("late 2");
+});
+
+test("a page with nothing new was the last one", async ({ page }) => {
+  await open(page);
+  await page.evaluate((s) => {
+    const w = window as unknown as { stub: { older: Record<string, unknown[]> } };
+    w.stub.older[s] = Array.from({ length: 300 }, () => null);
+  }, bob.short);
+  await log(page).evaluate((e) => (e.scrollTop = 0));
+  await expect(button(page)).toHaveCount(0);
+  await expect(page.locator(".msg")).toHaveCount(200);
+  await expect(page.locator(".banner")).toHaveCount(0);
 });
 
 test("a contact removed while a page is on its way stays gone", async ({ page }) => {

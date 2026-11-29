@@ -91,9 +91,10 @@ it("keeps the rows that didn't change", () => {
   expect(two[1]).toBe(one[1]);
   expect(two[2]).not.toBe(one[2]); // b no longer ends its run
   expect(two[2]).toMatchObject({ last: false, meta: false });
-  // Older messages above: one that was first may go on a run now.
-  expect(rows([b, c], noon)[1]).toMatchObject({ cont: false });
-  expect(rows([a, b, c], noon)[2]).toMatchObject({ cont: true });
+  // One that waits keeps its line but isn't the last of its run any more.
+  const [w, x] = [msg(noon, { outgoing: true, state: "pending" }), msg(noon + 1000, { outgoing: true, state: "delivered" })];
+  expect(rows([w], noon)[1]).toMatchObject({ last: true, meta: true });
+  expect(rows([w, x], noon)[1]).toMatchObject({ last: false, meta: true });
   // Older messages above: one that was first may go on a run now.
   expect(rows([b, c], noon)[1]).toMatchObject({ cont: false });
   expect(rows([a, b, c], noon)[2]).toMatchObject({ cont: true });

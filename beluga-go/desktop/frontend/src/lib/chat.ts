@@ -277,8 +277,10 @@ export function select(s: ChatState, short: string): ChatState {
  */
 export function mergeHistory(s: ChatState, short: string, fetched: Message[], more = false): ChatState {
   const shown = s.history[short] ?? [];
-  const at = new Map(fetched.map((m, i) => [m.id, i]));
-  const list = [...fetched];
+  // Once each, and only this contact's: two rows with one ID would stop the list.
+  const at = new Map<string, number>();
+  const list: Message[] = [];
+  for (const m of Array.isArray(fetched) ? fetched : []) if (m?.contact === short && !at.has(m.id)) at.set(m.id, list.push(m) - 1);
   for (const m of shown) {
     const i = at.get(m.id);
     if (i === undefined) list.push(m);

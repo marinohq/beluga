@@ -27,6 +27,19 @@ const lost = (page: Page, box: string) =>
     return out;
   }, box);
 
+/** Buttons of a dialog whose words are broken over lines although there is room for another row. */
+const broken = (page: Page) =>
+  page.locator("dialog[open]").last().locator(".dialog-actions").evaluate((box) =>
+    [...box.querySelectorAll("button")].filter((b) => {
+      const words = document.createRange();
+      words.selectNodeContents(b);
+      if (new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size < 2) return false;
+      b.style.whiteSpace = "nowrap";
+      const fits = b.scrollWidth <= box.clientWidth - 4; // in a row of its own
+      b.style.whiteSpace = "";
+      return fits;
+    }).map((b) => b.textContent!.trim()));
+
 for (const [width, height, text] of sizes) {
   const at = `${width}x${height} at ${text}`;
   const size = async (p: Page) => {
@@ -89,6 +102,7 @@ for (const [width, height, text] of sizes) {
       await show();
       await page.waitForTimeout(250);
       soft(await lost(page, "dialog[open]"), name).toEqual([]);
+      if (name === "Verify") soft(await broken(page), name).toEqual([]);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}-${text}.png` });
       if (name === "Settings") {
         for (const tab of ["You", "Nearby", "Protection", "About"]) {
@@ -104,14 +118,17 @@ for (const [width, height, text] of sizes) {
         await ed.getByLabel("Name", { exact: true }).fill("Mine");
         await page.keyboard.press("Escape");
         soft(await lost(page, "dialog[open]:last-of-type"), "the editor asks").toEqual([]);
+        soft(await broken(page), "the editor asks").toEqual([]);
         await ed.getByRole("button", { name: "Keep editing" }).click();
         await ed.getByRole("button", { name: "Save theme" }).click();
         await expect(ed).toHaveCount(0);
         await page.getByRole("button", { name: "Change Mine" }).click();
         await page.waitForTimeout(250);
         soft(await lost(page, "dialog[open]:last-of-type"), "changing a theme").toEqual([]);
+        soft(await broken(page), "changing a theme").toEqual([]);
         await page.getByRole("button", { name: "Delete…" }).click();
         soft(await lost(page, "dialog[open]:last-of-type"), "deleting a theme").toEqual([]);
+        soft(await broken(page), "deleting a theme").toEqual([]);
         await page.getByRole("button", { name: "Delete", exact: true }).click();
         await page.waitForTimeout(150);
       }

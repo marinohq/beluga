@@ -53,7 +53,7 @@ test("dialogs give the keyboard back", async ({ page }) => {
 });
 
 test("banners, offers and retries", async ({ page }) => {
-  await chat(page);
+  await chat(page, { settings: { theme: "light", light_theme: "mine-gone" } });
   await emit(page, { type: "file.offer", transfer: "t1", short: bob.short, name: "a.zip", size: 5e7 });
   await page.getByRole("button", { name: "Decline" }).press("Enter");
   expect(await after(page)).not.toBe("BODY");
@@ -73,6 +73,9 @@ test("banners, offers and retries", async ({ page }) => {
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The disk is full.");
   await expect(page.getByLabel("Compact layout")).not.toBeChecked();
   expect(await after(page)).toBe("Compact layout");
+  // A theme that is gone shows as Beluga's, and so it does after a save that failed.
+  await page.getByRole("radiogroup", { name: "Light theme" }).getByLabel("Lagoon", { exact: true }).evaluate((e) => (e as HTMLElement).click());
+  await expect(page.getByRole("radiogroup", { name: "Light theme" }).getByLabel("Beluga light", { exact: true })).toBeChecked();
   await page.getByLabel("Square").focus();
   await page.keyboard.press("Space");
   expect(await after(page)).toBe("Square");
