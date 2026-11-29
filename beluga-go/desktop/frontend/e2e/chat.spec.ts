@@ -177,6 +177,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
       if (document.querySelector(".transfer progress")) w.sawProgress = true;
     }).observe(document.body, { childList: true, subtree: true });
   });
+  await alice.waitForTimeout(550); // S8: Accept ignores accidental clicks during the first 500 ms
   await offer.getByRole("button", { name: "Accept" }).click();
   await sending;
   // Once it arrived, the file is an item of the conversation (local-api.md "file item"), not a transfer row.

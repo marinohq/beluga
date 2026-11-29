@@ -58,6 +58,7 @@ test("banners, offers and retries", async ({ page }) => {
   await page.getByRole("button", { name: "Decline" }).press("Enter");
   expect(await after(page)).not.toBe("BODY");
   await emit(page, { type: "file.offer", transfer: "t2", short: bob.short, name: "b.zip", size: 5e7 });
+  await page.waitForTimeout(550);
   await page.getByRole("button", { name: "Accept" }).press("Enter");
   expect(await after(page)).not.toBe("BODY");
   const failed = page.locator(".msg.failed");

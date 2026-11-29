@@ -8,6 +8,8 @@ async function offers(page: Page) {
   await contact(page, /Bob/).click();
   for (let i = 1; i <= 4; i++) await emit(page, { type: "file.offer", transfer: `b${i}`, short: bob.short, name: `bob${i}.zip`, size: 5e7 });
   await emit(page, { type: "file.offer", transfer: "c1", short: carol.short, name: "carol.zip", size: 5e7 });
+  // Past the 500 ms accidental-click guard (QA S8) so these S7 tests exercise deliberate answers.
+  await page.waitForTimeout(550);
 }
 const answered = (p: Page) => p.evaluate(() => (window as unknown as { stub: { answered?: string[] } }).stub.answered ?? []);
 const button = (p: Page, name: string, i = 0) => p.locator(".transfer").getByRole("button", { name }).nth(i);
@@ -88,6 +90,7 @@ test("the last one: the composer, and nothing is sent or taken", async ({ page }
   await contact(page, /Carol/).press("Enter");
   await hold(page, "Enter");
   expect((await answered(page)).length).toBe(4);
+  await page.waitForTimeout(100); // past Carol's offer guard (hold already waited ~510 ms)
   await button(page, "Accept").focus();
   await page.keyboard.press("Enter");
   expect(await answered(page)).toContain("c1 yes");
@@ -114,4 +117,45 @@ test("an answer that failed can be given again", async ({ page }) => {
   await page.evaluate(() => ((window as unknown as { stub: { failing: boolean } }).stub.failing = false));
   await button(page, "Accept").press("Enter");
   expect(await answered(page)).toEqual(["b1 yes"]);
+});
+
+test("Accept ignores a click in the same frame an offer appears, and works after (QA S8)", async ({ page }) => {
+  await start(page, { contacts: people, history: { [bob.short]: [] } });
+  await contact(page, /Bob/).click();
+  // Click Accept the instant the offer card enters the DOM (same frame as it appears).
+  await page.evaluate((short) => new Promise<void>((resolve) => {
+    const obs = new MutationObserver(() => {
+      const accept = document.querySelector<HTMLButtonElement>(".transfer button.primary");
+      if (!accept) return;
+      obs.disconnect();
+      accept.click();
+      resolve();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    (window as unknown as { stub: { emit: (e: object) => void } }).stub.emit({
+      type: "file.offer", transfer: "q1", short, name: "surprise.zip", size: 5e7,
+    });
+  }), bob.short);
+  await page.waitForTimeout(100);
+  expect(await answered(page)).toEqual([]);
+  await expect(button(page, "Accept")).toBeVisible();
+  // After the guard window (~500 ms), clicking Accept works normally.
+  await page.waitForTimeout(450);
+  await button(page, "Accept").click();
+  await expect.poll(() => answered(page)).toEqual(["q1 yes"]);
+  // Decline stays immediate even in the first frame.
+  await page.evaluate((short) => new Promise<void>((resolve) => {
+    const obs = new MutationObserver(() => {
+      const decline = document.querySelector<HTMLButtonElement>('.transfer[data-id="q2"] button:not(.primary)');
+      if (!decline) return;
+      obs.disconnect();
+      decline.click();
+      resolve();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    (window as unknown as { stub: { emit: (e: object) => void } }).stub.emit({
+      type: "file.offer", transfer: "q2", short, name: "unwanted.zip", size: 5e7,
+    });
+  }), bob.short);
+  await expect.poll(() => answered(page)).toEqual(["q1 yes", "q2 no"]);
 });

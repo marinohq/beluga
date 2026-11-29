@@ -15,11 +15,27 @@
   let { transfers, name, onanswer, onshow, ondone = () => {} }: Props = $props();
 
   // One answer for each offer. The keyboard goes on to the next offer's words, never to its Accept: one more Enter must
-  // not take a file nobody looked at (QA S7).
+  // not take a file nobody looked at (QA S7). Accept also ignores clicks/presses during the first 500 ms an offer is
+  // shown, so an offer appearing under the pointer cannot hijack a click meant for the log or paperclip (QA S8).
+  const ACCEPT_GUARD_MS = 500;
+  const shownAt = new Map<string, number>();
+  function guardAccept(_el: HTMLElement, id: string) {
+    shownAt.set(id, performance.now());
+    return {
+      destroy() {
+        shownAt.delete(id);
+      },
+    };
+  }
+
   let answered: Record<string, boolean> = $state({});
   let list: HTMLElement | undefined = $state();
   async function answer(t: Transfer, accept: boolean) {
     if (answered[t.id]) return;
+    if (accept) {
+      const since = shownAt.get(t.id);
+      if (since === undefined || performance.now() - since < ACCEPT_GUARD_MS) return;
+    }
     answered[t.id] = true;
     if (list?.contains(document.activeElement)) {
       const left = transfers.filter((x) => x.status === "offered" && !answered[x.id]);
@@ -58,7 +74,7 @@
         <div class="t-actions">
           {#if t.status === "offered"}
             <button type="button" data-once disabled={answered[t.id]} onclick={() => answer(t, false)}>Decline</button>
-            <button type="button" class="primary" data-once disabled={answered[t.id]} onclick={() => answer(t, true)}>Accept</button>
+            <button type="button" class="primary" data-once disabled={answered[t.id]} use:guardAccept={t.id} onclick={() => answer(t, true)}>Accept</button>
           {:else if t.status === "done" && t.saved}
             <button type="button" onclick={() => onshow(t.id)}>Show in folder</button>
           {/if}
