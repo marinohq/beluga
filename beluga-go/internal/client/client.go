@@ -29,6 +29,7 @@ type Contact struct {
 	Name     string `json:"name"`
 	Verified bool   `json:"verified"`
 	Online   bool   `json:"online"`
+	Unread   int    `json:"unread"` // messages the user hasn't seen, shared by the node's apps
 }
 
 type Message struct {

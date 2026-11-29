@@ -104,10 +104,18 @@ func (s *Store) AddContactMessage(ctx context.Context, m Message) (bool, error) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.contacts[hex.EncodeToString(m.Contact)]; !ok {
+	k := hex.EncodeToString(m.Contact)
+	if _, ok := s.contacts[k]; !ok {
 		return false, ErrNotContact
 	}
-	return s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
+	if gone, err := s.isDeletedLocked(ctx, conv, mid); err != nil || gone {
+		return false, err
+	}
+	added, err := s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
+	if n, ok := s.unread[k]; ok && added && !m.Outgoing {
+		s.unread[k] = min(n+1, maxUnread)
+	}
+	return added, err
 }
 
 // SetState changes a stored message's state.

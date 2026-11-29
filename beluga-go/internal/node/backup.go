@@ -137,5 +137,10 @@ func Restore(ctx context.Context, dir string, passphrase, data []byte, code stri
 			return 0, 0, err
 		}
 	}
+	for _, k := range c.Contacts { // read on the old device
+		if _, err := st.MarkRead(ctx, k.Pub, nil); err != nil {
+			return 0, 0, err
+		}
+	}
 	return len(c.Contacts), len(c.Messages), nil
 }

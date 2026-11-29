@@ -287,6 +287,12 @@ func (b *Beluga) ServiceShutdown() error { return b.notes.ServiceShutdown() }
 func (b *Beluga) Info() (desktop.Info, error)                    { return b.svc.Info() }
 func (b *Beluga) Contacts() ([]client.Contact, error)            { return b.svc.Contacts() }
 func (b *Beluga) History(short string) ([]client.Message, error) { return b.svc.History(short) }
+func (b *Beluga) HistoryBefore(short, before string) (desktop.Page, error) {
+	return b.svc.HistoryBefore(short, before)
+}
+func (b *Beluga) Search(short, query string) (desktop.Page, error) { return b.svc.Search(short, query) }
+func (b *Beluga) MarkRead(short string) error                      { return b.svc.MarkRead(short) }
+func (b *Beluga) DeleteMessage(short, id string) error             { return b.svc.DeleteMessage(short, id) }
 func (b *Beluga) Send(short, text string) (client.Message, error) {
 	return b.svc.Send(short, text)
 }

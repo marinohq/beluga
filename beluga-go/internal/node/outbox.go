@@ -164,6 +164,10 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 			if err := ctx.Err(); err != nil { // new messages may keep coming: the round still ends
 				return stop(err)
 			}
+			if _, err := n.store.GetMessage(ctx, pub, m.ID); errors.Is(err, store.ErrNoMessage) {
+				sent[string(m.ID)] = true // deleted meanwhile: it doesn't go
+				continue
+			}
 			s.ExtendDeadline()
 			if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
 				return stop(err)

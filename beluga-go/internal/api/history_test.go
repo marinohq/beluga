@@ -168,3 +168,68 @@ func TestServerReplacesOversizeAnswer(t *testing.T) {
 		t.Fatalf("%s", line)
 	}
 }
+
+func TestReadDeleteSearchOverAPI(t *testing.T) {
+	t.Parallel()
+	n, sock := start(t)
+	fill(t, n, 5, "Grüße")
+	c := dial(t, sock)
+	id := func(i int) string { return hex.EncodeToString(fmt.Appendf(nil, "%016d", i)) }
+	contacts := func() (unread float64) {
+		var r struct{ Contacts []map[string]any }
+		if err := c.Call("contact.list", nil, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.Contacts[0]["unread"].(float64)
+	}
+	if contacts() != 5 {
+		t.Fatal("unread")
+	}
+	var r map[string]any
+	if err := c.Call("chat.read", map[string]any{"contact": "bob", "id": id(1)}, &r); err != nil || r["unread"] != 3.0 || contacts() != 3 {
+		t.Fatalf("%v %v", r, err)
+	}
+	if err := c.Call("chat.delete", map[string]any{"contact": "bob", "id": id(4)}, &r); err != nil || r["deleted"] != true || contacts() != 2 {
+		t.Fatalf("%v %v", r, err)
+	}
+	if err := c.Call("chat.read", map[string]any{"contact": "bob"}, &r); err != nil || r["unread"] != 0.0 {
+		t.Fatalf("%v %v", r, err)
+	}
+	var found page
+	if err := c.Call("chat.search", map[string]any{"query": "GRÜSSE"}, &found); err != nil || len(found.Messages) != 0 {
+		t.Fatalf("%v %v", found, err) // no folding beyond letter case
+	}
+	if err := c.Call("chat.search", map[string]any{"query": "GRÜßE", "limit": 3}, &found); err != nil || len(found.Messages) != 3 || !found.More || found.Messages[0].ID != id(3) {
+		t.Fatalf("%v %v", found, err)
+	}
+	for _, bad := range []struct {
+		method string
+		params map[string]any
+		code   int
+	}{
+		{"chat.read", map[string]any{}, CodeInvalidParams},
+		{"chat.read", map[string]any{"contact": "bob", "id": "zz"}, CodeNode},
+		{"chat.delete", map[string]any{"contact": "bob"}, CodeInvalidParams},
+		{"chat.delete", map[string]any{"contact": "bob", "id": id(4)}, CodeNode},
+		{"chat.search", map[string]any{}, CodeInvalidParams},
+		{"chat.search", map[string]any{"query": strings.Repeat("x", 257)}, CodeInvalidParams},
+		{"chat.search", map[string]any{"query": "x", "limit": 201}, CodeInvalidParams},
+		{"chat.search", map[string]any{"query": "x", "contact": "nobody"}, CodeNode},
+	} {
+		var rpc *Error
+		if err := c.Call(bad.method, bad.params, nil); !errors.As(err, &rpc) || rpc.Code != bad.code {
+			t.Errorf("%s %v: %v", bad.method, bad.params, err)
+		}
+	}
+}
+
+// A search whose hits are long still answers within the line limit.
+func TestSearchAnswerIsBounded(t *testing.T) {
+	t.Parallel()
+	n, sock := start(t)
+	fill(t, n, 150, strings.Repeat("\x01", 16_000))
+	var found page
+	if err := dial(t, sock).Call("chat.search", map[string]any{"query": "\x01", "limit": 200}, &found); err != nil || !found.More || len(found.Messages) == 0 {
+		t.Fatalf("%d %v %v", len(found.Messages), found.More, err)
+	}
+}

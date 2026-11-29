@@ -14,10 +14,11 @@ import (
 // Presence is what this node knows about its own link to a contact: online while a libp2p connection to it is
 // open, direct or relayed. Nothing is announced to anyone (spec/local-api.md, contact.presence).
 
-// View is the API view of a contact: store.Contact.Public plus "online".
+// View is the API view of a contact: store.Contact.Public plus "online" and "unread".
 func (n *Node) View(c store.Contact) map[string]any {
 	v := c.Public()
 	v["online"] = n.online(c.Pub)
+	v["unread"] = n.unread(c.Pub)
 	return v
 }
 

@@ -74,6 +74,9 @@ type Node interface {
 	SetNearby(ctx context.Context, on bool) (map[string]any, error)
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
 	History(ref string, before []byte, limit int) (messages []map[string]any, more bool, err error)
+	ReadChat(ctx context.Context, ref, id string) (map[string]any, error)
+	DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error)
+	Search(ctx context.Context, ref, query string, limit int) (messages []map[string]any, more bool, err error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
@@ -168,22 +171,43 @@ func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any
 const (
 	maxHistory      = 1000
 	maxHistoryBytes = 900 << 10
+	maxSearch       = 200 // chat.search
+	maxQuery        = 256 // bytes
 )
 
-func (a adapter) History(ref string, before []byte, limit int) ([]map[string]any, bool, error) {
+func (a adapter) ReadChat(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.ReadChat(ctx, ref, id)
+}
+
+func (a adapter) DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.DeleteMessage(ctx, ref, id)
+}
+
+func (a adapter) Search(ctx context.Context, ref, query string, limit int) ([]map[string]any, bool, error) {
+	ms, more, err := a.n.Search(ctx, ref, query, limit, fitsOneAnswer())
+	return public(ms), more, err
+}
+
+// fitsOneAnswer accepts messages until an answer is full.
+func fitsOneAnswer() func(node.Message) bool {
 	size := 0
-	ms, more, err := a.n.HistoryPage(ref, before, limit, func(m node.Message) bool {
+	return func(m node.Message) bool {
 		size += len(encodeLine(m.Public()))
 		return size <= maxHistoryBytes
-	})
-	if err != nil {
-		return nil, false, err
 	}
+}
+
+func public(ms []node.Message) []map[string]any {
 	out := make([]map[string]any, 0, len(ms))
 	for _, m := range ms {
 		out = append(out, m.Public())
 	}
-	return out, more, nil
+	return out
+}
+
+func (a adapter) History(ref string, before []byte, limit int) ([]map[string]any, bool, error) {
+	ms, more, err := a.n.HistoryPage(ref, before, limit, fitsOneAnswer())
+	return public(ms), more, err
 }
 
 func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
@@ -386,6 +410,8 @@ type params struct {
 	// contact.verify
 	Verified *bool  `json:"verified"`
 	Offset   *int64 `json:"offset"`
+	// chat.search
+	Query string `json:"query"`
 	// chat.history
 	Before string `json:"before"`
 	Limit  *int   `json:"limit"`
@@ -505,6 +531,32 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			}
 		}
 		ms, more, err := s.n.History(p.Contact, before, limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"messages": ms, "more": more}, nil
+	case "chat.read":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		return s.n.ReadChat(ctx, p.Contact, p.ID)
+	case "chat.delete":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.DeleteMessage(ctx, p.Contact, p.ID)
+	case "chat.search":
+		limit := 50
+		if p.Limit != nil {
+			limit = *p.Limit
+		}
+		if limit < 1 || limit > maxSearch {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("limit: expected 1..%d", maxSearch)}
+		}
+		if len(p.Query) < 1 || len(p.Query) > maxQuery {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("query: expected 1..%d bytes", maxQuery)}
+		}
+		ms, more, err := s.n.Search(ctx, p.Contact, p.Query, limit)
 		if err != nil {
 			return nil, err
 		}

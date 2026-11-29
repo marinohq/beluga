@@ -46,6 +46,9 @@ Default data directories (override with `--data`):
 | `identity.protect` | `{passphrase?}` (at least 8 bytes) | `{protection}`. **Go only.** Encrypts the identity file, and with it the store, of a node that isn't protected: with a new random key in the system keyring, or with `passphrase`, which is then needed at every start. The clear file is replaced only after the encrypted one was written and opened again. An error if the node is protected already, or if there is no usable keyring (nothing is changed then). Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
 | `chat.history` | `{contact, before?: hex, limit?: int}` (limit 1 to 1000, default 1000) | `{messages: [Message], more: bool}`, the last messages, oldest first: those older than the message with id `before`, or the newest without it. An answer holds at most 900 KiB of messages (and always at least one, if there is one), so it can hold fewer than `limit`; `more` says that older ones exist: ask again with the first message's `id` as `before`. An unknown `before` is an error. Go keeps history in its store across restarts; Python keeps it in memory |
+| `chat.read` | `{contact, id?}` | `{contact: short, unread: int}`; the user saw the conversation up to that message (all of it without `id`). The mark never moves back. Kept by the node (Go: across restarts) and shared by its clients; it is not a read receipt, nothing goes to the contact |
+| `chat.delete` | `{contact, id}` | `{contact: short, id, deleted: true}`; removes the message from this device only. A pending message or waiting file doesn't go any more; a file on disk stays; the contact keeps their copy. An error if there is no such message, or its file is being sent right now. A resent copy of a deleted message stays deleted |
+| `chat.search` | `{query, contact?, limit?: int}` (query 1 to 256 bytes; limit 1 to 200, default 50) | `{messages: [Message], more: bool}`, newest first: the messages whose text or file name contains `query`, letter case ignored, in one conversation or in all. Bounded in size like `chat.history`; `more` says that there are others. The node opens its sealed rows one by one; there is no index in plain text |
 | `file.send` | `{contact, path}` | `{transfer, name, size, contact, id, state}` when the attempt ends. The file is an item of the conversation from the start (`id` is its `Message`, below). `state` is `delivered`, or `waiting` when the contact couldn't be reached or the transfer broke: the node keeps the item and sends it by itself when the contact shows up (like a pending message, `chat.state` events), which is not an error. An error when retrying can't help: the contact declined (the item is then `failed`), or a transfer of it broke 5 times. Waits up to 10 minutes if the contact's node asks its user first |
 | `file.retry` | `{contact, id}` | like `file.send`; sends a `waiting` or `failed` outgoing file item again now ("try now"), as the same item (`sending` again, with a new `transfer`). An error if the item is not such a file, its file is gone (it becomes `failed`), or it is being sent right now |
 | `file.accept` | `{transfer, accept: bool}` | `{transfer, accept}`; answers a `file.offer` event. An error if no such offer is waiting |
@@ -58,7 +61,7 @@ Default data directories (override with `--data`):
 | `events.subscribe` | none | `{}`, then `event` notifications on this connection until it closes |
 
 ```
-Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool}
+Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, unread: int}
 Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text, file?: File}
           state: "pending" or "delivered" (outgoing), "received" (incoming);
                  file items: "sending", then "delivered", "waiting" or "failed" (outgoing), "received" (incoming)
@@ -130,6 +133,8 @@ the first character, matched without regard to ASCII case in this table. Anythin
 | `application/vnd.rar` | `rar` |
 | `application/vnd.android.package-archive` | `apk` |
 
+`unread` counts the incoming messages after the last one marked with `chat.read` (at most 1000).
+
 `online` is what this node knows about its own link to the contact; nothing is announced to anyone. Go: a libp2p
 connection to it is open (direct or relayed). Python, which has one connection per stream: a stream with it succeeded
 in the last 120 seconds.
@@ -167,7 +172,9 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `contact.added` | `contact: Contact` |
 | `contact.removed` | `contact: Contact` |
 | `contact.presence` | `contact: short, online: bool`, when this node's link to a contact comes or goes |
-| `chat.message` | `message: Message`, `name` (incoming) |
+| `chat.message` | `message: Message`, `name` (incoming), and `unread`, the contact's count with it |
+| `chat.read` | `contact: short, unread: int`, when a client marked messages read |
+| `chat.deleted` | `contact: short, id, unread: int`, when a message was deleted on this device |
 | `chat.sent` | `message: Message`, when the user sent it (usually `pending` until the ACK) |
 | `chat.state` | `message: Message`, when an outgoing message changed state (it was delivered) |
 | `file.offer` | `transfer, contact, name, size`, and `from` (the contact's name): an incoming file above 25 MiB waits for `file.accept`, at most 10 minutes, then is declined |

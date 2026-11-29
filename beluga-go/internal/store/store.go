@@ -35,6 +35,9 @@ type Contact struct {
 	AddedAt int64    `json:"added_at"`
 	// Verified: the user compared the safety number (spec §1.2). Rows sealed before it existed read as false.
 	Verified bool `json:"verified,omitempty"`
+	// ReadSeq is the last message of the conversation that the user saw, by its place in the store (local only, never a
+	// receipt). Nil in rows sealed before it existed.
+	ReadSeq *int64 `json:"read_seq,omitempty"`
 }
 
 // NodeID returns SHA-256(pub).
@@ -59,11 +62,13 @@ type Store struct {
 	db  *sql.DB
 	k   keys
 
-	mu       sync.Mutex
-	contacts map[string]*Contact // guarded by mu; key is the hex public key
-	invites  []*invite.Invite    // guarded by mu
-	profile  profile             // guarded by mu
-	settings Settings            // guarded by mu
+	mu         sync.Mutex
+	maxDeleted int                 // deleted messages remembered per conversation; tests lower it
+	contacts   map[string]*Contact // guarded by mu; key is the hex public key
+	unread     map[string]int      // guarded by mu; counts by contact, dropped when they may have changed
+	invites    []*invite.Invite    // guarded by mu
+	profile    profile             // guarded by mu
+	settings   Settings            // guarded by mu
 }
 
 // Settings are this node's local preferences, kept in the store so they survive restarts. Nothing here is sent to
@@ -91,12 +96,16 @@ func Open(ctx context.Context, dir string, key []byte) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, db: db, k: k, contacts: map[string]*Contact{}}
+	s := &Store{dir: dir, db: db, k: k, contacts: map[string]*Contact{}, unread: map[string]int{}, maxDeleted: maxDeletedMarks}
 	if err := s.load(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	if err := s.migrateJSON(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.markUpgraded(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -375,6 +384,9 @@ func (s *Store) Put(ctx context.Context, c Contact) error {
 			c.AddedAt = old.AddedAt
 		}
 		c.Verified = c.Verified || old.Verified
+		c.ReadSeq = old.ReadSeq
+	} else {
+		c.ReadSeq = new(int64)
 	}
 	if c.Name == "" {
 		c.Name = c.Short()
@@ -519,9 +531,13 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM deleted WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	delete(s.unread, k)
 	delete(s.contacts, k)
 	return nil
 }

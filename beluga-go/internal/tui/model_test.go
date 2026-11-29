@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ type fakeNode struct {
 	removed  []string
 	files    []string
 	accepted []bool
+	read     []string
 	verified bool
 }
 
@@ -64,6 +66,8 @@ func (f *fakeNode) Call(method string, params, out any) error {
 	case "contact.add":
 		f.added = append(f.added, fmt.Sprint(params.(map[string]any)["uri"]))
 		res = Contact{Short: "cccc3333", Name: "carol"}
+	case "chat.read":
+		f.read = append(f.read, fmt.Sprint(params.(map[string]any)["contact"]))
 	case "chat.send":
 		p := params.(map[string]any)
 		f.sent = append(f.sent, fmt.Sprint(p["text"]))
@@ -134,6 +138,19 @@ func TestModelLoadsSendsAndCountsUnread(t *testing.T) {
 	if m.unread["bbbb2222"] != 1 {
 		t.Fatalf("unread: %v", m.unread)
 	}
+	// Another app of the same node read it, and deleted a message here.
+	m.event(eventMsg{"type": "chat.read", "contact": "bbbb2222", "unread": 0.0})
+	if m.unread["bbbb2222"] != 0 {
+		t.Fatalf("unread after chat.read: %v", m.unread)
+	}
+	m.event(eventMsg{"type": "chat.deleted", "contact": "aaaa1111", "id": last.ID, "unread": 0.0})
+	if len(m.hist["aaaa1111"]) != 1 || strings.Contains(m.vp.View(), "hello alice") {
+		t.Fatal("a deleted message is still shown")
+	}
+	if !slices.Contains(f.read, "aaaa1111") {
+		t.Fatalf("the node wasn't told what was read: %v", f.read)
+	}
+	m.event(eventMsg{"type": "chat.message", "message": map[string]any{"id": "x2", "contact": "bbbb2222", "text": "yo", "state": "received"}})
 	if !strings.Contains(m.View().Content, "1 new") {
 		t.Fatal("unread badge not drawn")
 	}

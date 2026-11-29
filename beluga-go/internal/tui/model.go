@@ -255,6 +255,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case contactsMsg:
 		cur, _ := m.selected()
 		m.contacts = []Contact(msg)
+		for _, c := range m.contacts { // the node keeps the counts; openSelected clears the open one
+			m.unread[c.Short] = c.Unread
+		}
 		m.sel = 0
 		for i, c := range m.contacts {
 			if c.Short == cur.Short {
@@ -590,9 +593,18 @@ func (m *Model) openSelected() tea.Cmd {
 	}
 	m.refresh(true)
 	if m.loaded[c.Short] {
+		return markRead(m.api, c.Short)
+	}
+	return tea.Batch(loadHistory(m.api, c.Short), markRead(m.api, c.Short))
+}
+
+// markRead tells the node that the user sees a conversation, so its other apps and the next start know. Best effort: an
+// older node doesn't know the call.
+func markRead(a API, short string) tea.Cmd {
+	return func() tea.Msg {
+		_ = a.Call("chat.read", map[string]any{"contact": short}, nil)
 		return nil
 	}
-	return loadHistory(m.api, c.Short)
 }
 
 // upsert adds a message to its conversation, or replaces the one with the same ID (a state change).
@@ -630,8 +642,21 @@ func (m *Model) event(e eventMsg) tea.Cmd {
 		}
 		m.refresh(msg.Contact == c.Short && m.vp.AtBottom())
 		if typ == "chat.message" {
-			return m.newMessage(msg, e)
+			notice := m.newMessage(msg, e)
+			if msg.Contact == c.Short {
+				return tea.Batch(notice, markRead(m.api, c.Short))
+			}
+			return notice
 		}
+	case "chat.read", "chat.deleted": // another app of this node
+		short, _ := e["contact"].(string)
+		n, _ := e["unread"].(float64)
+		m.unread[short] = int(n)
+		if id, _ := e["id"].(string); typ == "chat.deleted" {
+			m.hist[short] = slices.DeleteFunc(m.hist[short], func(x Message) bool { return x.ID == id })
+		}
+		c, _ := m.selected()
+		m.refresh(short == c.Short && m.vp.AtBottom())
 	case "file.offer":
 		str := func(k string) string { s, _ := e[k].(string); return s }
 		size, _ := e["size"].(float64)

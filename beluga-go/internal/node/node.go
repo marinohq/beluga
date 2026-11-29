@@ -958,7 +958,7 @@ func (n *Node) serveChat(s stream, pub []byte) error {
 		if c, ok := n.store.Get(pub); ok {
 			name = c.Name
 		}
-		n.events.emit("chat.message", Event{"message": m.Public(), "name": name})
+		n.events.emit("chat.message", Event{"message": m.Public(), "name": name, "unread": n.unread(pub)})
 		return nil
 	}, func(hints []string) {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
@@ -1059,7 +1059,7 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if c, ok := n.store.Get(pub); ok {
 		name = c.Name
 	}
-	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name})
+	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
 	return err
 }
 

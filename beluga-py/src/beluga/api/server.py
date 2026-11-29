@@ -28,6 +28,7 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR, FILE
 # One chat.history answer holds at most this many messages and bytes of them, so that it always
 # fits in MAX_LINE (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
 MAX_HISTORY, MAX_HISTORY_BYTES = 1000, 900 << 10
+MAX_SEARCH, MAX_QUERY = 200, 256  # chat.search: messages, bytes
 TTL_MIN, TTL_MAX = 60, 30 * 86_400
 
 
@@ -120,6 +121,24 @@ async def _chat_history(node: Node, p: dict[str, Any]) -> Any:
     return {"messages": ms, "more": more}
 
 
+async def _chat_read(node: Node, p: dict[str, Any]) -> Any:
+    return node.read_chat(_str(p, "contact"), _str(p, "id", required=False))
+
+
+async def _chat_delete(node: Node, p: dict[str, Any]) -> Any:
+    return node.delete_message(_str(p, "contact"), _str(p, "id"))
+
+
+async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
+    query, limit = _str(p, "query"), p.get("limit", 50)
+    if len(query.encode()) > MAX_QUERY:
+        raise RpcError(INVALID_PARAMS, f"query: expected 1..{MAX_QUERY} bytes")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_SEARCH:
+        raise RpcError(INVALID_PARAMS, f"limit: expected 1..{MAX_SEARCH}")
+    ms, more = node.search(_str(p, "contact", required=False), query, limit, MAX_HISTORY_BYTES)
+    return {"messages": ms, "more": more}
+
+
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
     path = await asyncio.to_thread(Path(_str(p, "path")).expanduser)
     return await node.send_file(_str(p, "contact"), path)
@@ -193,6 +212,9 @@ METHODS: dict[str, Handler] = {
     "nearby.set": _nearby_set,
     "chat.send": _chat_send,
     "chat.history": _chat_history,
+    "chat.read": _chat_read,
+    "chat.delete": _chat_delete,
+    "chat.search": _chat_search,
     "file.send": _file_send,
     "file.retry": _file_retry,
     "file.accept": _file_accept,

@@ -63,7 +63,11 @@ This page explains, in plain words, what happens to your data. It is not a legal
   (camera names often contain the date and time) goes with it. Photos the Android app re-encodes get a neutral name.
 - **Pictures from contacts are shown in the chat by themselves** (up to 25 MiB arrive without asking), so your
   device decodes them. Beluga checks the file's real type and size first and never displays SVG.
-- Message history is kept until you delete the data folder. Messages to a friend who is offline wait on your device
+- You can delete a message on your device. The other side keeps its copy, and a file on disk stays. Beluga remembers only
+  a keyed hash of the deleted message's ID, so that a resent copy doesn't come back. Which messages you have seen is kept
+  on your device for the unread counts; nobody is told. Searching opens your encrypted messages in memory and writes
+  nothing.
+- Message history is kept until you delete it or the data folder. Messages to a friend who is offline wait on your device
   and go when they come back, as long as your node is running.
 - A **shared folder** is off until you set one and allow a contact. Allowed contacts see the names, sizes and dates
   of everything in it and can download any file in it.

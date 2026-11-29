@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import itertools
 import json
 import logging
 import os
@@ -114,6 +115,8 @@ class Message:
     # A file item (local-api.md): {name, size, path, transfer}; text is "". Outgoing file items are
     # "sending", then "delivered" or "failed".
     file: dict[str, Any] | None = None
+    # Arrival order over all conversations (Go: the store's sequence number).
+    order: int = field(default_factory=itertools.count(1).__next__, compare=False)
 
     def public(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -186,6 +189,7 @@ class Node:
     _server: asyncio.Server | None = field(default=None, init=False)
     _subs: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set, init=False)
     _history: dict[bytes, list[Message]] = field(default_factory=dict, init=False)
+    _unread: dict[bytes, list[bytes]] = field(default_factory=dict, init=False)  # IDs, oldest first
     _port: int = field(default=0, init=False)
     _lan: LanBeacon | None = field(default=None, init=False)
     _lan_hints: dict[bytes, tuple[str, float]] = field(default_factory=dict, init=False)
@@ -587,6 +591,8 @@ class Node:
         try:
             await chat.send_hints(stream, self.hints)
             for m in ms:
+                if self._find_message(c.pub, m.id) is None:
+                    continue  # deleted meanwhile
                 await chat.send_with_id(stream, m.id, ChatMsg(m.text, m.sent_at_ms))
                 self._set_state(m, "delivered")
         finally:
@@ -612,6 +618,79 @@ class Node:
                 return
             self._outbox.done(pub)
             self._outbox.spawn(self._retry_files(pub))  # messages first, then files
+
+    def _on_incoming(self, m: Message) -> None:
+        self._record(m)
+        self._unread.setdefault(m.contact, []).append(m.id)
+        self._announce(m)
+
+    def _announce(self, m: Message) -> None:
+        c = self.store.contact(m.contact)
+        self.emit(
+            "chat.message",
+            message=m.public(),
+            name=c.name if c else "",
+            unread=len(self._unread.get(m.contact, [])),
+        )
+
+    # What the user does with a conversation on this device: nothing here goes on the wire.
+    def read_chat(self, ref: str, mid: str) -> dict[str, Any]:
+        """The user saw the conversation up to a message ("" for all of it). Not a read receipt:
+        only this node's own clients learn it."""
+        c = self._contact(ref)
+        h = self._history.get(c.pub, [])
+        upto = len(h) - 1
+        if mid:
+            upto = next((i for i, m in enumerate(h) if m.id.hex() == mid), -1)
+            if upto < 0:
+                raise NodeError("no such message")
+        seen = {m.id for m in h[: upto + 1]}
+        left = [i for i in self._unread.get(c.pub, []) if i not in seen] if mid else []
+        self._unread[c.pub] = left
+        self.emit("chat.read", contact=c.short, unread=len(left))
+        return {"contact": c.short, "unread": len(left)}
+
+    def delete_message(self, ref: str, mid: str) -> dict[str, Any]:
+        """Remove a message from this device. A pending one doesn't go any more; a file on disk
+        stays. The contact's copy is theirs."""
+        c = self._contact(ref)
+        h = self._history.get(c.pub, [])
+        m = next((m for m in h if m.id.hex() == mid), None)
+        if m is None:
+            raise NodeError("no such message")
+        if m.id in self._sending_items:
+            raise NodeError("that file is being sent right now")
+        h.remove(m)
+        unread = self._unread.get(c.pub, [])
+        if m.id in unread:
+            unread.remove(m.id)
+        self.emit("chat.deleted", contact=c.short, id=mid, unread=len(unread))
+        return {"contact": c.short, "id": mid, "deleted": True}
+
+    def search(
+        self, ref: str, query: str, limit: int, max_bytes: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The messages whose text or file name contains `query` (letter case ignored), newest
+        first, in one conversation or (ref "") in all, bounded like history_page. Also whether there
+        are more."""
+        pubs = [self._contact(ref).pub] if ref else list(self._history)
+        q = query.lower()
+        hits = [
+            m
+            for p in pubs
+            for m in self._history.get(p, [])
+            if q in m.text.lower() or (m.file is not None and q in m.file["name"].lower())
+        ]
+        hits.sort(key=lambda m: m.order, reverse=True)
+        page: list[dict[str, Any]] = []
+        size = 0
+        for m in hits:
+            d = m.public()
+            size += len(json.dumps(d, separators=(",", ":"))) + 1
+            if len(page) == limit or (page and size > max_bytes):
+                return page, True
+            page.append(d)
+        return page, False
 
     def _wait(self, pub: bytes) -> None:
         """Schedule the next attempt; a contact that was removed meanwhile is not scheduled."""
@@ -839,6 +918,7 @@ class Node:
         permission. Its streams are refused from then on; it can return only with a new invite."""
         c = self.store.remove_contact(self._contact(ref).pub)
         self._history.pop(c.pub, None)
+        self._unread.pop(c.pub, None)
         self._outbox.done(c.pub)
         self.presence.forget(c.pub)
         self._chat_budgets.forget(c.pub)
@@ -850,8 +930,11 @@ class Node:
         return {"contact": c.short, "name": c.name, "removed": True}
 
     def view(self, c: Contact) -> dict[str, Any]:
-        """API view of a contact: Contact.public() plus "online" (spec/local-api.md)."""
-        return c.public() | {"online": self.presence.online(c.pub)}
+        """API view of a contact: Contact.public() plus "online" and "unread" (local-api.md)."""
+        return c.public() | {
+            "online": self.presence.online(c.pub),
+            "unread": len(self._unread.get(c.pub, [])),
+        }
 
     def _presence_changed(self, pub: bytes, online: bool) -> None:
         c = self.store.contact(pub)
@@ -1167,10 +1250,7 @@ class Node:
             raise ConnectionAbortedError("removed meanwhile")
         if not self._seen.first_sighting(peer, mid):
             return  # a retry whose ACK was lost: chat.serve ACKs it again, we record it once
-        m = Message(mid, peer, False, msg.text, msg.sent_at_ms)
-        self._record(m)
-        c = self.store.contact(peer)
-        self.emit("chat.message", message=m.public(), name=c.name if c else "")
+        self._on_incoming(Message(mid, peer, False, msg.text, msg.sent_at_ms))
 
     async def _serve_filex(self, stream: SecureStream) -> None:
         async with asyncio.timeout(filex.STEP_TIMEOUT):
@@ -1263,6 +1343,7 @@ class Node:
                 file={"name": path.name, "size": offer.size, "path": str(path), "transfer": tid},
             )
             self._record(item)
+            self._unread.setdefault(item.contact, []).append(item.id)
             kept.append(item)
 
         try:
@@ -1291,8 +1372,7 @@ class Node:
             path=str(got.path),
             id=item.id.hex(),
         )
-        c = self.store.contact(stream.peer_pub)
-        self.emit("chat.message", message=item.public(), name=c.name if c else "")
+        self._announce(item)
 
     async def _serve_share(self, stream: SecureStream, first: Any) -> None:
         tid = secrets.token_hex(8)

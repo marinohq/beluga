@@ -46,6 +46,8 @@ type Event struct {
 	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
 	Online  bool            `json:"online,omitempty"`
 	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
+	ID      string          `json:"id,omitempty"`      // chat.deleted
+	Unread  int             `json:"unread"`            // chat.message, chat.read, chat.deleted: the contact's count now
 	Name    string          `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
 	Error   string          `json:"error,omitempty"`   // node.stopped, file.error
 
@@ -195,6 +197,14 @@ func convert(raw map[string]any) (Event, bool) {
 		e.Message = &m // Forward cleans it (track)
 		name, _ := raw["name"].(string)
 		e.Name = client.Clean(name, false)
+		e.Unread = int(num(raw["unread"]))
+	case "chat.read", "chat.deleted":
+		e.Short, _ = raw["contact"].(string)
+		e.ID, _ = raw["id"].(string)
+		e.Unread = int(num(raw["unread"]))
+		if !shortRe.MatchString(e.Short) || (t == "chat.deleted" && !idRe.MatchString(e.ID)) {
+			return e, false
+		}
 	case "file.offer", "file.started", "file.progress", "file.done", "file.failed":
 		e.Transfer, _ = raw["transfer"].(string)
 		if !transferRe.MatchString(e.Transfer) {

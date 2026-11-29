@@ -22,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Android sends photos without their metadata:** JPEG, PNG, WebP and (Android 9+) HEIC are resized to 2048 px on the long edge
   and re-encoded, which drops EXIF (location, camera, time). Picking a file no longer copies it on the main thread,
   and leaving the chat no longer stops a send.
+- **Unread counts, deleting and search** (local API, both nodes; nothing on the wire): `Contact.unread` and `chat.read` keep
+  what the user has seen in the node, so counts survive a restart and agree between apps; `chat.delete` removes a message
+  from this device only; `chat.search` finds text and file names without an index in plain text. Events `chat.read` and
+  `chat.deleted`. The terminal app uses the counts.
 
 ### Security
 
