@@ -515,3 +515,119 @@ func TestForget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Only an ID that Beluga made names a key: not another program's or another folder's entry, however keyring.id got there.
+func TestForeignIDIsNotUsed(t *testing.T) {
+	t.Parallel()
+	made := "beluga-" + strings.Repeat("a", 32)
+	for _, id := range []string{"other program", "", "/home/ana/.beluga", made + "\n", "x" + made, strings.ToUpper(made)} {
+		f, dir := newFake(), t.TempDir()
+		f.m[id] = "its passphrase"
+		saveIdentity(t, dir, "its passphrase")
+		writeIDFile(t, dir, id)
+		if k, err := Resolve(context.Background(), f, dir, nil); !errors.Is(err, ErrKeyMissing) {
+			t.Fatalf("%q: %+v %v", id, k, err)
+		}
+	}
+	f, dir := newFake(), t.TempDir() // and a right one does
+	f.m[made] = "its passphrase"
+	saveIdentity(t, dir, "its passphrase")
+	writeIDFile(t, dir, made)
+	if k, err := Resolve(context.Background(), f, dir, nil); err != nil || k.Source != FromKeyring {
+		t.Fatalf("%+v %v", k, err)
+	}
+}
+
+func writeIDFile(t *testing.T, dir, id string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, idFile), []byte(id), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A first start that was cut off before the identity, whose key can't be read now: the node starts unprotected without
+// making a second key, and the record goes. It would look like an unfinished identity.protect once the key can be read.
+func TestUnreadableKeyOfACutOffStart(t *testing.T) {
+	t.Parallel()
+	f, dir := newFake(), t.TempDir()
+	if _, err := NewKey(context.Background(), f, dir); err != nil {
+		t.Fatal(err)
+	}
+	f.getErr = errors.New("not now")
+	if k, err := Resolve(context.Background(), f, dir, nil); err != nil || k.Source != None || f.sets != 1 {
+		t.Fatalf("%+v %v, %d sets", k, err, f.sets)
+	}
+	saveIdentity(t, dir, "") // what the node does next
+	f.getErr = nil
+	if k, err := Resolve(context.Background(), f, dir, nil); err != nil || k.Source != None || len(k.Passphrase) != 0 {
+		t.Fatalf("%+v %v", k, err)
+	}
+}
+
+// An empty entry is no key: nothing is "protected" with an empty passphrase.
+func TestEmptyEntryIsNoKey(t *testing.T) {
+	t.Parallel()
+	f, dir := newFake(), t.TempDir()
+	if _, err := NewKey(context.Background(), f, dir); err != nil {
+		t.Fatal(err)
+	}
+	f.m[f.lastData] = ""
+	if k, err := Resolve(context.Background(), f, dir, nil); err != nil || len(k.Passphrase) < 32 || k.Source != FromKeyring {
+		t.Fatalf("%+v %v", k, err)
+	}
+}
+
+// The record must be on the disk before a key is stored for it: if that fails, there is no key.
+func TestRecordIsSynced(t *testing.T) { // not parallel: changes syncFile
+	defer func(f func(*os.File) error) { syncFile = f }(syncFile)
+	syncFile = func(*os.File) error { return errors.New("disk") }
+	f, dir := newFake(), t.TempDir()
+	if k, err := Resolve(context.Background(), f, dir, nil); err != nil || k.Source != None || f.sets != 0 {
+		t.Fatalf("%+v %v, %d sets", k, err, f.sets)
+	}
+	if des, err := os.ReadDir(dir); err != nil || len(des) != 0 {
+		t.Fatalf("left %v %v", des, err)
+	}
+}
+
+// What a crash left of a record that was being written goes with the next one: it holds no key, and none was made for it.
+// A young one may be another process's; anything else in the folder may be somebody's.
+func TestOldTempRecordsGo(t *testing.T) {
+	t.Parallel()
+	dir, id := t.TempDir(), "beluga-"+strings.Repeat("b", 32)
+	keep := map[string]string{".keyring-young": id, ".keyring-other": "something", ".identity-1": id, "keyring-2": id}
+	for name, text := range keep {
+		writeOld(t, dir, name, text)
+	}
+	if err := os.Chtimes(filepath.Join(dir, ".keyring-young"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".keyring-dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeOld(t, dir, ".keyring-1", id)
+	writeOld(t, dir, ".keyring-2", "") // stopped before it was written
+	if _, err := NewKey(context.Background(), newFake(), dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		".keyring-1": false, ".keyring-2": false, ".keyring-young": true, ".keyring-other": true,
+		".identity-1": true, "keyring-2": true, ".keyring-dir": true, idFile: true,
+	} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func writeOld(t *testing.T, dir, name, text string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+}

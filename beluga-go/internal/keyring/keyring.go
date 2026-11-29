@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -112,22 +113,30 @@ const idFile = "keyring.id"
 var validID = regexp.MustCompile(`^beluga-[0-9a-f]{32}$`)
 
 func readID(dir string) (string, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, idFile)) //nolint:gosec // inside the node's own data directory
+	path := filepath.Join(dir, idFile)
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > 64 { // a pipe would block the start
+		return "", false
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the node's own data directory
 	id := string(b)
 	return id, err == nil && validID.MatchString(id)
 }
+
+// syncFile is replaced by a test.
+var syncFile = (*os.File).Sync
 
 // writeID writes the file so that it survives a crash, before anything depends on it.
 func writeID(dir, id string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("keyring: %w", err)
 	}
+	dropTemps(dir)
 	f, err := os.CreateTemp(dir, ".keyring-*")
 	if err != nil {
 		return fmt.Errorf("keyring: %w", err)
 	}
 	_, err = f.WriteString(id)
-	err = errors.Join(err, f.Sync(), f.Close())
+	err = errors.Join(err, syncFile(f), f.Close())
 	if err == nil {
 		err = os.Rename(f.Name(), filepath.Join(dir, idFile))
 	}
@@ -136,6 +145,31 @@ func writeID(dir, id string) error {
 		return fmt.Errorf("keyring: %w", err)
 	}
 	return nil
+}
+
+// tempAge is how old a temporary file of writeID is when nobody is writing it any more.
+const tempAge = 24 * time.Hour
+
+// dropTemps removes what a crash left of writeID. Nothing refers to the ID in such a file, and no key was made for it: the
+// key is stored after the rename. A file with anything else in it stays.
+func dropTemps(dir string) {
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, de := range des {
+		if !strings.HasPrefix(de.Name(), ".keyring-") {
+			continue
+		}
+		name := filepath.Join(dir, de.Name())
+		fi, err := os.Lstat(name)
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > 64 || time.Since(fi.ModTime()) < tempAge {
+			continue
+		}
+		if b, err := os.ReadFile(name); err == nil && (len(b) == 0 || validID.Match(b)) { //nolint:gosec // as above
+			_ = os.Remove(name)
+		}
+	}
 }
 
 func dropID(dir string) { _ = os.Remove(filepath.Join(dir, idFile)) }

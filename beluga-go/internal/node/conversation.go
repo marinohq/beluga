@@ -20,8 +20,8 @@ func (n *Node) ReadChat(ctx context.Context, ref, id string) (map[string]any, er
 	}
 	var mid []byte
 	if id != "" {
-		if mid, err = hex.DecodeString(id); err != nil {
-			return nil, userErr("no such message")
+		if mid, err = messageID(id); err != nil {
+			return nil, err
 		}
 	}
 	unread, err := n.store.MarkRead(ctx, c.Pub, mid)
@@ -36,6 +36,15 @@ func (n *Node) ReadChat(ctx context.Context, ref, id string) (map[string]any, er
 	return out, nil
 }
 
+// messageID reads an ID as the node gives them out: lower-case hex, one way to write each.
+func messageID(id string) ([]byte, error) {
+	b, err := hex.DecodeString(id)
+	if err != nil || hex.EncodeToString(b) != id {
+		return nil, userErr("no such message")
+	}
+	return b, nil
+}
+
 // DeleteMessage removes a message from this device. A pending message or waiting file doesn't go any more; a file on
 // disk stays. The contact's copy is theirs.
 func (n *Node) DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error) {
@@ -43,11 +52,15 @@ func (n *Node) DeleteMessage(ctx context.Context, ref, id string) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	mid, err := hex.DecodeString(id)
+	mid, err := messageID(id)
 	if err != nil {
-		return nil, userErr("no such message")
+		return nil, err
 	}
 	if !n.claimItem(mid) {
+		// A file that is being sent, or a message that another call deletes right now.
+		if m, err := n.store.GetMessage(ctx, c.Pub, mid); err != nil || m.File == nil || !m.Outgoing {
+			return nil, userErr("no such message")
+		}
 		return nil, userErr("that file is being sent right now")
 	}
 	defer n.releaseItem(mid)

@@ -35,8 +35,18 @@ object Passphrase {
         }
         val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val pass = Base64.encodeToString(raw, Base64.NO_WRAP)
-        prefs.edit().putString("sealed", seal(pass)).commit()
+        keep(seal(pass)) { prefs.edit().putString("sealed", it).commit() }
         return pass
+    }
+
+    /**
+     * Stores the sealed passphrase before anything is encrypted with it. SharedPreferences keeps a value in memory even
+     * when the disk is full, so one that could not be written is taken back: it would be gone at the next start.
+     */
+    internal fun keep(sealed: String, store: (String?) -> Boolean) {
+        if (store(sealed)) return
+        store(null)
+        throw BelugaError("This phone couldn't save the key that protects your messages. Free some space, then open Beluga again.")
     }
 
     private fun key(): SecretKey {

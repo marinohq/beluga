@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,10 @@ func TestUnreadAndRead(t *testing.T) {
 	}
 }
 
+func noSuchMessage(err error) bool {
+	return errors.Is(err, ErrUser) && strings.Contains(err.Error(), "no such message")
+}
+
 func TestDeleteMessageHere(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -75,6 +80,26 @@ func TestDeleteMessageHere(t *testing.T) {
 		t.Fatalf("deleted an item whose file is being sent: %v", err)
 	}
 	b.releaseItem(fid)
+	if !b.claimItem(m.ID) { // deleted by another call at the same time: there is no file in it
+		t.Fatal("claim")
+	}
+	if _, err := b.DeleteMessage(ctx, "alice", hex.EncodeToString(m.ID)); !noSuchMessage(err) {
+		t.Fatalf("%v", err)
+	}
+	b.releaseItem(m.ID)
+	// IDs are lower-case hex, as the node gives them out (both nodes).
+	for _, id := range []string{hex.EncodeToString(m.ID), f["id"].(string)} {
+		up := strings.ToUpper(id)
+		if up == id {
+			continue // digits only
+		}
+		if _, err := b.DeleteMessage(ctx, "alice", up); !noSuchMessage(err) {
+			t.Fatalf("%v", err)
+		}
+		if _, err := b.ReadChat(ctx, "alice", up); !noSuchMessage(err) {
+			t.Fatalf("%v", err)
+		}
+	}
 	for _, id := range []string{hex.EncodeToString(m.ID), f["id"].(string)} {
 		if r, err := b.DeleteMessage(ctx, "alice", id); err != nil || r["deleted"] != true || r["id"] != id {
 			t.Fatalf("%v %v", r, err)
