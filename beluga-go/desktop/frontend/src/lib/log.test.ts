@@ -76,3 +76,9 @@ it("knows when the log is at the bottom", () => {
   expect(atBottom({ scrollTop: 440, clientHeight: 400, scrollHeight: 900 })).toBe(true);
   expect(atBottom({ scrollTop: 400, clientHeight: 400, scrollHeight: 900 })).toBe(false);
 });
+
+it("starts a new run where the clock jumps back", () => {
+  const noon = at(2026, 11, 28);
+  const r = rows([msg(noon), msg(noon - 10 * 60_000), msg(noon - 9 * 60_000)], noon).filter((x) => x.kind === "msg");
+  expect(r.map((x) => x.kind === "msg" && x.cont)).toEqual([false, false, true]);
+});

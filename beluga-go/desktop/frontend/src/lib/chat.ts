@@ -174,7 +174,10 @@ export function displayName(c: Contact): string {
   return c.name.trim() || c.short;
 }
 
-/** Adds or replaces a message by ID, keeping the list ordered by send time. */
+/**
+ * Adds or replaces a message by ID. New ones go last: the node's history and its events are both in the order of arrival
+ * here. Not by send time, which is the sender's clock: one message from 2100 would stay below everything for good.
+ */
 export function upsertMessage(list: Message[], m: Message): Message[] {
   const i = list.findIndex((x) => x.id === m.id);
   if (i >= 0) {
@@ -182,11 +185,7 @@ export function upsertMessage(list: Message[], m: Message): Message[] {
     out[i] = m;
     return out;
   }
-  const out = [...list, m];
-  if (list.length > 0 && list[list.length - 1].sent_at_ms > m.sent_at_ms) {
-    out.sort((a, b) => a.sent_at_ms - b.sent_at_ms);
-  }
-  return out;
+  return [...list, m];
 }
 
 /** Applies one node event and returns the new state (the input is not changed). */

@@ -36,7 +36,7 @@ export function dayLabel(ms: number, now: number, locale?: string): string {
 }
 
 const sameRun = (a: Message | undefined, b: Message | undefined) =>
-  !!a && !!b && a.outgoing === b.outgoing && b.sent_at_ms - a.sent_at_ms < RUN_MS && startOfDay(a.sent_at_ms) === startOfDay(b.sent_at_ms);
+  !!a && !!b && a.outgoing === b.outgoing && Math.abs(b.sent_at_ms - a.sent_at_ms) < RUN_MS && startOfDay(a.sent_at_ms) === startOfDay(b.sent_at_ms);
 
 const settled = (m: Message) => !m.outgoing || m.state === "delivered";
 

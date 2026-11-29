@@ -31,11 +31,13 @@ describe("chat state", () => {
       .toEqual([bob.short, alice.short, "c"]);
   });
 
-  it("upserts by ID and keeps send order", () => {
-    let l = upsertMessage([], msg("m2", 20));
-    l = upsertMessage(l, msg("m1", 10));
-    l = upsertMessage(l, msg("m2", 20, { state: "delivered" }));
-    expect(l.map((m) => [m.id, m.state])).toEqual([["m1", "received"], ["m2", "delivered"]]);
+  it("upserts by ID in the order of arrival, whatever the sender's clock says", () => {
+    let l = upsertMessage([], msg("m1", 20));
+    l = upsertMessage(l, msg("from2100", Date.UTC(2100, 0)));
+    l = upsertMessage(l, msg("m2", 30));
+    l = upsertMessage(l, msg("m3", 10));
+    l = upsertMessage(l, msg("m1", 20, { state: "delivered" }));
+    expect(l.map((m) => [m.id, m.state])).toEqual([["m1", "delivered"], ["from2100", "received"], ["m2", "received"], ["m3", "received"]]);
   });
 
   it("counts unread only for conversations not open", () => {
@@ -65,6 +67,10 @@ describe("chat state", () => {
     s = mergeHistory(s, alice.short, [msg("old", 10)]);
     expect(s.history[alice.short].map((m) => m.id)).toEqual(["old", "live"]);
     expect(s.loaded[alice.short]).toBe(true);
+    // The node's history is in order of arrival already, and stays so (QA S4).
+    let o = applyEvent(emptyState(), { type: "chat.message", message: msg("live", 30) });
+    o = mergeHistory(o, alice.short, [msg("from2100", Date.UTC(2100, 0)), msg("old", 10), msg("live", 30)]);
+    expect(o.history[alice.short].map((m) => m.id)).toEqual(["from2100", "old", "live"]);
   });
 
   it("upserts a contact (verify) and removes it with its conversation", () => {
