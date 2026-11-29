@@ -141,7 +141,7 @@ test("the other dialogs", async ({ page }) => {
 });
 
 test("protection, the reminder and the one-time code", async ({ page, context }) => {
-  type P = { stub: { answerProtect: (r: object) => void; answerRecovery: (r: object) => void } };
+  type P = { stub: { answerUnlock: (r: object) => void; answerProtect: (r: object) => void; answerRecovery: (r: object) => void } };
   const info = (protection: string) => ({ name: "Alice", short: "a", protection, backup_made: false });
   const open = async (p: Page, protection: string, more: object = {}) => {
     await chat(p, { protect: true, info: info(protection), ...more });
@@ -163,6 +163,13 @@ test("protection, the reminder and the one-time code", async ({ page, context })
   await page.getByRole("button", { name: "Protect now" }).click();
   await page.evaluate(() => (window as unknown as P).stub.answerProtect({ ok: false, message: "The disk is full.", unchanged: true }));
   await inEveryTheme(page, "failed");
+  const l = await context.newPage();
+  await start(l, { contacts: people, protect: true, info: info("key_missing") } as never);
+  await l.getByRole("button", { name: "Try again" }).click();
+  await l.evaluate(() => (window as unknown as P).stub.answerUnlock({ ok: false, locked: true }));
+  await l.getByRole("button", { name: "How to get back in" }).click();
+  await inEveryTheme(l, "locked");
+  await l.close();
   const p = await context.newPage();
   await chat(p, { protect: true, info: info("keyring") });
   await inEveryTheme(p, "nudge");

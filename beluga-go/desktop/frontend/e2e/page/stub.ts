@@ -1,7 +1,7 @@
 // Stands in for lib/node.ts: the real page and CSS with made-up data and no node, for what needs a browser but not two
 // people. A test sets window.stub before the page loads and drives it through window.stub afterwards.
-import type { Contact, Message, NodeEvent } from "../../src/lib/chat";
-import type { ProtectionActions, ProtectResult } from "../../src/lib/protection";
+import type { Contact, Message, NodeEvent, Page } from "../../src/lib/chat";
+import type { ProtectionActions, ProtectResult, UnlockResult } from "../../src/lib/protection";
 import { defaults, type Nearby, type Save, type Settings } from "../../src/lib/settings";
 
 export interface Stub {
@@ -22,6 +22,8 @@ export interface Stub {
   protectCalls?: (string | undefined)[];
   answerProtect?: (r: ProtectResult) => void;
   answerRecovery?: (r: { code: string } | null) => void;
+  unlockCalls?: (string | undefined)[];
+  answerUnlock?: (r: UnlockResult, info?: Record<string, unknown>) => void;
   refuse?: (message: string) => void;
 }
 const w = window as unknown as { stub: Stub };
@@ -29,6 +31,7 @@ const stub: Stub = (w.stub ??= {});
 stub.saved = [];
 stub.copied = [];
 stub.protectCalls = [];
+stub.unlockCalls = [];
 
 export interface Info {
   name: string;
@@ -42,7 +45,11 @@ let listener: (e: NodeEvent) => void = () => {};
 stub.emit = (e) => listener(e);
 
 export const info = async (): Promise<Info> => me;
-export const contacts = async (): Promise<Contact[]> => stub.contacts ?? [];
+const locked = () => (me as unknown as { protection?: string }).protection === "key_missing";
+export async function contacts(): Promise<Contact[]> {
+  if (locked()) throw new Error("the key is missing");
+  return stub.contacts ?? [];
+}
 export const history = async (short: string): Promise<Message[]> => stub.history?.[short] ?? [];
 let seq = 0;
 export const send = async (short: string, text: string): Promise<Message> => ({
@@ -109,6 +116,10 @@ const wait = <T>(give: (answer: (v: T) => void) => void) =>
   });
 export const protectionActions: ProtectionActions = stub.protect
   ? {
+      unlock: (pass) => (
+        stub.unlockCalls!.push(pass),
+        wait<UnlockResult>((a) => (stub.answerUnlock = (r, i) => (i && (me = { ...me, ...i }), a(r))))
+      ),
       protect: (pass) => (stub.protectCalls!.push(pass), wait<ProtectResult>((a) => (stub.answerProtect = a))),
       saveRecovery: () => wait<{ code: string } | null>((a) => (stub.answerRecovery = a)),
     }

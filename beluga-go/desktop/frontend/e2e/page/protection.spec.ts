@@ -158,3 +158,53 @@ test("first run on a computer that isn't protected", async ({ page }) => {
     await expect(p.locator(".welcome-protect")).toHaveCount(0);
   }
 });
+
+test("locked messages: try again, a passphrase, and the way back in", async ({ page }) => {
+  await open(page, "key_missing");
+  const c = page.getByRole("region", { name: "Protection" });
+  await expect(c).toContainText("Your messages are locked");
+  await expect(page.locator(".banner, .sidebar, .nudge")).toHaveCount(0); // no contacts to ask for, so no error either
+  const pass = c.getByLabel("Passphrase, if you chose one");
+  await expect(pass).toBeFocused();
+  // The computer's own password prompt took too long: nothing typed here.
+  await page.keyboard.press("Enter");
+  await expect(c).toContainText("Opening your messages…");
+  await c.evaluate((e) => e.querySelector("form")?.requestSubmit()); // a second Enter
+  await drive(page, (s) => s.answerUnlock!({ ok: false, locked: true }));
+  await expect(c.getByRole("alert")).toHaveText("Still locked: this computer didn't give Beluga the key.");
+  await expect(pass).toBeFocused();
+  await c.getByRole("button", { name: "How to get back in" }).press("Enter");
+  await expect(c).toContainText("restore it with its code");
+  expect(await at_(page)).toBe("How to get back in");
+  await pass.fill("wrong words here");
+  await c.getByRole("button", { name: "Try again" }).click();
+  await drive(page, (s) => s.answerUnlock!({ ok: false, locked: true }));
+  await expect(c.getByRole("alert")).toHaveText("That passphrase doesn't open them.");
+  await c.getByRole("button", { name: "Try again" }).click();
+  await drive(page, (s) => s.answerUnlock!({ ok: false, locked: false, message: "The node didn't start." }));
+  await expect(c.getByRole("alert")).toHaveText("The node didn't start.");
+  await pass.fill("three calm whales");
+  await c.getByRole("button", { name: "Try again" }).click();
+  await drive(page, (s) => s.answerUnlock!({ ok: true }, { protection: "passphrase", backup_made: true }));
+  await expect(page.getByRole("navigation", { name: "Contacts" })).toContainText("Bob");
+  expect(await drive(page, (s) => s.unlockCalls)).toEqual([undefined, "wrong words here", "wrong words here", "three calm whales"]);
+  expect(await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("three calm");
+  expect(await at_(page)).not.toBe("BODY");
+  // Without the binding there is no "Try again", only the explanation.
+  const p = await page.context().newPage();
+  await open(p, "key_missing", { protect: false });
+  await expect(p.locator("main button")).toHaveText(["How to get back in"]);
+  await p.close();
+});
+
+test("the titles of the card line up with its text", async ({ page }) => {
+  for (const [state, title] of [["none", "Not protected"], ["keyring", "Protected"], ["key_missing", "Your messages are locked"]] as const) {
+    const p = await page.context().newPage();
+    await open(p, state);
+    if (state !== "key_missing") await card(p);
+    await p.waitForTimeout(250);
+    const x = (l: ReturnType<typeof p.locator>) => l.evaluate((e) => Math.round(e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)));
+    expect(await x(p.locator(".protect-main strong").first()), title).toBe(await x(p.locator(".protect-main p.small").first()));
+    await p.close();
+  }
+});

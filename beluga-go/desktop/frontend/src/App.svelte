@@ -5,6 +5,7 @@
   import Conversation from "./lib/Conversation.svelte";
   import Icon from "./lib/Icon.svelte";
   import InviteDialog from "./lib/InviteDialog.svelte";
+  import Locked from "./lib/Locked.svelte";
   import RemoveDialog from "./lib/RemoveDialog.svelte";
   import RenameDialog from "./lib/RenameDialog.svelte";
   import SettingsDialog from "./lib/SettingsDialog.svelte";
@@ -76,6 +77,7 @@
     changed: (p) => (protection = p),
     pending: () => settings.recovery_pending,
     remember: async (recovery_pending) => (settings = await node.saveSettings({ change: { recovery_pending } })),
+    opened: load,
   });
   let codeLost = $state(false); // at start: the last recovery code was never confirmed
   const reminder = $derived(showCodeReminder(protection, codeLost && settings.recovery_pending, protectionActions));
@@ -151,6 +153,32 @@
     }
   }
 
+  /** Everything the window starts with; again after locked messages were opened. */
+  async function load() {
+    try {
+      const [i, s] = await Promise.all([
+        node.info(),
+        node.settings().catch((e) => {
+          error = `Your settings couldn't be read, so Beluga shows its own for now. ${node.errorText(e)}`;
+          return { ...defaults, onboarded: true };
+        }),
+      ]);
+      settings = s;
+      codeLost = s.recovery_pending;
+      const p = readProtection(i);
+      // A node that can't open its data has no contacts to ask for.
+      const cs = p?.state === "key_missing" ? [] : await node.contacts();
+      me = i;
+      protection = p;
+      // Events may have added contacts while the list loaded; keep both.
+      const seen = new Set(cs.map((c) => c.short));
+      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
+      welcome = needsWelcome(s, st.contacts.length);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
   onMount(keepFocus);
   onMount(() => {
     const off = node.onEvent((e) => {
@@ -160,22 +188,7 @@
     });
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
     darkQuery.addEventListener("change", scheme);
-    Promise.all([node.info(), node.contacts(), node.settings().catch((e) => {
-        error = `Your settings couldn't be read, so Beluga shows its own for now. ${node.errorText(e)}`;
-        return { ...defaults, onboarded: true };
-      })])
-      .then(([i, cs, s]) => {
-        me = i;
-        protection = readProtection(i);
-        settings = s;
-        codeLost = s.recovery_pending;
-        // Events may have added contacts while the list loaded; keep both.
-        const seen = new Set(cs.map((c) => c.short));
-        st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
-        welcome = needsWelcome(s, st.contacts.length);
-      })
-      .catch((e) => (error = node.errorText(e)))
-      .finally(() => (ready = true));
+    load().finally(() => (ready = true));
     return () => {
       off();
       darkQuery.removeEventListener("change", scheme);
@@ -239,6 +252,8 @@
 
 {#if !ready}
   <p class="sr" role="status">Loading…</p>
+{:else if protection?.state === "key_missing"}
+  <Locked {protection} {flow} />
 {:else if welcome}
   <Welcome
     protection={flow.step === "working" ? "Locking your messages… Leave Beluga open." : firstRunLine(protection)}

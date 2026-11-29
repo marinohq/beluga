@@ -1,8 +1,8 @@
 // "Protect this computer" and saving a recovery file, from the first question to the one-time code. It belongs to the
 // app, not to the card that draws it: no tab change or redraw can lose work in progress, a passphrase or the code.
-import type { Protection, ProtectionActions } from "./protection";
+import { words, type Protection, type ProtectionActions } from "./protection";
 
-export type Step = "idle" | "confirm" | "passphrase" | "working" | "saving" | "done" | "failed" | "back-in" | "code";
+export type Step = "idle" | "confirm" | "passphrase" | "working" | "saving" | "done" | "failed" | "back-in" | "opening" | "code";
 
 interface Hooks {
   /** What the node reports now. */
@@ -11,6 +11,8 @@ interface Hooks {
   /** A recovery file was saved, but nobody said its code is written down. Only this flag is stored, never the code. */
   pending: () => boolean;
   remember: (pending: boolean) => Promise<unknown>;
+  /** The messages are open again: read what the node has now. */
+  opened?: () => Promise<unknown>;
 }
 
 const errorText = (e: unknown): string => (e && typeof e === "object" && "message" in e ? String(e.message) : String(e));
@@ -36,7 +38,7 @@ export class ProtectionFlow {
   }
 
   get busy(): boolean {
-    return this.step === "working" || this.step === "saving" || this.step === "code";
+    return this.step === "working" || this.step === "saving" || this.step === "opening" || this.step === "code";
   }
   get ready(): boolean {
     return this.passphrase.length >= 8 && this.passphrase === this.repeat;
@@ -106,6 +108,24 @@ export class ProtectionFlow {
       // The app couldn't tell what happened, so nothing is claimed about it.
       this.#failed(errorText(e), false);
     }
+  }
+
+  /** Locked messages: asks for the key again, or opens them with what was typed. */
+  async unlock() {
+    if (this.busy || !this.actions.unlock) return;
+    const pass = this.passphrase || undefined;
+    this.message = "";
+    this.step = "opening";
+    try {
+      const r = await this.actions.unlock(pass);
+      if (r.ok) {
+        this.#forget();
+        await this.#hooks.opened?.();
+      } else this.message = !r.locked ? r.message : pass ? words.wrongPassphrase : words.stillLocked;
+    } catch (e) {
+      this.message = errorText(e);
+    }
+    this.step = "idle";
   }
 
   async recovery() {

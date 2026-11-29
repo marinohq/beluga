@@ -24,8 +24,13 @@ export type ProtectResult =
   | { ok: false; needsPassphrase: true } // this computer can't keep the key for you
   | { ok: false; message: string; unchanged: boolean }; // unchanged: the node itself said that nothing changed
 
+/** The answer to "Try again" on locked messages. locked: no key, or the wrong passphrase; nothing else went wrong. */
+export type UnlockResult = { ok: true } | { ok: false; locked: true } | { ok: false; locked: false; message: string };
+
 /** What the page needs from the app. Without an action the card has no button for it. */
 export interface ProtectionActions {
+  /** In "key_missing": asks this computer for the key again, or opens with the passphrase. */
+  unlock?: (passphrase?: string) => Promise<UnlockResult>;
   protect?: (passphrase?: string) => Promise<ProtectResult>;
   /** Asks where to save, saves, and gives the code that opens the file; null when the user changed their mind. */
   saveRecovery?: () => Promise<{ code: string } | null>;
@@ -62,7 +67,7 @@ export function cardText(p: Protection): CardText {
       return {
         tone: "warn",
         title: "Your messages are locked",
-        body: "They are still on this computer, but Beluga can't find the key that opens them. This can happen after a reset or a move to a new account.",
+        body: "They are still on this computer, but Beluga couldn't get the key that opens them.",
         action: "back-in",
         label: "How to get back in",
       };
@@ -77,6 +82,10 @@ export const words = {
   code: "Write this code down and keep it away from this computer. The recovery file opens only with it, and Beluga can't show it again.",
   codeHolds: "Contacts and messages come back as they were when you saved the file. Anything after that, and the files you sent or received, is not in it.",
   copied: "Other apps on this computer can read what you copy.",
+  unlock: "If this computer asks for its password, type it there and try again. If you chose a passphrase for Beluga, type it here.",
+  opening: "If this computer asks for its password, type it there.",
+  stillLocked: "Still locked: this computer didn't give Beluga the key.",
+  wrongPassphrase: "That passphrase doesn't open them.",
   restore: "If you saved a recovery file, restore it with its code: your contacts and messages come back, up to when you saved it.",
   nudge: "If this computer is lost or reset, the file brings back your contacts and messages, up to when you saved it.",
   reminder: "Beluga closed before you said you wrote down its code, and that code can't be shown again. Save a new file, unless you have the code.",

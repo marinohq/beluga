@@ -310,6 +310,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .welcome h1 { font-size: var(--belu-text-4xl); }
 .welcome h1:focus { outline: none; }
 .welcome p { color: var(--muted); margin: 0; }
+.locked section { width: min(26rem, 100%); text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: var(--belu-space-4); }
 .welcome-emote { width: 7rem; height: 7rem; }
 .welcome-form { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; text-align: left; margin-top: 0.8rem; }
 .welcome-form input, .name-row input {
@@ -420,7 +421,7 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 .protect-actions { display: flex; gap: var(--belu-space-2); flex-wrap: wrap; }
 .protect-form { display: flex; flex-direction: column; gap: var(--belu-space-2); }
 .protect-form label { display: flex; flex-direction: column; gap: 0.4rem; font-size: var(--belu-text-sm); }
-.protect-form input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; }
+.protect-form input { min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; }
 .welcome-protect { display: flex; flex-wrap: wrap; align-items: center; gap: var(--belu-space-2) var(--belu-space-3); }
 .welcome-protect span { flex: 1 1 12rem; }
 .protect-actions + p { margin-top: var(--belu-space-2); }

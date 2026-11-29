@@ -16,7 +16,7 @@
   const available = $derived(
     text.action === "protect" ? !!flow.actions.protect : text.action === "recovery" ? !!flow.actions.saveRecovery : text.action === "back-in",
   );
-  const emotes = { confirm: thinking, passphrase: thinking, working: searching, saving: searching, done: singing, failed: sad, "back-in": thinking, code: singing };
+  const emotes = { confirm: thinking, passphrase: thinking, working: searching, saving: searching, opening: searching, done: singing, failed: sad, "back-in": thinking, code: singing };
   const emote = $derived(flow.step === "idle" ? (text.tone === "ok" ? sleeping : thinking) : emotes[flow.step]);
 
   $effect(() => untrack(() => flow.watch()));
@@ -42,6 +42,10 @@
     });
   });
 </script>
+
+{#snippet help()}
+  <button type="button" class:primary={text.action === "protect"} aria-expanded={text.action === "back-in" ? flow.step === "back-in" : undefined} onclick={act}>{text.label}</button>
+{/snippet}
 
 <section class="setting" aria-label="Protection" tabindex="-1" bind:this={root}>
   <div class="protect">
@@ -73,6 +77,10 @@
       {:else if flow.step === "saving"}
         <p><strong>Saving your recovery file…</strong></p>
         <p class="small muted">Choose where to keep it. A USB stick or another computer is best.</p>
+      {:else if flow.step === "opening"}
+        <p><strong>Opening your messages…</strong></p>
+        <progress aria-label="Opening your messages"></progress>
+        <p class="small muted">{words.opening}</p>
       {:else if flow.step === "done"}
         <p><strong>Done.</strong> {words.done}</p>
         <div class="protect-actions"><button type="button" onclick={() => flow.leave()}>OK</button></div>
@@ -90,14 +98,25 @@
         <p class="small">{text.body}</p>
         {#if flow.step === "back-in"}
           <ul class="small">
+            <li>This can happen after this computer was reset, or when you use a new account on it.</li>
             <li>If you use more than one account on this computer, log in to the one where you set Beluga up.</li>
             <li>{words.restore}</li>
             <li>With neither, you can start again, and your friends invite you as a new contact.</li>
           </ul>
         {/if}
-        {#if available}
+        {#if protection.state === "key_missing" && flow.actions.unlock}
+          <p class="small">{words.unlock}</p>
+          <form class="protect-form" onsubmit={(e) => { e.preventDefault(); flow.unlock(); }}>
+            <label>Passphrase, if you chose one <input type="password" autocomplete="current-password" bind:value={flow.passphrase} /></label>
+            {#if flow.message}<p class="error small" role="alert">{flow.message}</p>{/if}
+            <div class="protect-actions">
+              <button type="submit" class="primary">Try again</button>
+              {@render help()}
+            </div>
+          </form>
+        {:else if available}
           <div class="protect-actions">
-            <button type="button" class:primary={text.action === "protect"} aria-expanded={text.action === "back-in" ? flow.step === "back-in" : undefined} onclick={act}>{text.label}</button>
+            {@render help()}
           </div>
         {/if}
       {/if}
