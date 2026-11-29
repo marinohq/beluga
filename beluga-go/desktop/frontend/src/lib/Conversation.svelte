@@ -10,7 +10,7 @@
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
   import { arrivals, atBottom, rows, stamp } from "./log";
-  import { displayName, mediaURL, stateLabel, type Contact, type Message, type Transfer } from "./chat";
+  import { displayName, mediaURL, stateLabel, type Contact, type Message, type Older, type Transfer } from "./chat";
 
   interface Props {
     contact: Contact;
@@ -20,6 +20,9 @@
     loaded?: boolean;
     /** The very first contact was just added: a one-shot hello from Balu. */
     hello?: boolean;
+    /** Whether there are messages before these. */
+    older?: Older;
+    onolder?: () => void;
     onsend: (text: string) => Promise<boolean>;
     onverify?: () => void;
     onremove?: () => void;
@@ -38,6 +41,8 @@
     disabled,
     loaded = true,
     hello = false,
+    older = "end",
+    onolder = () => {},
     onsend,
     onverify,
     onremove,
@@ -86,6 +91,8 @@
       const opened = shown.short !== short;
       const added = arrivals(opened ? null : shown.ids, messages);
       const last = messages[messages.length - 1];
+      const first = shown.ids?.[0];
+      if (!opened && first !== undefined && ids[0] !== first && ids.includes(first)) keepPlace();
       const grew = !opened && shown.ids !== null && !!last && !shown.ids.includes(last.id);
       // Kept until the conversation changes: a delivery state a moment later must not cut the animation short.
       if (opened) fresh = new Set();
@@ -110,6 +117,25 @@
     });
   }
 
+  /** Older messages are about to come above: what is being read stays where it is. (WebKit has no scroll anchoring.) */
+  function keepPlace() {
+    if (!log || stuck) return;
+    const box = log;
+    const top = box.getBoundingClientRect().top;
+    const mark = [...box.querySelectorAll<HTMLElement>(".msg")].find((e) => e.getBoundingClientRect().bottom > top);
+    const was = mark?.getBoundingClientRect().top ?? 0;
+    // Nothing is read out: these aren't new.
+    list?.setAttribute("aria-live", "off");
+    tick().then(() => {
+      if (mark?.isConnected) box.scrollTop += mark.getBoundingClientRect().top - was;
+      setTimeout(() => list?.setAttribute("aria-live", "polite"), 500);
+    });
+  }
+  function more() {
+    log?.focus({ preventScroll: true }); // the button moves up, out of view, with what comes in below it
+    onolder();
+  }
+
   // A smaller window or a taller composer keeps the newest message in view.
   $effect(() => {
     if (!log || !window.ResizeObserver) return;
@@ -123,6 +149,8 @@
     if (!log) return;
     stuck = atBottom(log);
     if (stuck) behind = 0;
+    // Near the top: load the next page before it is reached. After a failure only the button tries again.
+    if (older === "more" && log.scrollTop < log.clientHeight && log.scrollHeight > log.clientHeight) onolder();
   }
 
   /** Grows the field with its text, up to the CSS max-height (WebKitGTK has no field-sizing). */
@@ -181,6 +209,11 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (so the keyboard can scroll it in every webview) -->
   <div class="log-scroll" role="region" aria-label="Messages" tabindex="0" bind:this={log} onscroll={scrolled}>
   <div class="log-clip">
+  {#if older !== "end"}
+    <button type="button" class="older" aria-busy={older === "loading"} onclick={more}>
+      {older === "loading" ? "Loading older messages…" : "Show older messages"}
+    </button>
+  {/if}
   <ol class="log" role="log" aria-live="polite" bind:this={list}>
     {#each layout as row (row.key)}
       {#if row.kind === "day"}

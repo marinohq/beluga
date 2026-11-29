@@ -9,6 +9,12 @@ export interface Stub {
   contacts?: Contact[];
   history?: Record<string, Message[]>;
   settings?: Partial<Settings>;
+  /** Messages before "history", and how many come at once. */
+  older?: Record<string, Message[]>;
+  pageSize?: number;
+  /** Older pages wait for this. */
+  slow?: number;
+  asked?: string[];
   /** Saves fail while set. */
   failing?: boolean;
   /** Bindings for the Protection card exist. */
@@ -51,6 +57,16 @@ export async function contacts(): Promise<Contact[]> {
   return stub.contacts ?? [];
 }
 export const history = async (short: string): Promise<Message[]> => stub.history?.[short] ?? [];
+export const historyLimit = stub.older ? 1 : 1000;
+export async function historyBefore(short: string, before: string): Promise<Page> {
+  (stub.asked ??= []).push(before);
+  await new Promise((r) => setTimeout(r, stub.slow ?? 30));
+  if (stub.failing) throw new Error("The node is busy.");
+  const all = [...(stub.older?.[short] ?? []), ...(stub.history?.[short] ?? [])];
+  const end = all.findIndex((m) => m.id === before);
+  const from = Math.max(0, end - (stub.pageSize ?? 200));
+  return { messages: all.slice(from, end), more: from > 0 };
+}
 let seq = 0;
 export const send = async (short: string, text: string): Promise<Message> => ({
   id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered",

@@ -202,8 +202,23 @@
     if (st.loaded[short]) return;
     try {
       const past = await node.history(short); // first: messages may arrive meanwhile
-      st = mergeHistory(st, short, past);
+      st = mergeHistory(st, short, past, !!node.historyBefore && past.length >= node.historyLimit);
     } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function older(short: string) {
+    const first = st.history[short]?.[0];
+    if (!node.historyBefore || !first || st.older[short] === "loading" || st.older[short] === "end") return;
+    st = { ...st, older: { ...st.older, [short]: "loading" } };
+    try {
+      const page = await node.historyBefore(short, first.id);
+      if (st.older[short] !== "loading") return; // the contact was removed meanwhile
+      st = mergeHistory(st, short, page.messages, page.more && page.messages.length > 0);
+    } catch (e) {
+      if (st.older[short] !== "loading") return;
+      st = { ...st, older: { ...st.older, [short]: "failed" } };
       error = node.errorText(e);
     }
   }
@@ -311,6 +326,8 @@
         messages={st.history[current.short] ?? []}
         hello={hello === current.short}
         loaded={!!st.loaded[current.short]}
+        older={st.older[current.short] ?? "end"}
+        onolder={() => older(current.short)}
         onsend={send}
         onverify={() => show("verify")}
         onremove={() => show("remove")}

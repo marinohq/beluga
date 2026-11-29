@@ -64,10 +64,20 @@ export interface Transfer {
   at: number; // when it started, for ordering
 }
 
+/** Messages before the ones shown: there are more, they are on their way, loading them failed, or that was all. */
+export type Older = "more" | "loading" | "failed" | "end";
+
+/** Part of a conversation, oldest first; more: there are older ones. */
+export interface Page {
+  messages: Message[];
+  more: boolean;
+}
+
 export interface ChatState {
   contacts: Contact[];
   history: Record<string, Message[]>; // by contact short ID, oldest first
   loaded: Record<string, boolean>; // history fetched from the node
+  older: Record<string, Older>; // what is before it
   unread: Record<string, number>;
   selected: string | null;
   stopped: string | null; // why the node went away
@@ -75,7 +85,7 @@ export interface ChatState {
 }
 
 export function emptyState(): ChatState {
-  return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null, transfers: {} };
+  return { contacts: [], history: {}, loaded: {}, older: {}, unread: {}, selected: null, stopped: null, transfers: {} };
 }
 
 /**
@@ -239,12 +249,14 @@ export function removeContact(s: ChatState, short: string): ChatState {
   const { [short]: _h, ...history } = s.history;
   const { [short]: _u, ...unread } = s.unread;
   const { [short]: _l, ...loaded } = s.loaded;
+  const { [short]: _o, ...older } = s.older;
   return {
     ...s,
     contacts: s.contacts.filter((x) => x.short !== short),
     history,
     unread,
     loaded,
+    older,
     selected: s.selected === short ? null : s.selected,
   };
 }
@@ -255,11 +267,20 @@ export function select(s: ChatState, short: string): ChatState {
   return { ...s, selected: short, unread };
 }
 
-/** Merges history fetched from the node with messages that arrived as events meanwhile. */
-export function mergeHistory(s: ChatState, short: string, fetched: Message[]): ChatState {
-  let list = fetched;
-  for (const m of s.history[short] ?? []) list = upsertMessage(list, m);
-  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true } };
+/**
+ * Merges history fetched from the node with messages that arrived as events meanwhile. [more]: there are older ones.
+ * Used for older pages too: what was shown before wins, and comes after them.
+ */
+export function mergeHistory(s: ChatState, short: string, fetched: Message[], more = false): ChatState {
+  const shown = s.history[short] ?? [];
+  const at = new Map(fetched.map((m, i) => [m.id, i]));
+  const list = [...fetched];
+  for (const m of shown) {
+    const i = at.get(m.id);
+    if (i === undefined) list.push(m);
+    else list[i] = m;
+  }
+  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true }, older: { ...s.older, [short]: more ? "more" : "end" } };
 }
 
 /** The words under a message bubble. Pending is normal in Beluga, so it is explained, not shown as an error. */

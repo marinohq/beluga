@@ -2,7 +2,7 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
-import type { Contact, Message, NodeEvent } from "./chat";
+import type { Contact, Message, NodeEvent, Page } from "./chat";
 import type { ProtectionActions } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
@@ -14,6 +14,10 @@ export interface Info {
 export const info = (): Promise<Info> => Beluga.Info();
 export const contacts = (): Promise<Contact[]> => Beluga.Contacts();
 export const history = (short: string): Promise<Message[]> => Beluga.History(short);
+/** How many messages history() loads at most (client.HistoryLimit): that many means there may be older ones. */
+export const historyLimit = 1000;
+/** The messages before the one with that ID. null until the app has a binding for it: then nothing offers older ones. */
+export const historyBefore: ((short: string, before: string) => Promise<Page>) | null = null;
 export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
 
 /** Calls fn for every node event; returns the unsubscribe function. */

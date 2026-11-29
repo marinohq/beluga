@@ -41,7 +41,8 @@ async function chat(page: Page, more: object = {}) {
 
 test("the conversation", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1000 });
-  await chat(page);
+  await chat(page, { older: { [bob.short]: [msg()] }, slow: 1e9 });
+  await expect(page.locator(".older")).toBeVisible();
   await emit(page, { type: "chat.message", short: carol.short, message: msg({ contact: carol.short }) });
   await emit(page, { type: "file.offer", transfer: "t1", short: bob.short, name: "holiday.zip", size: 5e7 });
   await emit(page, { type: "file.started", transfer: "t2", short: bob.short, direction: "in", name: "film.mkv", size: 5e7 });

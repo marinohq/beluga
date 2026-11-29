@@ -127,6 +127,11 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
   font-size: var(--belu-text-sm); font-weight: var(--belu-weight-strong); cursor: pointer;
   translate: -50% 0; animation: rise var(--belu-motion-fast) var(--belu-ease-out);
 }
+.older {
+  align-self: center; flex: none; margin: var(--belu-space-3) 0 0; border: 1px solid var(--line); border-radius: var(--belu-radius-pill);
+  padding: 0.3rem 1rem; background: var(--panel); color: var(--accent); font-size: var(--belu-text-sm); cursor: pointer;
+}
+.older:hover { background: var(--hover); }
 .hint { margin: auto; color: var(--muted); }
 
 .composer { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); }

@@ -73,6 +73,18 @@ describe("chat state", () => {
     expect(o.history[alice.short].map((m) => m.id)).toEqual(["from2100", "old", "live"]);
   });
 
+  it("puts older pages before what is shown, and knows when there are no more", () => {
+    let s = mergeHistory(emptyState(), alice.short, [msg("c", 30), msg("d", 40)], true);
+    expect(s.older[alice.short]).toBe("more");
+    s = applyEvent(s, { type: "chat.message", message: msg("e", 50) });
+    // The page overlaps (a message was deleted elsewhere): what is shown is newer than the page.
+    s = applyEvent(s, { type: "chat.state", message: msg("c", 30, { state: "delivered" }) });
+    s = mergeHistory(s, alice.short, [msg("a", 10), msg("b", 20), msg("c", 30)], false);
+    expect(s.history[alice.short].map((m) => [m.id, m.state])).toEqual([["a", "received"], ["b", "received"], ["c", "delivered"], ["d", "received"], ["e", "received"]]);
+    expect(s.older[alice.short]).toBe("end");
+    expect(removeContact(s, alice.short).older).toEqual({});
+  });
+
   it("upserts a contact (verify) and removes it with its conversation", () => {
     let s = { ...emptyState(), contacts: [alice, bob] };
     s = upsertContact(s, { ...alice, verified: true });
