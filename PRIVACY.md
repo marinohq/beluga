@@ -53,6 +53,10 @@ This page explains, in plain words, what happens to your data. It is not a legal
   history in memory.)
 - Even encrypted, the store shows how many contacts and messages you have and which messages and files are still
   waiting.
+- If a connection breaks just as a file arrives, Beluga remembers that file for up to 7 days (who sent it, where it was
+  saved, and a fingerprint), so that the sender's next try doesn't make a second copy. The Go node keeps this encrypted
+  with the rest; the Python prototype in a file in its data folder that only your account can read. It goes when the
+  sender confirms, or with the contact.
 - **Files you send or receive are part of the conversation history:** their names, sizes and where they are on this
   device are kept (encrypted, like messages). The files themselves sit in the downloads folder (received) or where
   they were (sent) and are **not** encrypted by Beluga. Removing a contact deletes the conversation but leaves those

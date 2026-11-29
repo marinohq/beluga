@@ -69,7 +69,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Windows, where the finished file was renamed while still open.
 - **"Delivered" now means saved, for files too** (both nodes): the receiver confirmed a file before writing it under its
   name and recording it, so a full disk or a vanished folder lost a file its sender saw as delivered. Now nothing is
-  confirmed and nothing stays behind, and the sender sends it again. A resend after a lost confirmation makes no copy.
+  confirmed and nothing stays behind, and the sender sends it again. A resend after a lost confirmation makes no copy,
+  also across a restart of the receiver: files whose sender didn't end the stream in good order are remembered for 7 days
+  (Go: in the encrypted store). Sending the same file again after a clean end still makes a second one. A copy is
+  still possible in two short moments (a program killed right then), which spec §5.3 names.
 - **A long conversation can be opened again** (both nodes and all socket clients): an answer above 1 MiB (64 messages of
   16 KB, or 12 hostile ones) could not be read and left the app's connection out of step, so later sends reported errors.
   `chat.history` now answers in pages of at most 900 KiB (`before`, `limit`, `more`), a node never sends a line above

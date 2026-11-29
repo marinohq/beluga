@@ -1,6 +1,7 @@
 package filex
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -221,6 +222,63 @@ func AlreadyHave(rw io.ReadWriter, offer *wire.FileOffer) error {
 		return err
 	}
 	return send(rw, &wire.FileDone{FileID: offer.FileID, OK: true})
+}
+
+// Matches reports whether the file at path is the one o offers: a regular file of that size and hash.
+func Matches(path string, o *wire.FileOffer) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || uint64(fi.Size()) != o.Size { //nolint:gosec // sizes are ≥ 0
+		return false
+	}
+	f, err := os.Open(path) //nolint:gosec // where this side saved it
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	size, digest, err := hashFile(f)
+	return err == nil && size == o.Size && subtle.ConstantTimeCompare(digest, o.BLAKE3) == 1
+}
+
+// Goodbye is the end of a stream that the receiver listens for: a sender that heard FILE_DONE closes it in good order,
+// and one that gave up, broke or died mostly doesn't.
+type Goodbye struct {
+	ended chan bool
+	early bool
+}
+
+// ListenForClose starts to listen on r, from which nothing is expected any more. Call it before FILE_DONE goes out.
+func ListenForClose(r io.Reader) *Goodbye {
+	g := &Goodbye{ended: make(chan bool, 1)}
+	go func() {
+		n, err := r.Read(make([]byte, 1))
+		g.ended <- n == 0 && errors.Is(err, io.EOF)
+	}()
+	return g
+}
+
+// Mark is called just before FILE_DONE goes out: a stream that has ended by then didn't end because of it.
+func (g *Goodbye) Mark() {
+	select {
+	case <-g.ended:
+		g.early = true
+	default:
+	}
+}
+
+// Heard waits for the sender to close the stream in good order after FILE_DONE.
+func (g *Goodbye) Heard(ctx context.Context, d time.Duration) bool {
+	if g.early {
+		return false
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case clean := <-g.ended:
+		return clean
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return false
 }
 
 // syncEvery bounds how much is left to write to the disk at the end, while the sender waits for FILE_DONE.

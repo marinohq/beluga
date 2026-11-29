@@ -7,9 +7,6 @@ import asyncio
 import contextlib
 import time
 from collections.abc import AsyncIterator, Iterator
-from pathlib import Path
-
-from beluga.wire.bodies import FileOffer
 
 SEEN_PER_CONTACT = 4096  # recent message IDs remembered per contact
 MAX_INCOMING_PER_CONTACT = 2
@@ -135,29 +132,3 @@ class ChatBudgets:
 
     def forget(self, contact: bytes) -> None:
         self._by.pop(contact, None)
-
-
-class Unheard:
-    """Files that were received and recorded while the sender was already gone, so it will send them
-    again: the second offer is answered without a second copy. Bounded and short-lived, since to the
-    protocol the resend looks like a user sending the same file twice."""
-
-    MAX = 64
-    KEEP_S = 3600.0
-
-    def __init__(self) -> None:
-        self._list: list[tuple[bytes, str, int, bytes, Path, float]] = []
-
-    def add(self, pub: bytes, o: FileOffer, path: Path, now: float | None = None) -> None:
-        at = time.monotonic() if now is None else now
-        self._list.append((pub, o.name, o.size, o.blake3, path, at))
-        del self._list[: -self.MAX]
-
-    def take(self, pub: bytes, o: FileOffer, now: float | None = None) -> bool:
-        """Whether `o` is a resend of a remembered file that is still on disk; forgets it."""
-        now = time.monotonic() if now is None else now
-        for i, (who, name, size, digest, path, at) in enumerate(self._list):
-            if (who, name, size, digest) == (pub, o.name, o.size, o.blake3):
-                del self._list[i]
-                return path.is_file() and path.stat().st_size == size and now - at <= self.KEEP_S
-        return False

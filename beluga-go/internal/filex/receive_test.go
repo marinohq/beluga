@@ -1,11 +1,14 @@
 package filex
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"lukechampine.com/blake3"
 
@@ -141,3 +144,59 @@ func TestAlreadyHave(t *testing.T) {
 }
 
 func emptyHash() []byte { h := blake3.Sum256(nil); return h[:] }
+
+// Only a close in good order after FILE_DONE says that the sender heard it.
+func TestGoodbye(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		before, after func(pw *io.PipeWriter)
+		want          bool
+	}{
+		"closed":             {after: func(pw *io.PipeWriter) { _ = pw.Close() }, want: true},
+		"broken":             {after: func(pw *io.PipeWriter) { _ = pw.CloseWithError(errors.New("reset")) }},
+		"something else":     {after: func(pw *io.PipeWriter) { _, _ = pw.Write([]byte{1}) }},
+		"no answer":          {after: func(*io.PipeWriter) {}},
+		"closed before that": {before: func(pw *io.PipeWriter) { _ = pw.Close() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pr, pw := io.Pipe()
+			defer func() { _ = pr.Close() }()
+			g := ListenForClose(pr)
+			if c.before != nil {
+				c.before(pw)
+				time.Sleep(50 * time.Millisecond) // the file is recorded meanwhile
+			}
+			g.Mark()
+			if c.after != nil {
+				go c.after(pw)
+			}
+			if got := g.Heard(context.Background(), 200*time.Millisecond); got != c.want {
+				t.Fatalf("heard: %v", got)
+			}
+		})
+	}
+}
+
+// A file is recognised by its content, not by its name and size.
+func TestMatches(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := blake3.Sum256([]byte("x"))
+	o := &wire.FileOffer{Size: 1, BLAKE3: sum[:]}
+	if !Matches(path, o) {
+		t.Fatal("the same file")
+	}
+	if Matches(path, &wire.FileOffer{Size: 2, BLAKE3: sum[:]}) || Matches(path+"x", o) || Matches(filepath.Dir(path), o) {
+		t.Fatal("another file")
+	}
+	if err := os.WriteFile(path, []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if Matches(path, o) {
+		t.Fatal("changed")
+	}
+}

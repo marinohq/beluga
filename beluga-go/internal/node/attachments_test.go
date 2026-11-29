@@ -7,16 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
-
-	"lukechampine.com/blake3"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
-	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
 // A sent file is an item of the conversation on both sides, with the local path where the file is.
@@ -297,62 +292,5 @@ func TestDeliveredMeansRecorded(t *testing.T) {
 		if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != i+1 {
 			t.Fatalf("delivered %d, recorded %d", i+1, len(h))
 		}
-	}
-}
-
-// A file that was saved and recorded, but whose FILE_DONE didn't reach the sender, isn't received a second time.
-func TestUnheardDoneMakesNoSecondCopy(t *testing.T) {
-	t.Parallel()
-	a, b := newNode(t), newNode(t)
-	befriend(t, a, b)
-	src := filepath.Join(t.TempDir(), "notes.txt")
-	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.SendFile(context.Background(), "alice", src); err != nil {
-		t.Fatal(err)
-	}
-	h, _ := a.History(identity.Short(b.id.NodeID()))
-	sum := blake3.Sum256([]byte("x"))
-	offer := &wire.FileOffer{Name: "notes.txt", Size: 1, BLAKE3: sum[:]}
-	a.unheard.add(b.id.PublicKey(), offer, h[0].File.Path, time.Now()) // as if the FILE_DONE had been lost
-	for _, want := range []int{1, 2} {                                 // only the resend is recognised, not a later copy
-		if out, err := b.SendFile(context.Background(), "alice", src); err != nil || out["state"] != store.StateDelivered {
-			t.Fatalf("%v %v", out, err)
-		}
-		if h, _ := a.History(identity.Short(b.id.NodeID())); len(h) != want {
-			t.Fatalf("%d items, want %d", len(h), want)
-		}
-	}
-}
-
-func TestUnheardIsBounded(t *testing.T) {
-	t.Parallel()
-	var u unheard
-	now := time.Now()
-	path := filepath.Join(t.TempDir(), "f")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	offer := func(i int) *wire.FileOffer {
-		return &wire.FileOffer{Name: "f", BLAKE3: []byte(strconv.Itoa(i))}
-	}
-	for i := range 2 * maxUnheard {
-		u.add([]byte("ana"), offer(i), path, now)
-	}
-	if u.take([]byte("ana"), offer(0), now) || !u.take([]byte("ana"), offer(2*maxUnheard-1), now) {
-		t.Fatal("the newest are kept")
-	}
-	last := offer(2*maxUnheard - 2)
-	if u.take([]byte("bob"), last, now) {
-		t.Fatal("another contact's file")
-	}
-	if u.take([]byte("ana"), last, now.Add(unheardFor+time.Second)) {
-		t.Fatal("too old")
-	}
-	u.add([]byte("ana"), last, path, now)
-	_ = os.Remove(path)
-	if u.take([]byte("ana"), last, now) {
-		t.Fatal("the user deleted the file: it has to come again")
 	}
 }

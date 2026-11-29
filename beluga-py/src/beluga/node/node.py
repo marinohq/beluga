@@ -44,7 +44,6 @@ from beluga.node.limits import (
     ChatBudgets,
     SeenIds,
     TransferSlots,
-    Unheard,
 )
 from beluga.node.mime import mime_of
 from beluga.node.outbox import Outbox
@@ -62,7 +61,7 @@ from beluga.session import (
     respond,
     short_pub,
 )
-from beluga.store import Contact, Store
+from beluga.store import Contact, ReceivedFile, Store
 from beluga.transport import TcpConn, bluetooth, dial, join_addr, listen
 from beluga.transport.base import Conn
 from beluga.transport.tcp import bound_port, primary_ip
@@ -81,6 +80,7 @@ from beluga.wire.bodies import (
 log = logging.getLogger(__name__)
 
 DIAL_STAGGER = 0.5
+GOODBYE_WAIT = 30.0  # how long a sender may take to close the stream after FILE_DONE
 LAN_HINT_TTL_S = 600.0  # how long an address heard from a contact's LAN beacon is tried first
 
 EVENT_QUEUE = 256
@@ -203,7 +203,8 @@ class Node:
     _last_good: dict[bytes, str] = field(default_factory=dict, init=False)
     _seen: SeenIds = field(default_factory=SeenIds, init=False)
     _slots: TransferSlots = field(default_factory=TransferSlots, init=False)
-    _unheard: Unheard = field(default_factory=Unheard, init=False)
+    # files of which it isn't known yet whether the sender heard FILE_DONE
+    _goodbyes: dict[tuple[bytes, str], asyncio.Event] = field(default_factory=dict, init=False)
     _open_offers: TransferSlots = field(
         default_factory=lambda: TransferSlots(MAX_OFFERS_PER_CONTACT, MAX_OFFERS_TOTAL), init=False
     )
@@ -1260,8 +1261,7 @@ class Node:
             return
         offer = expect(first, FileOffer)
         dest = self._downloads()
-        if self._unheard.take(stream.peer_pub, offer):
-            await filex.already_have(stream, offer)
+        if await self._already_here(stream, offer):
             return
         tid = secrets.token_hex(8)
         wait = SLOT_WAIT
@@ -1286,7 +1286,57 @@ class Node:
             if not ok or not self._has_room(dest, offer.size):
                 log.debug("incoming file not now: no free slot or disk space")
                 return
-            await self._receive_offer(stream, offer, dest, tid)
+            f, bye = await self._receive_offer(stream, offer, dest, tid)
+        await self._say_goodbye(f, bye)  # without the slot: the contact's next file needn't wait
+
+    async def _already_here(self, stream: SecureStream, offer: FileOffer) -> bool:
+        """A received file whose sender may not know that it arrived is offered again later, and to
+        the protocol that looks like a user sending the same file twice. So each one is remembered
+        before FILE_DONE goes out, and forgotten when the sender then closes the stream in good
+        order. What is left is answered without a second copy, if it is still on disk as it was;
+        after a clean end the same file is a new one. Reports whether it answered."""
+        key = (stream.peer_pub, ReceivedFile.file_id(offer))
+        while (open_ := self._goodbyes.get(key)) is not None:
+            await open_.wait()  # offered again right after a clean end that isn't seen yet
+        f = self.store.unheard(stream.peer_pub, offer)
+        if f is None:
+            return False
+        # Reading the file costs as much as receiving it.
+        async with self._slots.wait_admit(stream.peer_pub, SLOT_WAIT) as ok:
+            if not ok:
+                log.debug("incoming file not now: no free slot")
+                return True
+            same = await asyncio.to_thread(filex.matches, f.path, offer)
+        if not same:  # the user deleted, moved or changed it: it has to come again
+            self.store.heard(f)
+            return False
+        self._begin_goodbye(f)
+        bye = filex.Goodbye(stream)
+        try:
+            await filex.already_have(stream, offer)
+        except BaseException:
+            bye.cancel()
+            self._end_goodbye(f)
+            raise
+        await self._say_goodbye(f, bye)
+        return True
+
+    def _begin_goodbye(self, f: ReceivedFile) -> None:
+        self._end_goodbye(f)
+        self._goodbyes[(f.pub, f.file)] = asyncio.Event()
+
+    def _end_goodbye(self, f: ReceivedFile) -> None:
+        if (ev := self._goodbyes.pop((f.pub, f.file), None)) is not None:
+            ev.set()
+
+    async def _say_goodbye(self, f: ReceivedFile, bye: filex.Goodbye) -> None:
+        """Wait for the sender to close the stream after FILE_DONE; forget the file if it does."""
+        try:
+            if await bye.heard(GOODBYE_WAIT):
+                self.store.heard(f)
+        finally:
+            bye.cancel()
+            self._end_goodbye(f)
 
     @staticmethod
     def _has_room(dest: Path, size: int) -> bool:
@@ -1323,7 +1373,7 @@ class Node:
 
     async def _receive_offer(
         self, stream: SecureStream, offer: FileOffer, dest: Path, tid: str
-    ) -> None:
+    ) -> tuple[ReceivedFile, filex.Goodbye]:
         who = short_pub(stream.peer_pub)
 
         def progress(done: int, total: int) -> None:
@@ -1331,7 +1381,11 @@ class Node:
 
         # The file becomes an item of the conversation, like a message (local-api.md), before the
         # sender hears that it is done: "delivered" means recorded.
-        kept: list[Message] = []
+        remembered: list[ReceivedFile] = []
+        kept: list[tuple[Message, ReceivedFile]] = []
+
+        def remember(path: Path) -> None:
+            remembered.append(self.store.add_received(stream.peer_pub, offer, path))
 
         def keep(path: Path) -> None:
             item = Message(
@@ -1344,7 +1398,8 @@ class Node:
             )
             self._record(item)
             self._unread.setdefault(item.contact, []).append(item.id)
-            kept.append(item)
+            self._begin_goodbye(remembered[0])
+            kept.append((item, remembered[0]))
 
         try:
             got = await filex.receive_file(
@@ -1353,15 +1408,19 @@ class Node:
                 max_size=self.cfg.max_file_size,
                 progress=progress,
                 offer=offer,
+                remember=remember,
                 keep=keep,
             )
         except BaseException:
             if not kept:
                 self.emit("file.failed", transfer=tid, direction="in", contact=who)
+                for f in remembered:  # nothing is saved, so there is nothing to have already
+                    self.store.heard(f)
+            for _, f in kept:
+                self._end_goodbye(f)
             raise
-        [item] = kept
-        if not got.heard:
-            self._unheard.add(stream.peer_pub, offer, got.path)
+        [(item, f)] = kept
+        assert got.goodbye is not None
         self.emit(
             "file.done",
             transfer=tid,
@@ -1373,6 +1432,7 @@ class Node:
             id=item.id.hex(),
         )
         self._announce(item)
+        return f, got.goodbye
 
     async def _serve_share(self, stream: SecureStream, first: Any) -> None:
         tid = secrets.token_hex(8)

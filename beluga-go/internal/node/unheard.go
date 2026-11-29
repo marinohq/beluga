@@ -1,56 +1,121 @@
 package node
 
 import (
-	"bytes"
-	"os"
+	"context"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/marinohq/beluga/beluga-go/internal/filex"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
-const (
-	maxUnheard = 64
-	unheardFor = time.Hour
-)
+// A received file whose sender may not know that it arrived is offered again later, and to the protocol that looks like
+// a user sending the same file twice. So each one is remembered in the store with its item, before FILE_DONE goes out,
+// and forgotten when the sender then closes the stream in good order, which it does once it has recorded the delivery.
+// What is left (the sender or this node broke off in between) is answered without a second copy when it is offered
+// again; after a clean end the same file is a new one.
 
-// unheard remembers files that were received and recorded while the sender was already gone, so it will send them
-// again: the second offer is answered without making a second copy. In memory, bounded and short-lived, since to the
-// protocol the resend looks like a user sending the same file twice.
-type unheard struct {
+// goodbyeWait is how long the sender may take to close the stream after FILE_DONE.
+const goodbyeWait = streamTimeout
+
+// goodbyes are the files of which it isn't known yet whether the sender heard FILE_DONE. A file that is offered again
+// right after a clean end may get here before that end.
+type goodbyes struct {
 	mu   sync.Mutex
-	list []unheardFile // guarded by mu, oldest first
+	open map[string]chan struct{} // guarded by mu; by contact and file
 }
 
-type unheardFile struct {
-	pub    []byte
-	name   string
-	digest []byte
-	size   uint64
-	path   string
-	at     time.Time
+func goodbyeKey(pub []byte, o *wire.FileOffer) string {
+	return fmt.Sprintf("%s %x %d %s", hex.EncodeToString(pub), o.BLAKE3, o.Size, o.Name)
 }
 
-func (u *unheard) add(pub []byte, o *wire.FileOffer, path string, now time.Time) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.list = append(u.list, unheardFile{pub: pub, name: o.Name, digest: o.BLAKE3, size: o.Size, path: path, at: now})
-	if len(u.list) > maxUnheard {
-		u.list = u.list[len(u.list)-maxUnheard:]
+// begin marks a file as one whose end is awaited; the returned function ends that.
+func (g *goodbyes) begin(key string) func() {
+	ch := make(chan struct{})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.open == nil {
+		g.open = map[string]chan struct{}{}
+	}
+	g.open[key] = ch
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if g.open[key] == ch {
+				delete(g.open, key)
+			}
+			close(ch)
+		})
 	}
 }
 
-// take reports whether o is a resend of a remembered file that is still on disk, and forgets it.
-func (u *unheard) take(pub []byte, o *wire.FileOffer, now time.Time) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	for i, f := range u.list {
-		if !bytes.Equal(f.pub, pub) || f.name != o.Name || f.size != o.Size || !bytes.Equal(f.digest, o.BLAKE3) {
-			continue
+// wait returns when no end of this file is awaited any more.
+func (g *goodbyes) wait(ctx context.Context, key string) {
+	for {
+		g.mu.Lock()
+		ch := g.open[key]
+		g.mu.Unlock()
+		if ch == nil {
+			return
 		}
-		u.list = append(u.list[:i:i], u.list[i+1:]...)
-		fi, err := os.Stat(f.path)
-		return err == nil && fi.Mode().IsRegular() && uint64(fi.Size()) == f.size && now.Sub(f.at) <= unheardFor //nolint:gosec // sizes are ≥ 0
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
 	}
-	return false
+}
+
+func offered(o *wire.FileOffer) store.Offered {
+	return store.Offered{Name: o.Name, Size: o.Size, BLAKE3: o.BLAKE3}
+}
+
+// alreadyHere answers o without a second copy if it is a file that is remembered (above) and still on disk as it was
+// received. It reports whether it did.
+func (n *Node) alreadyHere(s stream, pub []byte, o *wire.FileOffer) (bool, error) {
+	key := goodbyeKey(pub, o)
+	s.WaitDeadline(2*goodbyeWait + streamTimeout)
+	n.goodbyes.wait(n.life, key)
+	f, ok, err := n.store.Unheard(n.life, pub, offered(o), time.Now())
+	if err != nil || !ok {
+		s.ExtendDeadline()
+		return false, err
+	}
+	release, ok := n.admitWithin(pub, slotWait) // reading the file costs as much as receiving it
+	if !ok {
+		return false, fmt.Errorf("%w: too many transfers at once", filex.ErrBusy)
+	}
+	s.WaitDeadline(filex.AcceptTimeout)
+	same := filex.Matches(f.Path, o)
+	release()
+	s.ExtendDeadline()
+	if !same { // the user deleted, moved or changed it: it has to come again
+		return false, n.store.Heard(n.life, f)
+	}
+	end := n.goodbyes.begin(key)
+	defer end()
+	bye := filex.ListenForClose(s)
+	if err := filex.AlreadyHave(s, o); err != nil {
+		return true, err
+	}
+	n.goodbye(s, bye, f)
+	return true, nil
+}
+
+// goodbye waits for the sender to close the stream after FILE_DONE, and forgets the file if it does.
+func (n *Node) goodbye(s stream, bye *filex.Goodbye, f store.ReceivedFile) {
+	s.WaitDeadline(goodbyeWait)
+	if !bye.Heard(n.life, goodbyeWait) {
+		slog.Debug("the sender may not know that its file arrived")
+		return
+	}
+	if err := n.store.Heard(n.life, f); err != nil {
+		slog.Debug("could not forget a received file", "err", err)
+	}
 }

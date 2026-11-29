@@ -6,6 +6,8 @@ version 2 (spec/app-protocol.md §1). Writers hold the asyncio lock; files are r
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import hmac
 import json
 import os
@@ -16,7 +18,7 @@ from typing import Any
 
 from beluga.discovery.invite import Invite
 from beluga.identity import node_id, short
-from beluga.wire.bodies import MAX_HINTS
+from beluga.wire.bodies import MAX_HINTS, FileOffer
 
 
 @dataclass(slots=True)
@@ -72,8 +74,29 @@ def write_private(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+# how long a received file is remembered whose sender may not know that it arrived
+UNHEARD_FOR = 7 * 24 * 3600
+MAX_UNHEARD = 64  # how many of them per contact, the newest
+
+
+@dataclass(frozen=True, slots=True)
+class ReceivedFile:
+    """A received file whose sender may not know that it arrived (§5.3 step 4). `file` stands for
+    the name, size and hash it was offered with, so the record holds neither name nor hash."""
+
+    pub: bytes
+    file: str
+    path: Path
+    at: int
+
+    @staticmethod
+    def file_id(offer: FileOffer) -> str:
+        h = hashlib.sha256(offer.size.to_bytes(8, "big") + offer.blake3 + offer.name.encode())
+        return h.hexdigest()
+
+
 class Store:
-    """In-memory view backed by contacts.json and invites.json. Not thread-safe; one event loop."""
+    """In-memory view backed by small JSON files. Not thread-safe; one event loop."""
 
     def __init__(self, data_dir: Path) -> None:
         self.dir = data_dir
@@ -88,6 +111,17 @@ class Store:
             self._invites = [Invite.from_uri(u) for u in json.loads(inf.read_text())]
         pf = self.dir / "profile.json"
         self._profile_name: str = json.loads(pf.read_text())["name"] if pf.exists() else ""
+        rf = self.dir / "received.json"
+        self._received: list[ReceivedFile] = []  # oldest first
+        if rf.exists():
+            now = int(time.time())
+            with contextlib.suppress(ValueError, KeyError, TypeError):  # worth no more than a copy
+                for d in json.loads(rf.read_text()):
+                    f = ReceivedFile(
+                        bytes.fromhex(d["pub"]), d["file"], Path(d["path"]), int(d["at"])
+                    )
+                    if now - f.at <= UNHEARD_FOR and f.pub in self._contacts:
+                        self._received.append(f)
         sf = self.dir / "settings.json"
         self._settings: dict[str, Any] = json.loads(sf.read_text()) if sf.exists() else {}
 
@@ -146,7 +180,49 @@ class Store:
     def remove_contact(self, pub: bytes) -> Contact:
         c = self._contacts.pop(pub)
         self._save_contacts()
+        if any(f.pub == pub for f in self._received):
+            self._received = [f for f in self._received if f.pub != pub]
+            self._save_received()
         return c
+
+    # received files whose sender may not know that they arrived
+    def add_received(
+        self, pub: bytes, offer: FileOffer, path: Path, now: int | None = None
+    ) -> ReceivedFile:
+        """Remember a file until `heard`, before its sender is told that it arrived."""
+        if pub not in self._contacts:
+            raise ConnectionAbortedError("removed meanwhile")
+        now = int(time.time()) if now is None else now
+        f = ReceivedFile(pub, ReceivedFile.file_id(offer), path, now)
+        same = [g for g in self._received if (g.pub, g.file) != (f.pub, f.file)]
+        theirs = [g for g in same if g.pub == pub]
+        drop = set(theirs[: max(0, len(theirs) + 1 - MAX_UNHEARD)])
+        self._received = [g for g in same if g not in drop] + [f]
+        self._save_received()
+        return f
+
+    def unheard(self, pub: bytes, offer: FileOffer, now: int | None = None) -> ReceivedFile | None:
+        """The remembered file that a contact offers again."""
+        now = int(time.time()) if now is None else now
+        fid = ReceivedFile.file_id(offer)
+        for f in self._received:
+            if (f.pub, f.file) == (pub, fid) and now - f.at <= UNHEARD_FOR:
+                return f
+        return None
+
+    def heard(self, f: ReceivedFile) -> None:
+        """Forget a file: its sender knows that it arrived, or it isn't there any more."""
+        kept = [g for g in self._received if g is not f]
+        if len(kept) != len(self._received):
+            self._received = kept
+            self._save_received()
+
+    def _save_received(self) -> None:
+        data = [
+            {"pub": f.pub.hex(), "file": f.file, "path": str(f.path), "at": f.at}
+            for f in self._received
+        ]
+        write_private(self.dir / "received.json", json.dumps(data).encode())
 
     def set_verified(self, pub: bytes, verified: bool) -> Contact:
         c = self._contacts[pub]

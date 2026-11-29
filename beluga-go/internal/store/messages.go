@@ -75,11 +75,16 @@ func (s *Store) AddMessage(ctx context.Context, m Message) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
+	return insertMessage(ctx, s.db, conv, mid, pendingCol(m.State), sealed)
 }
 
-func (s *Store) insertLocked(ctx context.Context, conv, mid []byte, pending int, sealed []byte) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (conv, mid, pending, sealed) VALUES (?, ?, ?, ?)`,
+// execer is the database or a transaction on it.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertMessage(ctx context.Context, db execer, conv, mid []byte, pending int, sealed []byte) (bool, error) {
+	res, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (conv, mid, pending, sealed) VALUES (?, ?, ?, ?)`,
 		conv, mid, pending, sealed)
 	if err != nil {
 		return false, fmt.Errorf("store: %w", err)
@@ -111,7 +116,7 @@ func (s *Store) AddContactMessage(ctx context.Context, m Message) (bool, error) 
 	if gone, err := s.isDeletedLocked(ctx, conv, mid); err != nil || gone {
 		return false, err
 	}
-	added, err := s.insertLocked(ctx, conv, mid, pendingCol(m.State), sealed)
+	added, err := insertMessage(ctx, s.db, conv, mid, pendingCol(m.State), sealed)
 	if n, ok := s.unread[k]; ok && added && !m.Outgoing {
 		s.unread[k] = min(n+1, maxUnread)
 	}

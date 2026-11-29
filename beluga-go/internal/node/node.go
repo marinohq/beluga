@@ -144,7 +144,7 @@ type Node struct {
 	nearMu sync.Mutex
 	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
 
-	unheard unheard
+	goodbyes goodbyes
 
 	chatBudgets chatBudgets
 	freeSpace   func(dir string) (bytes uint64, known bool) // filex.FreeSpace; tests replace it
@@ -718,7 +718,7 @@ func (n *Node) resend(ctx context.Context, c store.Contact, m store.Message) (ma
 	}
 	if fi, err := os.Stat(m.File.Path); err != nil || !fi.Mode().IsRegular() {
 		n.releaseItem(m.ID)
-		n.setItemState(c.Pub, m.ID, store.StateFailed)
+		_ = n.setItemState(c.Pub, m.ID, store.StateFailed)
 		return nil, ErrFileGone
 	}
 	id := m.ID
@@ -808,6 +808,9 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
+		if !errors.Is(err, filex.ErrDeclined) {
+			giveUp(s)
+		}
 		if errors.Is(err, filex.ErrNotAccepted) {
 			return fail(store.StateWaiting, who+" can't take it right now; the file goes later", false)
 		}
@@ -816,7 +819,9 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		}
 		return fail(store.StateWaiting, "transfer failed; it goes again when "+who+" is back", true)
 	}
-	n.setItemState(c.Pub, item.ID, store.StateDelivered)
+	if err := n.setItemState(c.Pub, item.ID, store.StateDelivered); err != nil && !errors.Is(err, store.ErrNoMessage) {
+		giveUp(s) // it isn't recorded, so the file goes again
+	}
 	out := map[string]any{
 		"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short(), "id": id,
 		"state": store.StateDelivered,
@@ -829,14 +834,23 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 	return out, nil
 }
 
+// giveUp ends a sender's stream with a reset, if it has one: closing it would look to the receiver as if its FILE_DONE had
+// been heard.
+func giveUp(s stream) {
+	if r, ok := s.(interface{ Reset() error }); ok {
+		_ = r.Reset()
+	}
+}
+
 // setItemState records a file item's new state and tells the apps (chat.state).
-func (n *Node) setItemState(pub, id []byte, state string) {
+func (n *Node) setItemState(pub, id []byte, state string) error {
 	m, err := n.store.Update(n.life, pub, id, func(m *store.Message) { m.State = state })
 	if err != nil {
 		slog.Debug("file item state", "err", err)
-		return
+		return err
 	}
 	n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+	return nil
 }
 
 // History returns the last historyLimit messages with a contact, oldest first.
@@ -990,8 +1004,8 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if err := os.MkdirAll(n.cfg.Downloads, 0o700); err != nil {
 		return err
 	}
-	if n.unheard.take(pub, offer, time.Now()) {
-		return filex.AlreadyHave(s, offer)
+	if done, err := n.alreadyHere(s, pub, offer); done || err != nil {
+		return err
 	}
 	tid := randHex(8)
 	nid, _ := identity.NodeIDOf(pub) //nolint:errcheck // pub came from a verified peer ID
@@ -1031,15 +1045,23 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		return err
 	}
 	var item store.Message
+	var got store.ReceivedFile
+	var bye *filex.Goodbye
+	heard := func() {} // ends the wait below for this file
+	defer func() { heard() }()
 	keep := func(path string) error {
 		item = store.Message{
 			ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
 			File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
 		}
-		if _, err := n.store.AddContactMessage(n.life, item); err != nil {
+		bye = filex.ListenForClose(s)
+		var err error
+		if got, err = n.store.AddReceivedFile(n.life, item, offered(offer), time.Now()); err != nil {
 			slog.Warn("could not record a received file; not confirming it", "err", err)
 			return err
 		}
+		heard = n.goodbyes.begin(goodbyeKey(pub, offer))
+		bye.Mark()
 		return nil
 	}
 	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
@@ -1048,9 +1070,6 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) {
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return err
-	}
-	if err != nil {
-		n.unheard.add(pub, offer, path, time.Now())
 	}
 	n.events.emit("file.done", Event{
 		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
@@ -1061,6 +1080,10 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		name = c.Name
 	}
 	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
+	release() // the contact's next file needn't wait for this one's end
+	if err == nil {
+		n.goodbye(s, bye, got)
+	}
 	return err
 }
 
