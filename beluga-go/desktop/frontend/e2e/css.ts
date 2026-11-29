@@ -1,31 +1,31 @@
 // What only a real browser can check: layout, scrolling, focus and motion (QA T1-T5, T7, T9). Called from chat.spec.ts
-// with two people who are chatting; every check is soft, so one failure doesn't hide the next.
+// with two people who are chatting, and from page/css.spec.ts on made-up data; every check is soft, so one failure doesn't hide the next.
 import { expect, type Page } from "@playwright/test";
 
 const soft = expect.soft;
 const log = (p: Page) => p.locator(".log-scroll");
 const short = (p: Page) => log(p).evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
 
-async function say(p: Page, text: string) {
+export async function say(p: Page, text: string) {
   await p.locator("#draft").fill(text);
   await p.keyboard.press("Enter");
   await p.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#draft")!.value === "", undefined, { polling: 20 });
 }
 
-/** T7: the log keeps following, whatever arrives. */
-export async function following(me: Page, them: Page) {
+/** T7: the log keeps following, whatever arrives. [theySay]: the other person writes. */
+export async function following(me: Page, theySay: (text: string) => Promise<unknown>) {
   await me.setViewportSize({ width: 900, height: 600 });
-  await say(them, Array.from({ length: 8 }, (_, i) => `line ${i}`).join(" ".repeat(90)));
+  await theySay(Array.from({ length: 8 }, (_, i) => `line ${i}`).join(" ".repeat(90)));
   await expect(log(me)).toContainText("line 7");
   for (let i = 0; i < 4; i++) {
-    await say(them, `a long message ${i} ` + "with many words to wrap over several lines of the conversation ".repeat(6));
+    await theySay(`a long message ${i} ` + "with many words to wrap over several lines of the conversation ".repeat(6));
     await me.waitForTimeout(60 * (i % 3)); // in the middle of the push-up, and after it
   }
   await expect(log(me)).toContainText("a long message 3");
   await me.waitForTimeout(400);
   soft(await short(me), "the log follows tall messages").toBeLessThanOrEqual(2);
   await soft(me.locator(".new-pill")).toHaveCount(0);
-  for (let i = 0; i < 30; i++) await say(them, `burst ${i}`);
+  for (let i = 0; i < 30; i++) await theySay(`burst ${i}`);
   await expect(log(me)).toContainText("burst 29");
   await me.waitForTimeout(400);
   soft(await short(me), "the log follows a burst").toBeLessThanOrEqual(2);
@@ -37,7 +37,7 @@ export async function following(me: Page, them: Page) {
   // Reading back: the pill, and where the keyboard goes when it is used.
   await log(me).evaluate((e) => (e.scrollTop = 0));
   await me.waitForTimeout(200);
-  await say(them, "while you read");
+  await theySay("while you read");
   const pill = me.locator(".new-pill");
   await expect(pill).toContainText("1 new message");
   await pill.press("Enter");

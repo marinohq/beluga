@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { focus, following, narrow, reducedMotion } from "./css";
+import { focus, following, narrow, reducedMotion, say } from "./css";
 
 // Bob's node CLI, as JSON argv. Errors show the command only (arguments may be paths or invites).
 function bobCLI(...args: string[]): Promise<string> {
@@ -202,7 +202,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toHaveCount(0);
 
   // 5c. What only a browser shows: following the log, reduced motion, narrow windows, the keyboard.
-  await following(alice, bob);
+  await following(alice, (text) => say(bob, text));
   await reducedMotion(alice);
   await focus(alice);
   await narrow(alice, async (name) => {
