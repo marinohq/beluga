@@ -139,3 +139,40 @@ test("the other dialogs", async ({ page }) => {
     await expect(page.locator("dialog")).toHaveCount(0);
   }
 });
+
+test("protection, the reminder and the one-time code", async ({ page, context }) => {
+  type P = { stub: { answerProtect: (r: object) => void; answerRecovery: (r: object) => void } };
+  const info = (protection: string) => ({ name: "Alice", short: "a", protection, backup_made: false });
+  const open = async (p: Page, protection: string, more: object = {}) => {
+    await chat(p, { protect: true, info: info(protection), ...more });
+    await p.getByRole("button", { name: "Settings" }).click();
+    await p.getByRole("tab", { name: "Protection" }).click();
+    await p.waitForTimeout(250);
+  };
+  await open(page, "none");
+  await inEveryTheme(page, "not protected");
+  await page.getByRole("button", { name: "Protect this computer" }).click();
+  await inEveryTheme(page, "confirm");
+  await page.getByRole("button", { name: "Protect now" }).click();
+  await inEveryTheme(page, "working");
+  await page.evaluate(() => (window as unknown as P).stub.answerProtect({ ok: false, needsPassphrase: true }));
+  await page.getByLabel("Passphrase").fill("three calm whales");
+  await page.getByLabel("Again").fill("three calm");
+  await inEveryTheme(page, "passphrase");
+  await page.getByLabel("Again").fill("three calm whales");
+  await page.getByRole("button", { name: "Protect now" }).click();
+  await page.evaluate(() => (window as unknown as P).stub.answerProtect({ ok: false, message: "The disk is full.", unchanged: true }));
+  await inEveryTheme(page, "failed");
+  const p = await context.newPage();
+  await chat(p, { protect: true, info: info("keyring") });
+  await inEveryTheme(p, "nudge");
+  await p.close();
+  const q = await context.newPage();
+  await open(q, "keyring", { settings: { recovery_pending: true } });
+  await inEveryTheme(q, "protected");
+  await q.getByRole("button", { name: "Save a recovery file" }).click();
+  await q.evaluate(() => (window as unknown as P).stub.answerRecovery({ code: "K7QD-2MXP-9WTR-FH4C" }));
+  await q.keyboard.press("Escape");
+  await q.waitForTimeout(250);
+  await inEveryTheme(q, "code");
+});

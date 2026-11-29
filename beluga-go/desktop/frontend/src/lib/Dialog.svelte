@@ -10,13 +10,16 @@
     wide?: boolean;
     /** Asked before the user leaves (×, Escape); false keeps the dialog open. */
     mayclose?: () => boolean;
+    /** Nothing but finish() closes it: no ×, and Escape only calls onheld. */
+    hold?: boolean;
+    onheld?: () => void;
     /** The moment it closes (onclose comes after it has faded out): the place to move focus. */
     onleave?: () => void;
     onclose: () => void;
     children: Snippet;
     actions?: Snippet;
   }
-  let { title, wide = false, mayclose = () => true, onleave = () => {}, onclose, children, actions }: Props = $props();
+  let { title, wide = false, mayclose = () => true, hold = false, onheld = () => {}, onleave = () => {}, onclose, children, actions }: Props = $props();
   let dlg: HTMLDialogElement | undefined = $state();
   const id = `dlg-${Math.random().toString(36).slice(2)}`;
 
@@ -24,11 +27,14 @@
 
   /** Every way out (×, Escape, a "Not now" button) goes through the same close. */
   export function close() {
-    if (mayclose()) finish();
+    if (hold) onheld();
+    else if (mayclose()) finish();
   }
+  let finished = false;
   /** Closes without asking: the work in it is saved or given up. */
   export function finish() {
     if (!dlg?.open) return;
+    finished = true;
     dlg.close();
     onleave(); // now: the close event comes a moment later
   }
@@ -43,7 +49,11 @@
     close();
   }
   let cancel = () => {};
-  const closed = () => (cancel = afterExit(onclose));
+  function closed() {
+    // A browser may close a dialog on its own (a second Escape, a form): not one that has to hold.
+    if (hold && !finished) return dlg?.showModal();
+    cancel = afterExit(onclose);
+  }
   onDestroy(() => cancel());
 </script>
 
@@ -51,7 +61,7 @@
 <dialog bind:this={dlg} class="dialog" class:wide aria-labelledby={id} oncancel={cancelled} onkeydown={keydown} onclose={closed}>
   <header class="dialog-head">
     <h2 {id}>{title}</h2>
-    <button class="icon-btn" type="button" aria-label="Close" onclick={close}><Icon name="close" /></button>
+    {#if !hold}<button class="icon-btn" type="button" aria-label="Close" onclick={close}><Icon name="close" /></button>{/if}
   </header>
   <div class="dialog-body">{@render children()}</div>
   {#if actions}<footer class="dialog-actions">{@render actions()}</footer>{/if}

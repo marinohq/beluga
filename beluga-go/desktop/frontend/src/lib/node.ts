@@ -65,6 +65,19 @@ export async function copy(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * Copies something nobody else should read. The browser's clipboard first, with no read-back: the text then passes
+ * through none of Wails' calls.
+ */
+export async function copySecret(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copy(text);
+  }
+}
+
 // G3: files and the tray.
 export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(short);
 export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);

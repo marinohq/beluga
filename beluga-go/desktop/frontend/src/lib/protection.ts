@@ -39,14 +39,17 @@ export interface CardText {
   label: string;
 }
 
-/** The words and the one action of each state. */
+/** What a lock doesn't cover, said wherever one is claimed. */
+const files = "Pictures and files you send or receive are not: they stay ordinary files.";
+
+/** The words and the one action of each state. Nothing here promises more than the node does (ADR 0017). */
 export function cardText(p: Protection): CardText {
   const recovery = { action: "recovery" as const, label: p.backupMade ? "Save a new recovery file" : "Save a recovery file" };
   switch (p.state) {
     case "keyring":
-      return { tone: "ok", title: "Protected", body: "Your messages and contacts are locked on this computer. They open by themselves when you log in.", ...recovery };
+      return { tone: "ok", title: "Protected", body: `Your messages and contacts are locked on this computer, and its own password store keeps the key. ${files}`, ...recovery };
     case "passphrase":
-      return { tone: "ok", title: "Protected with your passphrase", body: "Your messages and contacts are locked on this computer. Beluga needs your passphrase to open them.", ...recovery };
+      return { tone: "ok", title: "Protected with your passphrase", body: `Your messages and contacts are locked on this computer, and Beluga needs your passphrase to open them. ${files}`, ...recovery };
     case "none":
       return {
         tone: "warn",
@@ -66,14 +69,35 @@ export function cardText(p: Protection): CardText {
   }
 }
 
-/** The first-run line, only when the node reports it. */
-export const firstRunLine = (p: Protection | null): string =>
-  p && (p.state === "keyring" || p.state === "passphrase") ? "Your messages are locked on this computer." : "";
+/** The longer texts of the flow, together so that one test reads every claim. */
+export const words = {
+  confirm: `Beluga locks the messages and contacts that are already here. ${files} You keep chatting as before. It can take a minute; leave Beluga open until it says it is done.`,
+  passphrase: "This computer can't keep the key for you, so Beluga will ask for a passphrase. A few words you will remember work best, at least 8 characters. Nobody can reset it: without it, only a recovery file brings your messages back.",
+  done: `Your messages and contacts are locked on this computer. ${files}`,
+  code: "Write this code down and keep it away from this computer. The recovery file opens only with it, and Beluga can't show it again.",
+  codeHolds: "Contacts and messages come back as they were when you saved the file. Anything after that, and the files you sent or received, is not in it.",
+  copied: "Other apps on this computer can read what you copy.",
+  restore: "If you saved a recovery file, restore it with its code: your contacts and messages come back, up to when you saved it.",
+  nudge: "If this computer is lost or reset, the file brings back your contacts and messages, up to when you saved it.",
+  reminder: "Beluga closed before you said you wrote down its code, and that code can't be shown again. Save a new file, unless you have the code.",
+};
+
+/** The first-run line, only when the node reports a state. */
+export function firstRunLine(p: Protection | null): string {
+  if (p?.state === "keyring" || p?.state === "passphrase") return "Your messages are locked on this computer.";
+  if (p?.state === "none") return "Anyone who can copy this computer's files can read your messages.";
+  return "";
+}
 
 /**
- * The one reminder to save a recovery file: after the first contact, only while the node says there is none and the
- * app can save one, never again once dismissed.
+ * The one reminder to save a recovery file: after the first contact, only on a protected computer while the node says
+ * there is none and the app can save one, never again once dismissed.
  */
 export function showBackupNudge(p: Protection | null, contacts: number, dismissed: boolean, actions: ProtectionActions): boolean {
-  return !!p && p.backupMade === false && p.state !== "key_missing" && contacts > 0 && !dismissed && !!actions.saveRecovery;
+  return !!p && p.backupMade === false && (p.state === "keyring" || p.state === "passphrase") && contacts > 0 && !dismissed && !!actions.saveRecovery;
+}
+
+/** At start: the last recovery file's code was on screen when Beluga closed. */
+export function showCodeReminder(p: Protection | null, pending: boolean, actions: ProtectionActions): boolean {
+  return !!p && p.state !== "key_missing" && pending && !!actions.saveRecovery;
 }

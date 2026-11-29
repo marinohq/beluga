@@ -37,6 +37,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
   until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls
   back to Beluga's colours.
+- **Protecting this computer, in plain words** (desktop; shown once the node reports it): what is locked and what is not
+  (files you send or receive are not), a recovery file that says it brings things back "up to when you saved it", and
+  a one-time code that stays on screen until "I wrote it down". Closing Settings or changing tabs loses neither the
+  work, a typed passphrase nor the code; if the window closes first, the next start says to save a new file. Only that
+  flag is stored, never the code. A first run on an unprotected computer offers it once.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -143,5 +144,37 @@ func TestNameRenameNearby(t *testing.T) {
 	}
 	if n, err := svc.Nearby(); err != nil || !n.On || !n.Available {
 		t.Fatalf("nearby get: %+v %v", n, err)
+	}
+}
+
+// Each setting the page can name in "set" is saved alone: it changes, and nothing else does.
+func TestEverySettingCanBeSetAlone(t *testing.T) {
+	want := Settings{
+		Theme: "dark", LightTheme: "catppuccin-latte", DarkTheme: "nord", Accent: "deep", ReduceMotion: true, Wallpaper: "waves",
+		Bubbles: "soft", TextSize: "large", Compact: true, Onboarded: true, BackupNudged: true, RecoveryPending: true,
+	}
+	fresh := Settings{}.normalize()
+	typ := reflect.TypeFor[Settings]()
+	n := 0
+	for i := range typ.NumField() {
+		key := typ.Field(i).Tag.Get("toml")
+		if key == "-" || key == "version" {
+			continue
+		}
+		n++
+		svc := &Service{SettingsPath: filepath.Join(t.TempDir(), "desktop.toml")}
+		ask := want
+		ask.Set = []string{typ.Field(i).Tag.Get("json")}
+		if _, err := svc.SaveSettings(ask); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		expect := fresh
+		reflect.ValueOf(&expect).Elem().Field(i).Set(reflect.ValueOf(want).Field(i))
+		if got := svc.Settings(); !reflect.DeepEqual(got, expect) {
+			t.Errorf("%s: %+v, want %+v", key, got, expect)
+		}
+	}
+	if n != 12 {
+		t.Fatalf("%d settings tested", n)
 	}
 }

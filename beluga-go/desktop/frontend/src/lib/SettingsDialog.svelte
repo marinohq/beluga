@@ -9,7 +9,8 @@
   import ThemePicker from "./ThemePicker.svelte";
   import WallpaperPicker from "./WallpaperPicker.svelte";
   import * as node from "./node";
-  import type { Protection, ProtectionActions } from "./protection";
+  import type { Protection } from "./protection";
+  import type { ProtectionFlow } from "./protection-flow.svelte";
   import type { Change, Nearby, Settings } from "./settings";
   import { partnerHint, themeFor, type Theme } from "./themes";
   import { customThemes, stored } from "./custom";
@@ -24,13 +25,12 @@
     settings: Settings;
     systemDark?: boolean;
     protection?: Protection | null;
-    protectionActions?: ProtectionActions;
-    onprotection?: (p: Protection) => void;
+    flow?: ProtectionFlow;
     onclose: () => void;
     onnamed: (info: node.Info) => void;
     onsettings: (s: Settings) => void;
   }
-  let { name, short = "", section = "look", settings, systemDark = false, protection = null, protectionActions = {}, onprotection = () => {}, onclose, onnamed, onsettings }: Props = $props();
+  let { name, short = "", section = "look", settings, systemDark = false, protection = null, flow, onclose, onnamed, onsettings }: Props = $props();
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
   let nameNote = $state("");
@@ -43,7 +43,7 @@
   const tabs = $derived([
     { id: "look", label: "Appearance" },
     { id: "you", label: "You" },
-    ...(protection ? [{ id: "protection", label: "Protection" }] : []),
+    ...(protection && flow ? [{ id: "protection", label: "Protection" }] : []),
     { id: "nearby", label: "Nearby" },
     { id: "about", label: "About" },
   ]);
@@ -210,8 +210,8 @@
     </form>
     <p class="muted small" aria-live="polite">{nameNote || "Friends see it when they add you. Contacts you already have keep the name they gave you."}</p>
   </section>
-  {:else if tab === "protection" && protection}
-  <ProtectionCard {protection} actions={protectionActions} onchanged={onprotection} />
+  {:else if tab === "protection" && protection && flow}
+  <ProtectionCard {protection} {flow} />
   {:else if tab === "nearby"}
   <section class="setting">
     <div class="switch-row">

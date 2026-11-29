@@ -30,13 +30,17 @@
     type Message,
   } from "./lib/chat";
   import * as node from "./lib/node";
-  import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
+  import { applyAppearance, defaults, needsWelcome, type Change, type Settings } from "./lib/settings";
   import BackupNudge from "./lib/BackupNudge.svelte";
-  import { firstRunLine, readProtection, showBackupNudge, type Protection } from "./lib/protection";
+  import ProtectDialog from "./lib/ProtectDialog.svelte";
+  import ProtectionNotice from "./lib/ProtectionNotice.svelte";
+  import RecoveryCode from "./lib/RecoveryCode.svelte";
+  import { firstRunLine, readProtection, showBackupNudge, showCodeReminder, type Protection } from "./lib/protection";
+  import { ProtectionFlow } from "./lib/protection-flow.svelte";
   import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
   import { applyWallpaper } from "./lib/wallpaper";
 
-  type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
+  type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | "protect" | null;
 
   let st: ChatState = $state(emptyState());
   let me = $state({ name: "", short: "" });
@@ -66,14 +70,27 @@
   // until the app has bindings for them.
   let protection: Protection | null = $state(null);
   const { protectionActions } = node;
-  const nudge = $derived(showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
+  const flow = new ProtectionFlow(protectionActions, {
+    current: () => protection,
+    changed: (p) => (protection = p),
+    pending: () => settings.recovery_pending,
+    remember: async (recovery_pending) => (settings = await node.saveSettings({ change: { recovery_pending } })),
+  });
+  let codeLost = $state(false); // at start: the last recovery code was never confirmed
+  const reminder = $derived(showCodeReminder(protection, codeLost && settings.recovery_pending, protectionActions));
+  const nudge = $derived(!reminder && showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
+  const notice = $derived((flow.step === "working" && flow.watchers === 0) || flow.unseen);
 
-  async function nudged() {
+  async function change(c: Change) {
     try {
-      settings = await node.saveSettings({ change: { backup_nudged: true } });
+      settings = await node.saveSettings({ change: c });
     } catch (e) {
       error = node.errorText(e);
     }
+  }
+  function openProtection() {
+    settingsSection = "protection";
+    show("settings");
   }
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
@@ -147,6 +164,7 @@
         me = i;
         protection = readProtection(i);
         settings = s;
+        codeLost = s.recovery_pending;
         // Events may have added contacts while the list loaded; keep both.
         const seen = new Set(cs.map((c) => c.short));
         st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
@@ -206,19 +224,29 @@
 
   async function welcomed(next: "invite" | "add" | "later") {
     welcome = false;
-    try {
-      settings = await node.saveSettings({ change: { onboarded: true } });
-    } catch (e) {
-      error = node.errorText(e);
-    }
+    await change({ onboarded: true });
     if (next !== "later") show(next);
   }
 </script>
 
+<!-- A reload must not take the one-time code away, or lose track of a lock in progress. -->
+<svelte:window onbeforeunload={(e) => (flow.step === "code" || flow.step === "working") && e.preventDefault()} />
+
 {#if !ready}
   <p class="sr" role="status">Loading…</p>
 {:else if welcome}
-  <Welcome locked={firstRunLine(protection)} name={me.name} onnamed={(i) => (me = i)} ondone={welcomed} />
+  <Welcome
+    protection={flow.step === "working" ? "Locking your messages… Leave Beluga open." : firstRunLine(protection)}
+    onprotect={protection?.state === "none" && protectionActions.protect && flow.step !== "working"
+      ? () => {
+          if (flow.step === "idle") flow.ask();
+          show("protect");
+        }
+      : undefined}
+    name={me.name}
+    onnamed={(i) => (me = i)}
+    ondone={welcomed}
+  />
 {:else}
 <div class="shell">
   <ContactList
@@ -244,15 +272,18 @@
         <button type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}><Icon name="close" size="1.1rem" /></button>
       </div>
     {/if}
-    {#if nudge}
+    {#if notice}
+      <ProtectionNotice {flow} onopen={openProtection} />
+    {:else if reminder}
       <BackupNudge
-        onsave={() => {
-          nudged();
-          settingsSection = "protection";
-          show("settings");
-        }}
-        ondismiss={nudged}
+        reminder
+        busy={flow.busy}
+        onsave={() => flow.recovery()}
+        onhave={() => change({ recovery_pending: false })}
+        ondismiss={() => (codeLost = false)}
       />
+    {:else if nudge}
+      <BackupNudge busy={flow.busy} onsave={() => flow.recovery()} ondismiss={() => change({ backup_nudged: true })} />
     {/if}
     {#if current}
       <Conversation
@@ -313,6 +344,11 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog short={me.short} section={settingsSection} {protection} {protectionActions} onprotection={(p) => (protection = p)} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog short={me.short} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+{:else if dialog === "protect" && protection}
+  <ProtectDialog {protection} {flow} onclose={close} />
 {/if}
 {/key}
+{#if flow.code}
+  <RecoveryCode code={flow.code} onwritten={() => flow.written()} />
+{/if}

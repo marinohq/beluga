@@ -17,6 +17,7 @@ export interface Settings {
   onboarded: boolean;
   custom: CustomTheme[]; // the user's own themes; never trusted, see customThemes()
   backup_nudged: boolean; // the recovery-file reminder was answered: never again
+  recovery_pending: boolean; // a recovery file was saved, its code not confirmed as written down (never the code itself)
 }
 
 export const defaults: Settings = {
@@ -33,6 +34,7 @@ export const defaults: Settings = {
   onboarded: false,
   custom: [],
   backup_nudged: false,
+  recovery_pending: false,
 };
 
 export interface Nearby {

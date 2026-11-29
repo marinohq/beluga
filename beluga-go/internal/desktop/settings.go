@@ -36,6 +36,9 @@ type Settings struct {
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
 	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
 	BackupNudged bool   `toml:"backup_nudged" json:"backup_nudged"` // the recovery-file reminder was answered: never again
+	// A recovery file was saved and nobody said its code is written down yet: the next start says so. The code itself is
+	// never stored.
+	RecoveryPending bool `toml:"recovery_pending" json:"recovery_pending"`
 	// Custom is the themes of one's own, read from their files (settings_themes.go). A save never takes it from here.
 	Custom []CustomTheme `toml:"-" json:"custom"`
 
@@ -227,6 +230,8 @@ func overlay(old, st Settings, keys []string) (Settings, error) {
 			old.Onboarded = st.Onboarded
 		case "backup_nudged":
 			old.BackupNudged = st.BackupNudged
+		case "recovery_pending":
+			old.RecoveryPending = st.RecoveryPending
 		default:
 			return Settings{}, fmt.Errorf("%q is not a setting", k)
 		}
