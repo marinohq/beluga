@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  BELUGA_KEYRING: "off" # a belugad that a test starts never touches a keyring
+
 jobs:
   go:
     runs-on: ubuntu-latest

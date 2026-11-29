@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/backup"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
@@ -60,6 +62,9 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 	}
 	if err := f.Close(); err != nil {
 		return nil, userErr("can't write the backup there")
+	}
+	if err := n.store.SetBackupAt(ctx, time.Now()); err != nil {
+		slog.Warn("could not record that a backup was made", "err", err)
 	}
 	return map[string]any{
 		"path": path, "recovery_code": code, "contacts": len(c.Contacts), "messages": len(c.Messages),

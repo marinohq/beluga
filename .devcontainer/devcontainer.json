@@ -4,6 +4,7 @@
   "remoteUser": "dev",
   "workspaceFolder": "/work",
   "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "containerEnv": { "BELUGA_KEYRING": "off" },
   "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {

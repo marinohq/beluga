@@ -92,3 +92,23 @@ async def test_rename_over_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         srv.close()
         for n in (a, b, c):
             await n.close()
+
+
+@pytest.mark.parametrize(("passphrase", "want"), [(None, "none"), (b"long sentence", "passphrase")])
+async def test_protection_over_api(tmp_path: Path, passphrase: bytes | None, want: str) -> None:
+    n = Node(Config(tmp_path, "127.0.0.1:0", passphrase=passphrase))
+    await n.start()
+    srv = await serve(n, tmp_path / "api.sock")
+    cl = await Client.connect(tmp_path / "api.sock")
+    try:
+        info = await cl.call("node.info")
+        assert info["protection"] == want
+        assert info["keyring_available"] is False
+        assert info["backup_made"] is False
+        with pytest.raises(ApiError) as e:
+            await cl.call("identity.protect")
+        assert e.value.code == -32601
+    finally:
+        await cl.close()
+        srv.close()
+        await n.close()

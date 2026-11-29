@@ -5,5 +5,5 @@ ARG BASE=localhost/beluga-dev
 FROM ${BASE}
 COPY --chown=dev:dev . /work
 RUN make setup
-ENV BELUGA_PASSPHRASE="test container, not a secret"
+ENV BELUGA_PASSPHRASE="test container, not a secret" BELUGA_KEYRING=off
 CMD ["make", "check"]

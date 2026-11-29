@@ -29,6 +29,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/lan"
 	"github.com/marinohq/beluga/beluga-go/internal/filex"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
@@ -61,6 +62,11 @@ type Config struct {
 	AutoAccept uint64
 	// Passphrase encrypts the identity at rest (file version 2). Never logged.
 	Passphrase []byte
+	// Protection says where Passphrase came from (node.info). Empty: "passphrase" if there is one, else "none".
+	Protection keyring.Source
+	// Keyring is where identity.protect keeps a new key (nil: it can't), and KeyringAvailable whether it answered.
+	Keyring          keyring.Keyring
+	KeyringAvailable bool
 	// LAN sends blinded beacons that only contacts recognise and refreshes contacts' addresses from theirs
 	// (spec §7).
 	LAN bool
@@ -123,6 +129,9 @@ type Node struct {
 	relays        relays                // guarded by mu
 	toldHints     map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
 
+	protectMu  sync.Mutex
+	protection keyring.Source // guarded by protectMu
+
 	nearMu sync.Mutex
 	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
 
@@ -155,6 +164,12 @@ func New(cfg Config) (*Node, error) {
 	}
 	if cfg.AutoAccept == 0 {
 		cfg.AutoAccept = DefaultAutoAccept
+	}
+	if cfg.Protection == "" || len(cfg.Passphrase) == 0 {
+		cfg.Protection = keyring.None
+		if len(cfg.Passphrase) > 0 {
+			cfg.Protection = keyring.FromPassphrase
+		}
 	}
 	id, err := LoadIdentity(cfg.DataDir, cfg.Passphrase)
 	if err != nil {
@@ -193,7 +208,7 @@ func New(cfg Config) (*Node, error) {
 		return nil, err
 	}
 	n := &Node{
-		cfg: cfg, id: id, host: h, store: st, share: sh, out: newOutbox(),
+		cfg: cfg, id: id, protection: cfg.Protection, host: h, store: st, share: sh, out: newOutbox(),
 		incoming: map[string]int{}, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
@@ -279,6 +294,9 @@ func LoadIdentity(dir string, passphrase []byte) (*identity.Identity, error) {
 	path := filepath.Join(dir, "identity.cbor")
 	data, err := os.ReadFile(path) //nolint:gosec // path is inside the node's own data directory
 	if errors.Is(err, os.ErrNotExist) {
+		if keyring.HasData(dir) {
+			return nil, keyring.ErrIdentityMissing // never a new identity over someone's data
+		}
 		id, err := identity.Generate()
 		if err != nil {
 			return nil, err
@@ -354,9 +372,18 @@ func (n *Node) Info() map[string]any {
 	return map[string]any{
 		"impl": "beluga-go", "node_id": hex.EncodeToString(nid[:]), "short": identity.Short(nid),
 		"public_key": hex.EncodeToString(n.id.PublicKey()), "listen": n.Hints(), "name": n.store.ProfileName(),
-		"contacts": len(n.store.Contacts()),
-		"links":    n.links(),
+		"contacts":   len(n.store.Contacts()),
+		"links":      n.links(),
+		"protection": string(n.Protection()), "keyring_available": n.cfg.KeyringAvailable,
+		"backup_made": n.store.Settings().BackupAtMS != 0,
 	}
+}
+
+// Protection says what encrypts this node's identity and store at rest.
+func (n *Node) Protection() keyring.Source {
+	n.protectMu.Lock()
+	defer n.protectMu.Unlock()
+	return n.protection
 }
 
 // links reports, per connected contact, whether its connections are direct or relayed (spec/local-api.md). The

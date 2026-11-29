@@ -163,13 +163,20 @@ func LoadWith(path string, passphrase []byte) (*Identity, error) {
 	return ParseWith(data, passphrase)
 }
 
-// SaveEncrypted writes file version 2 atomically with mode 0600.
+// SaveEncrypted writes file version 2 with mode 0600. It replaces an existing file only after the new one was written
+// and opened again with the passphrase; a crash leaves either the old file or the new.
 func (i *Identity) SaveEncrypted(path string, passphrase []byte, p KDFParams) error {
 	data, err := i.MarshalEncrypted(passphrase, p)
 	if err != nil {
 		return err
 	}
-	return writeFile(path, data)
+	return writeFile(path, data, func(b []byte) error {
+		got, err := ParseWith(b, passphrase)
+		if err == nil && !got.PublicKey().Equal(i.PublicKey()) {
+			err = ErrInvalid
+		}
+		return err
+	})
 }
 
 // SealBlob encrypts plaintext the way file version 2 encrypts the seed (Argon2id + ChaCha20-Poly1305, header as

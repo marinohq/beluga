@@ -1,6 +1,9 @@
 GOLANGCI_VERSION := v2.15.0
 PKG := ./...
 
+# A belugad that a test starts never touches the developer's keyring.
+export BELUGA_KEYRING := off
+
 .PHONY: build test vet lint vulncheck fmt tailcat integration clean
 build:            ## build belugad + beluga into ./bin
 	go build -o bin/ ./cmd/...

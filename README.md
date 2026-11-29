@@ -237,6 +237,7 @@ rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga
 | [0011](docs/adr/0011-design-rules.md) | Beluga design rules |
 | [0012](docs/adr/0012-protocol-evolution.md) | Protocol evolution through versioned protocol IDs |
 | [0013](docs/adr/0013-encrypted-store-keyed-from-identity.md) | An encrypted SQLite store, keyed from the identity |
+| [0017](docs/adr/0017-encrypted-by-default.md) | New installs are encrypted by default, with the key in the system keyring |
 
 ## Repository Layout
 
@@ -274,8 +275,8 @@ guaranteed, and which protections are in place today versus planned.
 ## Disclaimer
 
 Beluga is a research prototype. It has not been independently audited, and parts of the protocol are still drafts.
-It does not provide anonymity, and your data is encrypted at rest only when you set a passphrase. Do not rely on it
-where your safety depends on the confidentiality of your messages.
+It does not provide anonymity, and your data is encrypted at rest only with a key in your system keyring (new installs)
+or a passphrase. Do not rely on it where your safety depends on the confidentiality of your messages.
 
 ## Contributing
 

@@ -71,6 +71,8 @@ type Store struct {
 type Settings struct {
 	// Nearby: the user turned Bluetooth nearby mode on (nearby.set, spec/local-api.md).
 	Nearby bool `json:"nearby,omitempty"`
+	// BackupAtMS is when the last backup was exported (0: never).
+	BackupAtMS int64 `json:"backup_at_ms,omitempty"`
 }
 
 // profile is this node's own display name, sent to contacts on first contact (spec §5.1).
@@ -411,6 +413,14 @@ func (s *Store) SetNearby(ctx context.Context, on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.Nearby = on
+	return s.saveKVLocked(ctx, "settings", s.settings)
+}
+
+// SetBackupAt records when a backup was exported.
+func (s *Store) SetBackupAt(ctx context.Context, t time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.BackupAtMS = t.UnixMilli()
 	return s.saveKVLocked(ctx, "settings", s.settings)
 }
 

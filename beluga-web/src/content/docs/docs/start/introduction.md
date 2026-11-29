@@ -37,5 +37,5 @@ Nodes behind a home router can be reached through a contact who relays: every no
 
 ## Before you rely on it
 
-Beluga does not provide anonymity, your data is encrypted at rest only when you set a passphrase, and a message to an
+Beluga does not provide anonymity, your data is encrypted at rest only with a key in your system keyring (new installs) or a passphrase, and a message to an
 offline friend waits on your device rather than with anyone else. Read the [threat model](../../reference/threat-model/) and the [privacy page](../../reference/privacy/) first.

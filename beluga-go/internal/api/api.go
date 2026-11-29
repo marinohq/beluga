@@ -66,6 +66,7 @@ type Node interface {
 	Safety(ref string) (map[string]any, error)
 	RemoveContact(ctx context.Context, ref string) (map[string]any, error)
 	ExportBackup(ctx context.Context, path string) (map[string]any, error)
+	Protect(ctx context.Context, passphrase string) (map[string]any, error)
 	Verify(ctx context.Context, ref string, verified bool) (contact, error)
 	Rename(ctx context.Context, ref, name string) (contact, error)
 	Nearby() map[string]any
@@ -122,6 +123,10 @@ func (a adapter) RemoveContact(ctx context.Context, ref string) (map[string]any,
 
 func (a adapter) ExportBackup(ctx context.Context, path string) (map[string]any, error) {
 	return a.n.ExportBackup(ctx, path)
+}
+
+func (a adapter) Protect(ctx context.Context, passphrase string) (map[string]any, error) {
+	return a.n.Protect(ctx, passphrase)
 }
 
 func (a adapter) Verify(ctx context.Context, ref string, verified bool) (contact, error) {
@@ -385,6 +390,8 @@ type params struct {
 	// file.accept
 	Transfer string `json:"transfer"`
 	Accept   *bool  `json:"accept"`
+	// identity.protect
+	Passphrase string `json:"passphrase"`
 	// nearby.set
 	On *bool `json:"on"`
 }
@@ -468,6 +475,8 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, err
 		}
 		return s.n.ExportBackup(ctx, p.Path)
+	case "identity.protect":
+		return s.n.Protect(ctx, p.Passphrase)
 	case "chat.send":
 		if err := errors.Join(need("contact", p.Contact), need("text", p.Text)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}

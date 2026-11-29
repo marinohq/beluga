@@ -27,6 +27,9 @@ commands:
   add URI [--name NAME]   add a contact from an invite link (default name: the one they chose)
   contacts                list contacts
   backup FILE             save an encrypted backup (identity, contacts, history); prints its recovery code once
+  protect [--passphrase-file FILE]
+                          encrypt this computer's identity and history: with a key in the system keyring, or your own
+                          passphrase (you then need it at every start)
   remove CONTACT          remove a contact and your conversation with them (they need a new invite to return)
   verify CONTACT [--yes|--undo]
                           show the safety number to compare with a contact; --yes once it matches
@@ -323,6 +326,27 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 				return
 			}
 			fmt.Printf("delivered to %s\n", n.of(r["contact"]))
+		}, nil
+	case "protect":
+		params := map[string]any{}
+		if len(args) == 2 && args[0] == "--passphrase-file" {
+			data, err := os.ReadFile(args[1]) //nolint:gosec // the user names this file on the command line
+			if err != nil {
+				return "", nil, nil, err
+			}
+			line, _, _ := strings.Cut(string(data), "\n")
+			if params["passphrase"] = strings.TrimSuffix(line, "\r"); params["passphrase"] == "" {
+				return "", nil, nil, errors.New("the passphrase file is empty")
+			}
+		} else if len(args) != 0 {
+			return "", nil, nil, errors.New("usage: beluga protect [--passphrase-file FILE]")
+		}
+		return "identity.protect", params, func(r map[string]any, _ *names) {
+			if r["protection"] == "keyring" {
+				fmt.Println("protected: the key is in this computer's keyring. Make a backup (beluga backup FILE) in case it is lost.")
+				return
+			}
+			fmt.Println("protected: from now on belugad needs your passphrase to start. There is no way in without it.")
 		}, nil
 	case "history":
 		if err := need(1); err != nil {

@@ -25,6 +25,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- **New installs are encrypted by default** (Go; ADR 0017): belugad makes a random key on first start, keeps it in the
+  system keyring and encrypts the identity, contacts and history with it, without a question. Without a usable keyring
+  it starts as before and says so (`node.info`: `protection`, `keyring_available`, `backup_made`). Existing installs
+  change only on request: `beluga protect` or `identity.protect`, crash-safe, with a keyring key or a passphrase. A lost
+  key is a plain error (belugad exits with 3), never a new identity; so is a missing identity file next to a store.
+  `BELUGA_KEYRING=off` keeps tests and containers away from the keyring.
+
 - **Go 1.26.11** in every module, the CI, the dev container and the release image: closes 24 known vulnerabilities in
   code the node calls (standard library, 27 → 3). CI now fails on any new one (`make vulncheck`); the three left come with
   go-libp2p's dependencies and are listed with the reason in `beluga-go/vulncheck.sh`.

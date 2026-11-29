@@ -8,6 +8,9 @@ ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 DESKTOP := beluga-go/desktop
 FRONT   := $(DESKTOP)/frontend
 
+# A belugad that a test starts never touches the developer's keyring.
+export BELUGA_KEYRING := off
+
 .PHONY: setup bindings lint test e2e check container-check dev-image \
 	lint-go lint-desktop lint-py lint-web lint-repo test-go test-desktop test-py
 

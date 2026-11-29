@@ -42,10 +42,13 @@ This page explains, in plain words, what happens to your data. It is not a legal
 
 - Your keys, contacts, message history and received files. For each contact, Beluga keeps the network addresses
   it last reached them at, so it can find them again after they move.
-- Set a passphrase (`BELUGA_PASSPHRASE`, `--passphrase-file`, or once with `--remember-passphrase` to keep it in your
-  system keyring) and your identity key, contacts, invites and message history are encrypted on disk. **Without a
-  passphrase they are not:** anyone who can read the data folder can read them and act as you. (This is the Go node;
-  the Python prototype encrypts only the identity and keeps history in memory.)
+- Your identity key, contacts, invites and message history are **encrypted on disk in a new install**, with a random key
+  that Beluga keeps in your system keyring (Android: the Keystore). You can use your own passphrase instead
+  (`BELUGA_PASSPHRASE`, `--passphrase-file`). **An install from before, or a computer without a usable keyring, is not
+  encrypted** until you protect it (`beluga protect`): anyone who can read the data folder can read it and act as you.
+  A key that is lost with the keyring can't be recovered: make a backup. A program running under your account can read
+  the keyring too. (This is the Go node; the Python prototype encrypts only the identity, with a passphrase, and keeps
+  history in memory.)
 - Even encrypted, the store shows how many contacts and messages you have and which messages and files are still
   waiting.
 - **Files you send or receive are part of the conversation history:** their names, sizes and where they are on this

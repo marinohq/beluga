@@ -31,7 +31,7 @@ Default data directories (override with `--data`):
 
 | Method | Params | Result |
 |--------|--------|--------|
-| `node.info` | none | `{impl, name, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below. `name` is this node's display name, "" when unset |
+| `node.info` | none | `{impl, name, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below, and `protection`, `keyring_available`, `backup_made` ("Protection"). `name` is this node's display name, "" when unset |
 | `profile.set` | `{name}` | `{name}`; sets the display name sent to new contacts (app-protocol §5.1); 0–64 bytes, no control or bidi formatting characters; "" clears it |
 | `invite.create` | `{ttl_s?: int, max_hints?: int}` (ttl 60 to 2592000, default 86400; max_hints 1 to 16, default all) | `{uri}`. Addresses are ranked best first, so `max_hints` keeps the best ones: a QR code needs a short invite |
 | `contact.add` | `{uri, name?}` | `Contact` |
@@ -43,6 +43,7 @@ Default data directories (override with `--data`):
 | `nearby.get` | none | `{on: bool, available: bool}`; whether nearby mode (Bluetooth, ADR 0006) is on, and whether this system can turn it on at all |
 | `nearby.set` | `{on: bool}` | like `nearby.get`; turns nearby mode on or off while the node runs, and the node remembers the choice for its next start (`--nearby` still turns it on at start). An error if the system has no Bluetooth or the adapter is off. Invites created while it is on carry the `bt:` hint |
 | `backup.export` | `{path}` (absolute; must not exist) | `{path, recovery_code, contacts: int, messages: int}`. **Go only.** Writes an encrypted backup of the identity, profile, contacts and history (mode `0600`); `recovery_code` is shown once and never stored. Restore with `belugad --restore FILE`. Python answers method not found |
+| `identity.protect` | `{passphrase?}` (at least 8 bytes) | `{protection}`. **Go only.** Encrypts the identity file, and with it the store, of a node that isn't protected: with a new random key in the system keyring, or with `passphrase`, which is then needed at every start. The clear file is replaced only after the encrypted one was written and opened again. An error if the node is protected already, or if there is no usable keyring (nothing is changed then). Python answers method not found |
 | `chat.send` | `{contact, text}` | `Message`. `state` is `delivered` once the contact ACKed it, or `pending` if it couldn't be reached: the node keeps the message and sends it when the contact shows up (`chat.state` event). Not an error |
 | `chat.history` | `{contact, before?: hex, limit?: int}` (limit 1 to 1000, default 1000) | `{messages: [Message], more: bool}`, the last messages, oldest first: those older than the message with id `before`, or the newest without it. An answer holds at most 900 KiB of messages (and always at least one, if there is one), so it can hold fewer than `limit`; `more` says that older ones exist: ask again with the first message's `id` as `before`. An unknown `before` is an error. Go keeps history in its store across restarts; Python keeps it in memory |
 | `file.send` | `{contact, path}` | `{transfer, name, size, contact, id, state}` when the attempt ends. The file is an item of the conversation from the start (`id` is its `Message`, below). `state` is `delivered`, or `waiting` when the contact couldn't be reached or the transfer broke: the node keeps the item and sends it by itself when the contact shows up (like a pending message, `chat.state` events), which is not an error. An error when retrying can't help: the contact declined (the item is then `failed`), or a transfer of it broke 5 times. Waits up to 10 minutes if the contact's node asks its user first |
@@ -132,6 +133,19 @@ the first character, matched without regard to ASCII case in this table. Anythin
 `online` is what this node knows about its own link to the contact; nothing is announced to anyone. Go: a libp2p
 connection to it is open (direct or relayed). Python, which has one connection per stream: a stream with it succeeded
 in the last 120 seconds.
+
+### Protection
+
+What encrypts this node's data at rest (ADR 0017), in `node.info`:
+
+- `protection`: `"keyring"` (a key in the system keyring, or the Android Keystore), `"passphrase"` (the user gave one at
+  start) or `"none"`. The Go node's identity and store are protected together; Python encrypts only the identity file.
+- `keyring_available`: whether `identity.protect` can use the keyring. Always false in Python.
+- `backup_made`: whether a backup was ever exported from this node (Go; false in Python).
+
+The keyring entry is named by a random ID in `<data-dir>/keyring.id`, not by the path. A protected node whose key can't be found doesn't start: `belugad` changes nothing, says what helps on stderr and exits
+with code **3** (also for a wrong passphrase). Apps that start it can ask for the passphrase and pass it in
+`BELUGA_PASSPHRASE`. A node also refuses to start when the identity file is missing next to a store.
 
 Implementation-specific `node.info` fields, for diagnostics and the testbed:
 

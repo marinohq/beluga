@@ -16,6 +16,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
@@ -46,6 +47,7 @@ func Start(dataDir, downloads, passphrase string) (*Node, error) {
 	// The mobile profile: the defaults belugad uses, minus router port mapping (phones sit behind carrier NAT).
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: dataDir, Listen: listen, Downloads: downloads, Passphrase: []byte(passphrase),
+		Protection: keyring.FromKeyring, // the Android Keystore wraps it
 		LAN: true, DHT: true, RelayService: p2p.RelayContacts,
 	})
 	if err != nil {

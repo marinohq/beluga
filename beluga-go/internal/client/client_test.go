@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -96,6 +97,7 @@ func TestEnsureNodeStartsAndAttaches(t *testing.T) {
 	}
 	data := filepath.Join(dir, "d")
 	t.Setenv("BELUGA_PASSPHRASE", "test passphrase for client")
+	t.Setenv("BELUGA_KEYRING", "off") // never the developer's keyring
 	opt := NodeOptions{DataDir: data, Belugad: bin, Args: []string{"--listen", "/ip4/127.0.0.1/tcp/0", "--lan=false", "--dht=false", "--upnp=false"}}
 	n, err := EnsureNode(context.Background(), opt)
 	if err != nil {
@@ -243,5 +245,27 @@ func TestConnReconnects(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("the broken call was sent %d times", n)
+	}
+}
+
+// A node whose data can't be opened is told apart from other failures, so an app can ask for the passphrase; the
+// passphrase goes through the environment.
+func TestEnsureNodeKeyMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake belugad is a shell script")
+	}
+	dir := shortDir(t)
+	bin := filepath.Join(dir, "belugad")
+	script := "#!/bin/sh\necho \"args $*\" >&2\n[ \"$BELUGA_PASSPHRASE\" = sesame ] && exit 1\nexit 3\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test script
+		t.Fatal(err)
+	}
+	opt := NodeOptions{DataDir: dir, Belugad: bin, Wait: 5 * time.Second}
+	if _, err := EnsureNode(context.Background(), opt); !errors.Is(err, ErrKey) {
+		t.Fatalf("err = %v", err)
+	}
+	opt.Passphrase = "sesame"
+	if _, err := EnsureNode(context.Background(), opt); err == nil || errors.Is(err, ErrKey) || strings.Contains(err.Error(), "sesame") {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -293,6 +293,10 @@ class Node:
             "contacts": len(self.store.contacts()),
             "observed": self._attach.observed() if self._attach else [],
             "punched": sorted(short_pub(p) for p in self._punched),
+            # What encrypts the identity file; contacts and history are not stored encrypted here.
+            "protection": "passphrase" if self.cfg.passphrase else "none",
+            "keyring_available": False,
+            "backup_made": False,
         }
 
     # events

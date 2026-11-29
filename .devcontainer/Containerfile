@@ -10,7 +10,9 @@ ARG WAILS_VERSION=v3.1.0
 ARG PLAYWRIGHT_VERSION=1.65.1
 ARG TARGETARCH
 
+# BELUGA_KEYRING=off: nodes started in here never touch a keyring.
 ENV DEBIAN_FRONTEND=noninteractive \
+    BELUGA_KEYRING=off \
     PATH=/usr/local/go/bin:/home/dev/go/bin:$PATH \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     UV_PYTHON_INSTALL_DIR=/opt/python \

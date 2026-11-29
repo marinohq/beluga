@@ -64,20 +64,25 @@ and contacts.
 
 ## Encrypt your data
 
-Set a passphrase and the node keeps your identity key encrypted on disk (Argon2id and ChaCha20-Poly1305). The Go node
-also encrypts everything else it stores (contacts, invites, your name and your message history) with a key derived
-from that identity. An existing unencrypted identity is encrypted the first time the node starts with a passphrase.
-After that the node won't start without it, and nobody can recover it for you.
+A new Go node encrypts your identity key (Argon2id and ChaCha20-Poly1305) and everything else it stores (contacts,
+invites, your name and your message history) with a random key that it keeps in your system keyring: GNOME Keyring or
+KWallet through the Secret Service, the Keychain on macOS, the Credential Manager on Windows. You don't have to do
+anything. Move or copy the data folder only as a whole: `keyring.id` in it names the key. Make a [backup](#back-up-and-restore-go-node): if the keyring is lost, so is the key.
+
+Without a usable keyring (a server, for example), and for a node you set up before, the data isn't encrypted until you
+protect it:
 
 ```sh
-BELUGA_PASSPHRASE='a long sentence only you know' ./bin/belugad --remember-passphrase   # once
-./bin/belugad                                                                          # later: read from the keyring
+beluga protect                                             # with a key in the system keyring
+beluga protect --passphrase-file FILE                      # or with your own passphrase
+BELUGA_PASSPHRASE='a long sentence only you know' ./bin/belugad   # then needed at every start
 belugad --passphrase-file ~/.config/beluga/passphrase      # or: first line of a file; keep it mode 0600
+belugad --remember-passphrase …                            # keep your passphrase in the keyring
 belugad --forget-passphrase                                # remove it from the keyring again
 ```
 
-`--remember-passphrase` puts the passphrase in your system keyring (GNOME Keyring or KWallet through the Secret
-Service, the Keychain on macOS), so the node starts without asking. Without a passphrase nothing is encrypted at rest.
+A protected node whose key can't be found doesn't start and changes nothing: unlock the keyring, give the passphrase,
+or restore from a backup into a new data folder. Nobody can recover a passphrase for you.
 Even encrypted, the database shows how many contacts and messages it holds. See the
 [threat model](../../reference/threat-model/).
 
@@ -93,7 +98,7 @@ belugad --restore ~/beluga-backup    # on the new device, into an empty data fol
 
 The code is the only way to open the backup, and nobody can recover it for you. A restored node starts as the same
 Beluga ID, so your contacts reach it without a new invite. Stop the node on the old device first: one identity should
-run on one node at a time. With a passphrase set (above), the restored identity is encrypted with it.
+run on one node at a time. The restored data is protected like a new install (above).
 
 ## Several nodes on one machine
 

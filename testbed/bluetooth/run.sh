@@ -36,7 +36,7 @@ start_node() {
   mkdir -p "$DATA"
   if [[ $IMPL == go ]]; then
     [[ -x beluga-go/bin/belugad ]] || (cd beluga-go && make build)
-    nohup beluga-go/bin/belugad --data "$DATA" --listen /ip4/127.0.0.1/tcp/0 --upnp=false --nearby --bt-channel "$CH" \
+    BELUGA_KEYRING=off nohup beluga-go/bin/belugad --data "$DATA" --listen /ip4/127.0.0.1/tcp/0 --upnp=false --nearby --bt-channel "$CH" \
       >"$DATA/node.log" 2>&1 </dev/null &
     echo $! >"$DATA/node.pid"
   else
