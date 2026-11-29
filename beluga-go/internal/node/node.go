@@ -960,7 +960,7 @@ func (n *Node) serveChat(s stream, pub []byte) error {
 		if free, known := n.freeSpace(n.cfg.DataDir); known && free < chatDiskReserve {
 			return errors.New("node: not enough disk space for messages")
 		}
-		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: msg.SentAtMS, State: store.StateReceived}}
+		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: min(msg.SentAtMS, store.MaxSentAtMS), State: store.StateReceived}}
 		added, err := n.store.AddContactMessage(n.life, m.Message)
 		if err != nil {
 			slog.Warn("could not record a received message; not acknowledging it", "err", err)

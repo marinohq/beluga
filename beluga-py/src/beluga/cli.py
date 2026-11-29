@@ -122,7 +122,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _time(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000).strftime("%H:%M:%S")
+    try:
+        return datetime.fromtimestamp(ms / 1000).strftime("%H:%M:%S")
+    except ValueError, OverflowError, OSError:  # another person's clock, from an older node
+        return "--:--:--"
 
 
 def _size(n: int) -> str:

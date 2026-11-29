@@ -59,6 +59,10 @@ type Message struct {
 	File     *File  `json:"file,omitempty"` // set for file items, whose Text is ""
 }
 
+// MaxSentAtMS is the last time a message is shown with, the end of the year 9999. sent_at_ms is the sender's clock (spec
+// §5.2), so it can be anything; a client may not be able to decode or format what is beyond this.
+const MaxSentAtMS uint64 = 253402300799999
+
 func (s *Store) msgKeys(contact, id []byte) (conv, mid, rowAD []byte) {
 	conv = s.k.lookup("conv", contact)
 	mid = s.k.lookup("msg", id)
@@ -302,5 +306,6 @@ func (s *Store) openMessage(sealed, rowAD []byte) (Message, error) {
 	if err := jsonUnmarshal(plain, &m); err != nil {
 		return m, fmt.Errorf("store: message row: %w", err)
 	}
+	m.SentAtMS = min(m.SentAtMS, MaxSentAtMS) // an earlier version stored what it was sent
 	return m, nil
 }

@@ -770,7 +770,7 @@ func decodeMessage(v any) (Message, bool) {
 	str := func(k string) string { s, _ := raw[k].(string); return s }
 	at, _ := raw["sent_at_ms"].(float64)
 	out, _ := raw["outgoing"].(bool)
-	return Message{ID: str("id"), Contact: str("contact"), Outgoing: out, Text: str("text"), SentAtMS: int64(at), State: str("state")}, str("id") != ""
+	return Message{ID: str("id"), Contact: str("contact"), Outgoing: out, Text: str("text"), SentAtMS: client.BoundMS(at), State: str("state")}, str("id") != ""
 }
 
 // friendly turns an API error into a status line; node errors are already written for people.

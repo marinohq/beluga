@@ -73,6 +73,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   also across a restart of the receiver: files whose sender didn't end the stream in good order are remembered for 7 days
   (Go: in the encrypted store). Sending the same file again after a clean end still makes a second one. A copy is
   still possible in two short moments (a program killed right then), which spec §5.3 names.
+- **One message can no longer shut a conversation for good** (both nodes, apps): a contact can send any number as a
+  message's time, and one far in the future, or above 2^63, could not be read or shown by the apps. Times are now bounded
+  to the year 9999 when they arrive and when older messages are read, and so are the numbers in shared folder listings.
 - **A long conversation can be opened again** (both nodes and all socket clients): an answer above 1 MiB (64 messages of
   16 KB, or 12 hostile ones) could not be read and left the app's connection out of step, so later sends reported errors.
   `chat.history` now answers in pages of at most 900 KiB (`before`, `limit`, `more`), a node never sends a line above

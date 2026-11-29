@@ -255,11 +255,7 @@ class Beluga(private val context: Context) {
     fun QR(text: String): ByteArray = Mobile.qrCode(text)
 
     private fun upsert(m: Message) = _state.update { s ->
-        val have = s.history[m.contact] ?: emptyList()
-        val at = have.indexOfFirst { it.id == m.id }
-        // A new message is the newest (the node's order is arrival); a changed one keeps its place.
-        val list = if (at < 0) have + m else have.toMutableList().also { it[at] = m }
-        s.copy(history = s.history + (m.contact to list))
+        s.copy(history = s.history + (m.contact to place(s.history[m.contact] ?: emptyList(), m)))
     }
 
     private fun setUnread(short: String, n: Int) {

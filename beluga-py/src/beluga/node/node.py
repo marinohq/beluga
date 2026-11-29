@@ -85,6 +85,10 @@ LAN_HINT_TTL_S = 600.0  # how long an address heard from a contact's LAN beacon 
 
 EVENT_QUEUE = 256
 HISTORY_LIMIT = 1000
+# The last time a message is shown with, the end of the year 9999: sent_at_ms is the sender's clock
+# (§5.2) and can be anything, and a client may not be able to read or print what is beyond this.
+MAX_SENT_AT_MS = 253402300799999
+MAX_JSON_INT = 2**53 - 1  # the largest number that every JSON reader gets right
 MAX_FILE_ATTEMPTS = 5  # broken transfers of one file item before the outbox gives up
 AUTO_ACCEPT = 25 << 20  # incoming files up to 25 MiB are accepted without asking (§5.3)
 
@@ -124,7 +128,7 @@ class Message:
             "contact": short_pub(self.contact),
             "outgoing": self.outgoing,
             "text": self.text,
-            "sent_at_ms": self.sent_at_ms,
+            "sent_at_ms": min(self.sent_at_ms, MAX_SENT_AT_MS),
             "state": self.state,
         }
         if self.file is not None:
@@ -1251,7 +1255,8 @@ class Node:
             raise ConnectionAbortedError("removed meanwhile")
         if not self._seen.first_sighting(peer, mid):
             return  # a retry whose ACK was lost: chat.serve ACKs it again, we record it once
-        self._on_incoming(Message(mid, peer, False, msg.text, msg.sent_at_ms))
+        at = min(msg.sent_at_ms, MAX_SENT_AT_MS)
+        self._on_incoming(Message(mid, peer, False, msg.text, at))
 
     async def _serve_filex(self, stream: SecureStream) -> None:
         async with asyncio.timeout(filex.STEP_TIMEOUT):
@@ -1454,7 +1459,9 @@ class Node:
 
 
 def _entry_json(e: Entry) -> dict[str, Any]:
-    return {"name": e.name, "dir": e.dir, "size": e.size, "mtime": e.mtime}
+    """The numbers are another node's: bounded to what an app can read and show."""
+    size, mtime = min(e.size, MAX_JSON_INT), min(e.mtime, MAX_SENT_AT_MS // 1000)
+    return {"name": e.name, "dir": e.dir, "size": size, "mtime": mtime}
 
 
 def default_data_dir() -> Path:

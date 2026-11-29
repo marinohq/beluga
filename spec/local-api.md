@@ -69,6 +69,9 @@ File    = {name: text, size: int, mime: text, path?: text, transfer?: text}
 Entry   = {name: text, dir: bool, size: int, mtime: int}
 ```
 
+`sent_at_ms` is the sender's clock, bounded by the node to 0..253402300799999 (the end of the year 9999), also for messages
+stored before. An entry's `size` is at most 2^53-1 and its `mtime` (seconds) at most 253402300799.
+
 A **file item** is a `Message` with `file` set and `text` "": every file sent with `file.send` or received through
 FILE_OFFER becomes one, so apps show files in the conversation, in order with the messages. It is local to each node:
 nothing about it goes on the wire beyond the transfer itself (app-protocol §5.3), and each side gives it its own `id`

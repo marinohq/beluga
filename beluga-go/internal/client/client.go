@@ -4,6 +4,7 @@
 package client
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -40,6 +41,29 @@ type Message struct {
 	SentAtMS int64  `json:"sent_at_ms"`
 	State    string `json:"state"`
 	File     *File  `json:"file,omitempty"` // a file item (spec/local-api.md); Text is ""
+}
+
+// MaxSentAtMS is the last time a message is shown with, the end of the year 9999.
+const MaxSentAtMS int64 = 253402300799999
+
+// UnmarshalJSON bounds the time, which is another person's clock: one that doesn't fit must not take the conversation along.
+func (m *Message) UnmarshalJSON(b []byte) error {
+	type plain Message
+	v := struct {
+		*plain
+		SentAtMS json.Number `json:"sent_at_ms"`
+	}{plain: (*plain)(m)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	f, _ := v.SentAtMS.Float64() //nolint:errcheck // out of range is ±Inf, and no number is 0
+	m.SentAtMS = BoundMS(f)
+	return nil
+}
+
+// BoundMS is a message's time as an app can show it.
+func BoundMS(ms float64) int64 {
+	return int64(max(0, min(ms, float64(MaxSentAtMS))))
 }
 
 // File is the attachment of a file item. Path is where the file is on this machine; apps that hand messages to a

@@ -33,11 +33,20 @@ data class Message(
             contact = o.getString("contact"),
             outgoing = o.optBoolean("outgoing"),
             text = cleanText(o.optString("text")),
-            sentAtMs = o.optLong("sent_at_ms"),
+            sentAtMs = boundTime(o.optLong("sent_at_ms")),
             state = o.optString("state"),
             file = o.optJSONObject("file")?.let { FileItem.from(it) },
         )
     }
+}
+
+/** A message's time is another person's clock. What is beyond the year 9999 can't be shown as a date everywhere. */
+fun boundTime(ms: Long): Long = ms.coerceIn(0, 253402300799999)
+
+/** A new message goes last, whatever its time says: the node's order is arrival. A changed one keeps its place. */
+fun place(have: List<Message>, m: Message): List<Message> {
+    val at = have.indexOfFirst { it.id == m.id }
+    return if (at < 0) have + m else have.toMutableList().also { it[at] = m }
 }
 
 /** The attachment of a file item (spec/local-api.md "file item"). path is on this phone. */

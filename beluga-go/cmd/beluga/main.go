@@ -400,7 +400,7 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 
 func clock(ms any) string {
 	f, _ := ms.(float64)
-	return time.UnixMilli(int64(f)).Format("15:04:05")
+	return time.UnixMilli(client.BoundMS(f)).Format("15:04:05")
 }
 
 func printJSON(v any) {
