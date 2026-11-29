@@ -246,6 +246,15 @@ func objectKeys(dec *json.Decoder, allowed []string) error {
 	return nil
 }
 
+// New is a custom theme from its parts, checked like a parsed one.
+func New(id, name string, dark bool, roles map[string]string) (Theme, error) {
+	b, err := json.Marshal(file{Format: Format, Version: Version, ID: id, Name: name, Group: GroupMine, Dark: &dark, Roles: roles})
+	if err != nil {
+		return Theme{}, fmt.Errorf("theme: %w", err)
+	}
+	return Parse(b)
+}
+
 // JSON is the theme as a file Parse reads, with every role written out.
 func (t Theme) JSON() ([]byte, error) {
 	roles := make(map[string]string, len(RoleNames))

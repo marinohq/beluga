@@ -11,7 +11,7 @@
     onpick: (id: string) => void;
   }
   let { label, dark, current, mine = [], onpick }: Props = $props();
-  const groups = $derived([...themesFor(dark), { label: "Mine", themes: mine.filter((t) => t.dark === dark) }].filter((g) => g.themes.length));
+  const groups = $derived(themesFor(dark, mine));
 </script>
 
 <fieldset class="theme-picker" role="radiogroup" aria-label={label}>

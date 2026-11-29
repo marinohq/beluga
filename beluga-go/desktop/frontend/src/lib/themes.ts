@@ -1,5 +1,6 @@
 // Colour themes: the shared data (assets/brand/themes/*.json, format in its README), the contrast gate, and how a
 // theme reaches the page: one CSS variable per role on <html>. No Wails imports, so Vitest tests it directly.
+import { customThemes } from "./custom";
 import type { Settings } from "./settings";
 
 export const roleNames = [
@@ -29,16 +30,18 @@ export const themes: Theme[] = Object.values(
 
 export const findTheme = (id: string): Theme | undefined => themes.find((t) => t.id === id);
 
-/** The built-ins of one brightness, grouped for the picker. */
-export function themesFor(dark: boolean): { label: string; themes: Theme[] }[] {
-  const of = (group: string) => themes.filter((t) => t.dark === dark && t.group === group);
+/** The themes of one brightness, grouped for the picker; [own] are the user's. */
+export function themesFor(dark: boolean, own: Theme[] = []): { label: string; themes: Theme[] }[] {
+  const of = (group: string) => [...themes, ...own].filter((t) => t.dark === dark && t.group === group);
   return [
     { label: "Beluga", themes: of("beluga") },
     { label: "Community", themes: of("community") },
-  ];
+    { label: "Mine", themes: of("mine") },
+  ].filter((g) => g.themes.length);
 }
 
-function luminance(hex: string): number {
+/** WCAG relative luminance of a #rrggbb colour. */
+export function luminance(hex: string): number {
   const n = parseInt(hex.slice(1), 16);
   const lin = (v: number) => {
     const c = (v & 0xff) / 255;
@@ -57,7 +60,7 @@ export function contrast(a: string, b: string): number {
 }
 
 /** The contrast gate (README "Contrast gate"), the same pairs as internal/theme. */
-const pairs: [Role, Role, number][] = [
+export const pairs: [Role, Role, number][] = [
   ["text", "bg", 4.5], ["text", "panel", 4.5], ["text", "inBubble", 4.5], ["text", "hover", 4.5], ["text", "warnBg", 4.5],
   ["muted", "bg", 4.5], ["muted", "panel", 4.5], ["muted", "inBubble", 4.5], ["muted", "hover", 4.5], ["accent", "bg", 4.5],
   ["accent", "panel", 4.5], ["accent", "inBubble", 4.5], ["onAccent", "accent", 4.5], ["onOutBubble", "outBubble", 4.5], ["ok", "bg", 4.5],
@@ -88,7 +91,9 @@ const deep: Record<string, string> = { "beluga-light": "#1d4f9c", "beluga-dark":
 /** Which theme the settings mean, with the desktop's own preference for "system". */
 export function themeFor(s: Settings, systemDark: boolean): Theme {
   const dark = s.theme === "system" ? systemDark : s.theme === "dark";
-  const t = findTheme(dark ? s.dark_theme : s.light_theme) ?? findTheme(dark ? "beluga-dark" : "beluga-light")!;
+  const id = dark ? s.dark_theme : s.light_theme;
+  // A theme that is gone, damaged or of the wrong brightness means Beluga's.
+  const t = [...themes, ...customThemes(s.custom)].find((x) => x.id === id && x.dark === dark) ?? findTheme(dark ? "beluga-dark" : "beluga-light")!;
   const accent = s.accent === "deep" ? deep[t.id] : undefined;
   return accent ? { ...t, roles: { ...t.roles, accent, outBubble: accent } } : t;
 }

@@ -11,7 +11,9 @@
   import * as node from "./node";
   import type { Protection, ProtectionActions } from "./protection";
   import type { Nearby, Settings } from "./settings";
-  import { findTheme, partnerHint, themeFor } from "./themes";
+  import { partnerHint, themeFor, type Theme } from "./themes";
+  import { customThemes, stored } from "./custom";
+  import ThemeEditor from "./ThemeEditor.svelte";
   import { wallpapers } from "./wallpaper";
 
   interface Props {
@@ -85,7 +87,26 @@
   // The accent choice belongs to the two default themes; the others bring their own.
   const theme = $derived(themeFor(settings, systemDark));
   const hasAccents = $derived(["beluga-light", "beluga-dark"].includes(theme.id));
-  const themeName = (id: string) => findTheme(id)?.name ?? id;
+  const own = $derived(customThemes(settings.custom));
+  const light = $derived(themeFor({ ...settings, theme: "light" }, false));
+  const dark = $derived(themeFor({ ...settings, theme: "dark" }, true));
+
+  // The editor: a new theme from the one in use, or one of the user's own.
+  let editor: { start: Theme; editing: boolean } | null = $state(null);
+
+  /** Saves a theme and puts it on: in its slot, and in view when the mode was fixed to the other brightness. */
+  async function saveTheme(t: Theme) {
+    const next: Settings = { ...settings, custom: [...own.filter((x) => x.id !== t.id), t].map(stored) };
+    if (t.dark) next.dark_theme = t.id;
+    else next.light_theme = t.id;
+    if (next.theme !== "system") next.theme = t.dark ? "dark" : "light";
+    onsettings(await node.saveSettings(next));
+    editor = null;
+  }
+  async function deleteTheme(id: string) {
+    onsettings(await node.saveSettings({ ...settings, custom: own.filter((x) => x.id !== id).map(stored) }));
+    editor = null;
+  }
 
   const modes = [
     ["system", "Same as my desktop"],
@@ -123,14 +144,14 @@
     </fieldset>
     {#if settings.theme !== "dark"}
       <details class="theme-fold" open={settings.theme === "light" || !systemDark}>
-        <summary>Light theme: <strong>{themeName(settings.light_theme)}</strong></summary>
-        <ThemePicker label="Light theme" dark={false} current={settings.light_theme} onpick={(id) => change("light_theme", id)} />
+        <summary>Light theme: <strong>{light.name}</strong></summary>
+        <ThemePicker label="Light theme" dark={false} current={light.id} mine={own} onpick={(id) => change("light_theme", id)} />
       </details>
     {/if}
     {#if settings.theme !== "light"}
       <details class="theme-fold" open={settings.theme === "dark" || systemDark}>
-        <summary>Dark theme: <strong>{themeName(settings.dark_theme)}</strong></summary>
-        <ThemePicker label="Dark theme" dark current={settings.dark_theme} onpick={(id) => change("dark_theme", id)} />
+        <summary>Dark theme: <strong>{dark.name}</strong></summary>
+        <ThemePicker label="Dark theme" dark current={dark.id} mine={own} onpick={(id) => change("dark_theme", id)} />
       </details>
     {/if}
     {#if hint}
@@ -139,6 +160,12 @@
         <button type="button" class="link-btn" onclick={() => change(hint.key, hint.theme.id)}>use {hint.theme.name} too</button>
       </p>
     {/if}
+    <div class="own-themes">
+      <button type="button" onclick={() => (editor = { start: { ...theme }, editing: false })}>Make your own theme</button>
+      {#each own as t (t.id)}
+        <button type="button" onclick={() => (editor = { start: t, editing: true })}>Change {t.name}</button>
+      {/each}
+    </div>
     {#if hasAccents}
       <fieldset>
         <legend>Accent colour</legend>
@@ -211,3 +238,15 @@
   {/if}
   </Tabs>
 </Dialog>
+
+{#if editor}
+  {@const e = editor}
+  <ThemeEditor
+    start={e.start}
+    editing={e.editing}
+    taken={own.map((t) => t.id)}
+    onclose={() => (editor = null)}
+    onsave={saveTheme}
+    ondelete={e.editing ? () => deleteTheme(e.start.id) : undefined}
+  />
+{/if}

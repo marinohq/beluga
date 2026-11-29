@@ -103,6 +103,18 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.getByLabel("Larger").check();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(alice.locator("html")).toHaveAttribute("data-text", "larger");
+  // A theme of one's own: refused while it can't be read, fixed in one click, saved, and still there after a reload.
+  await alice.getByRole("button", { name: "Make your own theme" }).click();
+  const editor = alice.getByRole("dialog", { name: "Make your own theme" });
+  await editor.getByLabel("Name", { exact: true }).fill("Alice's sea");
+  await editor.getByLabel("Background, colour code", { exact: true }).fill("#102030");
+  await editor.getByLabel("Text, colour code", { exact: true }).fill("#203040");
+  await expect(editor.getByRole("button", { name: "Save theme" })).toBeDisabled();
+  await editor.getByRole("button", { name: /^Fix (all|it for me)/ }).click();
+  await expect(editor.getByText("Everything is easy to read.")).toBeVisible();
+  await editor.getByRole("button", { name: "Save theme" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect.poll(bg).toBe("#102030");
   await alice.getByRole("tab", { name: "Nearby" }).click();
   const near = alice.getByRole("switch");
   await expect(near).toHaveAttribute("aria-checked", "false");
@@ -115,7 +127,14 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.keyboard.press("Escape");
   await alice.reload();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(bg).toBe("#2e3440");
+  await expect.poll(bg).toBe("#102030");
+  // Deleting it while it is in use falls back to Beluga's.
+  await alice.getByRole("button", { name: "Settings" }).click();
+  await alice.getByRole("button", { name: "Change Alice's sea" }).click();
+  await alice.getByRole("button", { name: "Delete…" }).click();
+  await alice.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(bg).toBe("#141b27");
+  await alice.keyboard.press("Escape");
   await expect(alice.getByRole("heading", { name: "Welcome to Beluga" })).toHaveCount(0);
   await contact(alice, "Bobby").click();
 

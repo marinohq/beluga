@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
   what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
   your first contact.
+- **Make your own theme** (desktop, Settings > Appearance): start from any theme and pick four colours; the rest
+  follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
+  until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls
+  back to Beluga's colours.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*

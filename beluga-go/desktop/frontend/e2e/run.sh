@@ -22,6 +22,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export BELUGA_PASSPHRASE="e2e passphrase, not a secret"
+export BELUGA_KEYRING=off # never touch the keyring of whoever runs this
 
 echo "building belugad, beluga, the bindings, the frontend and the app (server mode)…"
 (cd "$gomod" && go build -o "$tmp/bin/" ./cmd/belugad ./cmd/beluga)

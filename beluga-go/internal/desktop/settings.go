@@ -35,6 +35,8 @@ type Settings struct {
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
 	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
 	BackupNudged bool   `toml:"backup_nudged" json:"backup_nudged"` // the recovery-file reminder was answered: never again
+	// Custom is the themes of one's own, kept as files (settings_themes.go). In a save, null leaves them as they are.
+	Custom []CustomTheme `toml:"-" json:"custom"`
 }
 
 // SettingsVersion is the desktop.toml format version.
@@ -53,7 +55,7 @@ var (
 func SettingsPath() string { return filepath.Join(config.DefaultConfigDir(), "desktop.toml") }
 
 // normalize replaces unknown values with the defaults, so a hand-edited file can't break the window.
-func (s Settings) normalize() Settings {
+func (s Settings) normalize(own ...theme.Theme) Settings {
 	pick := func(v string, allowed []string) string {
 		if slices.Contains(allowed, v) {
 			return v
@@ -62,8 +64,12 @@ func (s Settings) normalize() Settings {
 	}
 	s.Version = SettingsVersion
 	s.Theme = pick(s.Theme, themes)
-	s.LightTheme = pickTheme(s.LightTheme, false)
-	s.DarkTheme = pickTheme(s.DarkTheme, true)
+	s.LightTheme = pickTheme(s.LightTheme, false, own)
+	s.DarkTheme = pickTheme(s.DarkTheme, true, own)
+	s.Custom = make([]CustomTheme, len(own))
+	for i, t := range own {
+		s.Custom[i] = customOf(t)
+	}
 	s.Accent = pick(s.Accent, accents)
 	s.Wallpaper = pick(s.Wallpaper, wallpapers)
 	s.Bubbles = pick(s.Bubbles, bubbles)
@@ -72,8 +78,11 @@ func (s Settings) normalize() Settings {
 }
 
 // pickTheme keeps a theme that exists and has the wanted brightness, else the Beluga one.
-func pickTheme(id string, dark bool) string {
+func pickTheme(id string, dark bool, own []theme.Theme) string {
 	if t, ok := theme.Lookup(id); ok && t.Dark == dark {
+		return id
+	}
+	if slices.ContainsFunc(own, func(t theme.Theme) bool { return t.ID == id && t.Dark == dark }) {
 		return id
 	}
 	if dark {
@@ -88,20 +97,22 @@ func LoadSettings(path string) (Settings, error) {
 	if path == "" {
 		return s.normalize(), nil
 	}
+	own := loadCustomThemes(themesDir(path))
 	if _, err := toml.DecodeFile(path, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Settings{}.normalize(), fmt.Errorf("read %s: %w", filepath.Base(path), err)
+		return Settings{}.normalize(own...), fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
-	return s.normalize(), nil
+	return s.normalize(own...), nil
 }
 
-// SaveSettings writes desktop.toml (mode 0600, directory 0700) through a temporary file.
+// SaveSettings writes desktop.toml (mode 0600, directory 0700) through a temporary file. The settings must be
+// normalized.
 func SaveSettings(path string, s Settings) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
 	var buf bytes.Buffer
 	buf.WriteString("# Beluga desktop app settings\n")
-	if err := toml.NewEncoder(&buf).Encode(s.normalize()); err != nil {
+	if err := toml.NewEncoder(&buf).Encode(s); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
 	tmp := path + ".tmp"
@@ -117,12 +128,23 @@ func (s *Service) Settings() Settings {
 	return st
 }
 
-// SaveSettings stores the app's settings; nothing is written when the app runs without a settings file.
+// SaveSettings stores the app's settings and custom themes. A theme that can't be used refuses the whole save, before
+// anything is written; nothing is written when the app runs without a settings file.
 func (s *Service) SaveSettings(st Settings) (Settings, error) {
-	st = st.normalize()
-	if s.SettingsPath == "" {
-		return st, nil
+	own, err := checkCustomThemes(st.Custom)
+	if err != nil {
+		return Settings{}, err
 	}
+	if s.SettingsPath == "" {
+		return st.normalize(own...), nil
+	}
+	dir := themesDir(s.SettingsPath)
+	if st.Custom == nil {
+		own = loadCustomThemes(dir)
+	} else if err := saveCustomThemes(dir, own); err != nil {
+		return Settings{}, err
+	}
+	st = st.normalize(own...)
 	return st, SaveSettings(s.SettingsPath, st)
 }
 

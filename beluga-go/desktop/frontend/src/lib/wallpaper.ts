@@ -1,5 +1,6 @@
 // Chat wallpapers (assets/brand/wallpapers, rules in its README): one seamless tile, coloured from the theme and set as
 // a background image. The browser caches the tile's bitmap, so scrolling costs nothing extra.
+import { mix } from "./custom";
 import { contrast, type Theme } from "./themes";
 
 export interface Wallpaper {
@@ -23,12 +24,6 @@ export const wallpapers: Wallpaper[] = Object.entries(
   .map(([file, svg]) => ({ id: file.replace(/^.*\/|\.svg$/g, ""), svg }))
   .map((w) => ({ ...w, label: labels[w.id] ?? w.id }))
   .sort((a, b) => a.id.localeCompare(b.id, "en"));
-
-function mix(a: string, b: string, t: number): string {
-  const [x, y] = [a, b].map((h) => parseInt(h.slice(1), 16));
-  const ch = (s: number) => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
-  return "#" + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
-}
 
 /** The accent mixed into the background until it just shows: 1.16:1 on light themes, 1.22:1 on dark ones. */
 export function tint(t: Theme): string {

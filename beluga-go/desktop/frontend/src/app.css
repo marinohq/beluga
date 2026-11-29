@@ -372,6 +372,33 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .look-preview .log { min-height: 0; padding: var(--belu-space-2) var(--belu-space-4) var(--belu-space-3); }
 .look-preview { border: 1px solid var(--line); border-radius: var(--belu-radius-md); overflow: hidden; background-color: var(--bg); }
 
+/* your own themes */
+.own-themes { display: flex; flex-wrap: wrap; gap: var(--belu-space-2); margin: var(--belu-space-3) 0; }
+.own-themes button, .issues button {
+  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
+}
+.own-themes button:hover, .issues button:not(.primary):hover { background: var(--hover); }
+.editor { display: flex; flex-direction: column; gap: var(--belu-space-3); }
+.editor-preview { color: var(--text); border-radius: var(--belu-radius-md); position: sticky; top: 0; z-index: 1; }
+.editor-preview .bubble { color: var(--text); }
+.editor select, .editor .name-row input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; flex: 1; min-width: 0; }
+.editor .name-row label { width: 6rem; }
+.colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--belu-space-2) var(--belu-space-4); }
+.colours.all { padding: var(--belu-space-2) var(--belu-space-3); }
+.colour { display: flex; align-items: center; gap: var(--belu-space-2); min-width: 0; }
+.colour > span { flex: 1; min-width: 0; }
+.colour input[type="color"] { flex: none; width: 2.4rem; height: 2.4rem; padding: 0.15rem; border: 1px solid var(--line); border-radius: var(--belu-radius-md); background: var(--bg); cursor: pointer; }
+.colour .hex { width: 6rem; font-family: var(--belu-font-mono); font-size: var(--belu-text-sm); color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.5rem; }
+.colour .hex[aria-invalid="true"] { border-color: var(--warn); }
+.issues { background: var(--warn-bg); color: var(--warn); border-radius: var(--belu-radius-md); padding: var(--belu-space-3); }
+.issues p { margin: 0 0 var(--belu-space-2); }
+.issues ul { list-style: none; margin: 0 0 var(--belu-space-2); padding: 0; display: flex; flex-direction: column; gap: var(--belu-space-2); }
+.issues li { display: flex; align-items: center; justify-content: space-between; gap: var(--belu-space-3); }
+.issues li button { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text); flex: none; }
+.all-reset { margin: 0; padding: 0 var(--belu-space-2) var(--belu-space-3); }
+.push-left { margin-right: auto; }
+.verified-note.plain { color: var(--text); }
+
 /* protection card and the recovery reminder */
 .protect { display: flex; gap: var(--belu-space-3); align-items: flex-start; }
 .protect-main { flex: 1; min-width: 0; }

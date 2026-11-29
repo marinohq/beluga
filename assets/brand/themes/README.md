@@ -28,6 +28,8 @@ desktop app and the Android app all read these same files:
 - `id`: lower-case letters, digits and `-`, at most 40 characters. `group`: `beluga`, `community` or `mine`.
 - A custom or imported theme is always in the `mine` group, whatever it says, and can't use a built-in's `id`.
 - Keys are exact: another spelling, or a key that comes twice, is refused.
+- The desktop keeps custom themes as `themes/<id>.json` next to `desktop.toml` (at most 50, 16 KiB each), one theme per
+  file. A file that fails any check is skipped, never deleted.
 - `pair` (optional): the theme of the other brightness that goes with this one when the app follows the system.
 - `inherit` (custom themes only): a built-in id. The custom theme starts from it and sets only the roles it changes.
   Built-ins set every role.

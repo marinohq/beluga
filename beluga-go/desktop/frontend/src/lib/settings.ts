@@ -1,6 +1,8 @@
 // App settings (desktop.toml through internal/desktop) and how they reach the page: data attributes on <html> that
 // app.css reads. Pure functions, no Wails imports, so Vitest tests them directly.
 
+import type { CustomTheme } from "./custom";
+
 export interface Settings {
   version: number;
   theme: "system" | "light" | "dark";
@@ -13,6 +15,7 @@ export interface Settings {
   text_size: "normal" | "large" | "larger";
   compact: boolean;
   onboarded: boolean;
+  custom: CustomTheme[]; // the user's own themes; never trusted, see customThemes()
   backup_nudged: boolean; // the recovery-file reminder was answered: never again
 }
 
@@ -28,6 +31,7 @@ export const defaults: Settings = {
   text_size: "normal",
   compact: false,
   onboarded: false,
+  custom: [],
   backup_nudged: false,
 };
 
