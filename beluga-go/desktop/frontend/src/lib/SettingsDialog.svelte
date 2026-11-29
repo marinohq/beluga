@@ -10,7 +10,7 @@
   import WallpaperPicker from "./WallpaperPicker.svelte";
   import * as node from "./node";
   import type { Protection, ProtectionActions } from "./protection";
-  import type { Nearby, Settings } from "./settings";
+  import type { Change, Nearby, Settings } from "./settings";
   import { partnerHint, themeFor, type Theme } from "./themes";
   import { customThemes, stored } from "./custom";
   import ThemeEditor from "./ThemeEditor.svelte";
@@ -77,7 +77,7 @@
 
   async function change<K extends keyof Settings>(key: K, value: Settings[K]) {
     try {
-      onsettings(await node.saveSettings({ ...settings, [key]: value }));
+      onsettings(await node.saveSettings({ change: { [key]: value } }));
     } catch (err) {
       error = node.errorText(err);
     }
@@ -96,15 +96,13 @@
 
   /** Saves a theme and puts it on: in its slot, and in view when the mode was fixed to the other brightness. */
   async function saveTheme(t: Theme) {
-    const next: Settings = { ...settings, custom: [...own.filter((x) => x.id !== t.id), t].map(stored) };
-    if (t.dark) next.dark_theme = t.id;
-    else next.light_theme = t.id;
-    if (next.theme !== "system") next.theme = t.dark ? "dark" : "light";
-    onsettings(await node.saveSettings(next));
+    const change: Change = t.dark ? { dark_theme: t.id } : { light_theme: t.id };
+    if (settings.theme !== "system") change.theme = t.dark ? "dark" : "light";
+    onsettings(await node.saveSettings({ saveTheme: stored(t), change }));
     editor = null;
   }
   async function deleteTheme(id: string) {
-    onsettings(await node.saveSettings({ ...settings, custom: own.filter((x) => x.id !== id).map(stored) }));
+    onsettings(await node.saveSettings({ deleteTheme: id }));
     editor = null;
   }
 

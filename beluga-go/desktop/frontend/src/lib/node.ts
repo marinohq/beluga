@@ -3,7 +3,7 @@ import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent } from "./chat";
-import type { Nearby, Settings } from "./settings";
+import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
 export interface Info {
   name: string;
@@ -77,6 +77,9 @@ export const setName = (name: string): Promise<Info> => Beluga.SetName(name);
 export const renameContact = (short: string, name: string): Promise<Contact> => Beluga.RenameContact(short, name);
 export const nearby = (): Promise<Nearby> => Beluga.Nearby();
 export const setNearby = (on: boolean): Promise<Nearby> => Beluga.SetNearby(on);
-export const settings = (): Promise<Settings> => Beluga.Settings() as Promise<Settings>;
-export const saveSettings = (s: Settings): Promise<Settings> =>
-  Beluga.SaveSettings(s as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>;
+const settingsStore = new SettingsStore({
+  read: () => Beluga.Settings() as Promise<Settings>,
+  write: (r) => Beluga.SaveSettings(r as unknown as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>,
+});
+export const settings = (): Promise<Settings> => settingsStore.load();
+export const saveSettings = (s: Save): Promise<Settings> => settingsStore.save(s);

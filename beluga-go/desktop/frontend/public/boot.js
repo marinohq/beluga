@@ -5,8 +5,10 @@
   try {
     var t = JSON.parse(localStorage.getItem("beluga.theme"));
     var root = document.documentElement;
-    Object.keys(t.colors).forEach(function (k) {
-      if (/^--[a-z-]+$/.test(k) && /^#[0-9a-f]{6}$/i.test(t.colors[k])) root.style.setProperty(k, t.colors[k]);
+    // The theme roles by name, nothing else (lib/themes.ts cssVar).
+    "bg panel line text muted accent on-accent in-bubble out-bubble on-out-bubble me ok warn warn-bg danger focus hover".split(" ").forEach(function (r) {
+      var c = t.colors["--" + r];
+      if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) root.style.setProperty("--" + r, c);
     });
     root.style.colorScheme = t.dark ? "dark" : "light";
   } catch (e) {

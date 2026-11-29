@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -38,14 +39,31 @@ func customOf(t theme.Theme) CustomTheme {
 	return CustomTheme{ID: t.ID, Name: t.Name, Dark: t.Dark, Roles: roles}
 }
 
-func themesDir(settingsPath string) string {
-	return filepath.Join(filepath.Dir(settingsPath), "themes")
+// openThemes opens the themes folder next to desktop.toml. Everything in it goes through os.Root, so no name or link
+// leads out of it; a folder that is itself a link out of the settings folder is refused.
+func openThemes(settingsPath string, create bool) (*os.Root, error) {
+	dir := filepath.Dir(settingsPath)
+	if create {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	parent, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	if create {
+		if err := parent.Mkdir("themes", 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+	}
+	return parent.OpenRoot("themes")
 }
 
-// loadCustomThemes reads the usable theme files, by name. Everything goes through os.Root: no name or link in the
-// folder leads out of it.
-func loadCustomThemes(dir string) []theme.Theme {
-	root, err := os.OpenRoot(dir)
+// loadCustomThemes reads the usable theme files, by name.
+func loadCustomThemes(settingsPath string) []theme.Theme {
+	root, err := openThemes(settingsPath, false)
 	if err != nil {
 		return nil
 	}
@@ -65,6 +83,9 @@ func readThemes(root *os.Root) []theme.Theme {
 	}
 	var out []theme.Theme
 	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
 		if t, err := loadCustomTheme(root, e); err == nil {
 			out = append(out, t)
 		}
@@ -99,56 +120,42 @@ func loadCustomTheme(root *os.Root, e fs.DirEntry) (theme.Theme, error) {
 	return t, err
 }
 
-// checkCustomThemes turns what the page sent into themes, or says what is wrong with the first bad one.
-func checkCustomThemes(list []CustomTheme) ([]theme.Theme, error) {
-	if len(list) > maxCustomThemes {
-		return nil, fmt.Errorf("at most %d themes of your own", maxCustomThemes)
+// saveTheme writes one theme of one's own, new or changed.
+func saveTheme(settingsPath string, c CustomTheme) error {
+	t, err := theme.New(c.ID, c.Name, c.Dark, c.Roles)
+	if err != nil {
+		return err
 	}
-	var out []theme.Theme
-	for _, c := range list {
-		t, err := theme.New(c.ID, c.Name, c.Dark, c.Roles)
-		if err != nil {
-			return nil, err
-		}
-		if slices.ContainsFunc(out, func(x theme.Theme) bool { return x.ID == t.ID }) {
-			return nil, fmt.Errorf("theme: %q comes twice", t.ID)
-		}
-		out = append(out, t)
-	}
-	return out, nil
-}
-
-// saveCustomThemes makes the folder hold these themes: new and changed ones are written through a temporary file,
-// readable ones no longer in the list are deleted.
-func saveCustomThemes(dir string, list []theme.Theme) error {
-	if len(list) > 0 {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("save theme: %w", err)
-		}
-	}
-	root, err := os.OpenRoot(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil // nothing to save, nothing to delete
-	}
+	root, err := openThemes(settingsPath, true)
 	if err != nil {
 		return fmt.Errorf("save theme: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 	old := readThemes(root)
-	for _, t := range list {
-		if slices.Contains(old, t) {
-			continue
-		}
-		if err := writeTheme(root, t); err != nil {
-			return fmt.Errorf("save theme: %w", err)
-		}
+	if len(old) >= maxCustomThemes && !slices.ContainsFunc(old, func(x theme.Theme) bool { return x.ID == t.ID }) {
+		return fmt.Errorf("you have %d themes of your own; delete one first", maxCustomThemes)
 	}
-	for _, t := range old {
-		if !slices.ContainsFunc(list, func(x theme.Theme) bool { return x.ID == t.ID }) {
-			if err := root.Remove(t.ID + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("delete theme: %w", err)
-			}
-		}
+	if err := writeTheme(root, t); err != nil {
+		return fmt.Errorf("save theme: %w", err)
+	}
+	return nil
+}
+
+// deleteTheme deletes one theme of one's own.
+func deleteTheme(settingsPath, id string) error {
+	if _, ok := theme.Lookup(id); ok || !theme.ValidID(id) {
+		return fmt.Errorf("theme: %q is not a theme of your own", id)
+	}
+	root, err := openThemes(settingsPath, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delete theme: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Remove(id + ".json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("delete theme: %w", err)
 	}
 	return nil
 }
@@ -158,18 +165,18 @@ func writeTheme(root *os.Root, t theme.Theme) error {
 	if err != nil {
 		return err
 	}
-	name := t.ID + ".json" // a checked ID: letters, digits and dashes
-	tmp := name + ".tmp"
-	if err := root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
+	name := t.ID + ".json"                                                 // a checked ID: letters, digits and dashes
+	tmp := fmt.Sprintf("%s.%s.tmp", name, rand.Text())                     // its own name, so two saves never share one
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never through a link
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = root.Rename(tmp, name)
 	}
-	return root.Rename(tmp, name)
+	if err != nil {
+		_ = root.Remove(tmp)
+	}
+	return err
 }

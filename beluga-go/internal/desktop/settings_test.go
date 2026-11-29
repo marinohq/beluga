@@ -80,7 +80,8 @@ func TestSettingsThemes(t *testing.T) {
 	for _, c := range []struct{ name, light, dark, wantLight, wantDark string }{
 		{"both known", "catppuccin-latte", "nord", "catppuccin-latte", "nord"},
 		{"wrong brightness", "nord", "catppuccin-latte", "beluga-light", "beluga-dark"},
-		{"unknown", "nope", "../x", "beluga-light", "beluga-dark"},
+		{"not an ID", "", "../x", "beluga-light", "beluga-dark"},
+		{"not here now", "mine-1", "mine-2", "mine-1", "mine-2"}, // its file may come back
 	} {
 		if _, err := svc.SaveSettings(Settings{LightTheme: c.light, DarkTheme: c.dark, ReduceMotion: true}); err != nil {
 			t.Fatal(err)

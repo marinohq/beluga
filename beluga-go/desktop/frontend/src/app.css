@@ -396,6 +396,8 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .issues li { display: flex; align-items: center; justify-content: space-between; gap: var(--belu-space-3); }
 .issues li button { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text); flex: none; }
 .all-reset { margin: 0; padding: 0 var(--belu-space-2) var(--belu-space-3); }
+#theme-name-note { margin: 0; }
+#theme-name-note:empty { display: none; }
 .push-left { margin-right: auto; }
 .verified-note.plain { color: var(--text); }
 

@@ -81,8 +81,10 @@ describe("themes", () => {
     for (const r of roleNames) expect(root.style.getPropertyValue(cssVar(r))).toBe(findTheme("nord")!.roles[r]);
     expect(root.style.colorScheme).toBe("dark");
     root.removeAttribute("style");
-    localStorage.setItem("beluga.theme", JSON.stringify({ colors: { "--bg": "url(https://x)", background: "#000000" } }));
+    const bad = { "--bg": "url(https://x)", background: "#000000", "--belu-font-body": "#000000", "--bgx": "#000000", "--constructor": "#000000" };
+    localStorage.setItem("beluga.theme", JSON.stringify({ colors: bad }));
     run();
+    for (const k of Object.keys(bad)) expect(root.style.getPropertyValue(k), k).toBe("");
     expect(root.style.getPropertyValue("--bg")).toBe("");
     expect(root.style.background).toBe("");
     root.removeAttribute("style");

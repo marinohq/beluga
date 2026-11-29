@@ -4,7 +4,7 @@
   // when every colour pair can be read.
   import Dialog from "./Dialog.svelte";
   import LookPreview from "./LookPreview.svelte";
-  import { derive, edit, fixAll, fixFor, isDark, issueText, mainOf, mainRoles, newID, roleLabels, validName } from "./custom";
+  import { derive, edit, fixAll, fixFor, isDark, issueText, mainOf, mainRoles, newID, roleLabels, takenName, validName } from "./custom";
   import { check, cssVar, isHex, roleNames, themes, type Role, type Roles, type Theme } from "./themes";
 
   interface Props {
@@ -32,7 +32,7 @@
 
   const issues = $derived(check(roles));
   const others = roleNames.filter((r) => !(mainRoles as readonly string[]).includes(r));
-  const canSave = $derived(!issues.length && validName(name) && !Object.keys(typed).length && !busy);
+  const canSave = $derived(!issues.length && validName(name) && !takenName(name) && !Object.keys(typed).length && !busy);
 
   $effect(() => {
     if (!box) return;
@@ -96,8 +96,9 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="name-row">
       <label for="theme-name">Name</label>
-      <input id="theme-name" type="text" maxlength="40" bind:value={name} />
+      <input id="theme-name" type="text" maxlength="40" bind:value={name} aria-describedby="theme-name-note" />
     </div>
+    <p id="theme-name-note" class="error small" aria-live="polite">{takenName(name) ? "One of Beluga's themes has that name." : ""}</p>
     {#if !editing}
       <div class="name-row">
         <label for="theme-from">Start from</label>

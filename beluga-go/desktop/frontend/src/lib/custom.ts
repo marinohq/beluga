@@ -11,10 +11,12 @@ export interface CustomTheme {
 }
 
 const builtin = (id: unknown) => themes.find((t) => t.id === id);
-const validID = (s: unknown): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s);
-// Control and formatting characters (bidi overrides too) have no place in a name.
+const validID = (s: unknown): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s) && !/^(con|prn|aux|nul|(com|lpt)[0-9])$/.test(s);
+// Control, formatting (bidi overrides too) and invisible characters have no place in a name.
 export const validName = (s: unknown): s is string =>
-  typeof s === "string" && s.trim() !== "" && [...s].length <= 40 && !/[\p{Cc}\p{Cf}]/u.test(s);
+  typeof s === "string" && s.trim() !== "" && [...s].length <= 40 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800\ufffd]/u.test(s);
+/** A built-in's name, in any case: a theme of one's own can't pass for it. */
+export const takenName = (s: string): boolean => themes.some((t) => t.name.toLowerCase() === s.trim().toLowerCase());
 
 const keys = ["format", "version", "id", "name", "group", "dark", "pair", "inherit", "roles"];
 
@@ -23,7 +25,7 @@ export function parseTheme(data: unknown): Theme | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const o = data as Record<string, unknown>;
   if (Object.keys(o).some((k) => !keys.includes(k))) return null;
-  if (o.format !== "beluga-theme" || o.version !== 1 || !validID(o.id) || builtin(o.id) || !validName(o.name)) return null;
+  if (o.format !== "beluga-theme" || o.version !== 1 || !validID(o.id) || builtin(o.id) || !validName(o.name) || takenName(o.name)) return null;
   if (o.dark !== undefined && typeof o.dark !== "boolean") return null;
   if (o.group !== undefined && typeof o.group !== "string") return null;
   if (o.pair !== undefined && o.pair !== "" && !validID(o.pair)) return null;
@@ -43,7 +45,7 @@ export function parseTheme(data: unknown): Theme | null {
 export function customThemes(list: unknown): Theme[] {
   if (!Array.isArray(list)) return [];
   const out: Theme[] = [];
-  for (const c of list) {
+  for (const c of list.slice(0, 50)) {
     if (!c || typeof c !== "object") continue;
     const { id, name, dark, roles } = c as Record<string, unknown>;
     const t = parseTheme({ format: "beluga-theme", version: 1, id, name, dark, roles });

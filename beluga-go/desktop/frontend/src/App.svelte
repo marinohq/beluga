@@ -69,7 +69,7 @@
 
   async function nudged() {
     try {
-      settings = await node.saveSettings({ ...settings, backup_nudged: true });
+      settings = await node.saveSettings({ change: { backup_nudged: true } });
     } catch (e) {
       error = node.errorText(e);
     }
@@ -138,7 +138,10 @@
     });
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
     darkQuery.addEventListener("change", scheme);
-    Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
+    Promise.all([node.info(), node.contacts(), node.settings().catch((e) => {
+        error = `Your settings couldn't be read, so Beluga shows its own for now. ${node.errorText(e)}`;
+        return { ...defaults, onboarded: true };
+      })])
       .then(([i, cs, s]) => {
         me = i;
         protection = readProtection(i);
@@ -198,7 +201,7 @@
   async function welcomed(next: "invite" | "add" | "later") {
     welcome = false;
     try {
-      settings = await node.saveSettings({ ...settings, onboarded: true });
+      settings = await node.saveSettings({ change: { onboarded: true } });
     } catch (e) {
       error = node.errorText(e);
     }

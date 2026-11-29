@@ -35,6 +35,7 @@ describe("reading custom themes", () => {
       { ...mine, name: "Same ID again" },
     ];
     expect(customThemes(list).map((t) => t.name)).toEqual(["Mine"]);
+    expect(customThemes(Array.from({ length: 3000 }, (_, i) => ({ ...mine, id: `mine-${i}` })))).toHaveLength(50);
     expect(customThemes(customThemes([mine]).map(stored))).toEqual(customThemes([mine]));
   });
 

@@ -72,6 +72,9 @@ describe("ThemeEditor", () => {
     expect(button("Save theme")!.disabled).toBe(true);
     type(hex, "#f6f8fb");
     expect(button("Save theme")!.disabled).toBe(false);
+    type(target.querySelector<HTMLInputElement>("#theme-name")!, "nord");
+    expect(button("Save theme")!.disabled).toBe(true);
+    expect(target.textContent).toContain("has that name");
     type(target.querySelector<HTMLInputElement>("#theme-name")!, "   ");
     expect(button("Save theme")!.disabled).toBe(true);
   });

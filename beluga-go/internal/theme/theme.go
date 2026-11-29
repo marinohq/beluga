@@ -146,8 +146,11 @@ var (
 	hexRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
 
-// ValidID reports whether s can be a theme ID.
-func ValidID(s string) bool { return idRe.MatchString(s) }
+// deviceRe are names Windows keeps for devices, with any extension.
+var deviceRe = regexp.MustCompile(`^(con|prn|aux|nul|(com|lpt)[0-9])$`)
+
+// ValidID reports whether s can be a theme ID, which is also its file name.
+func ValidID(s string) bool { return idRe.MatchString(s) && !deviceRe.MatchString(s) }
 
 // Parse reads and checks one custom theme: the format, every key, every colour and the contrast gate. The result is
 // always in the "mine" group, and it can't take a built-in's ID, so it can't pass for one.
@@ -174,6 +177,9 @@ func Parse(b []byte) (Theme, error) {
 	}
 	if _, taken := Lookup(f.ID); taken {
 		return Theme{}, fmt.Errorf("theme: %q is a built-in theme; give yours another ID", f.ID)
+	}
+	if slices.ContainsFunc(builtins, func(b Theme) bool { return strings.EqualFold(b.Name, strings.TrimSpace(f.Name)) }) {
+		return Theme{}, fmt.Errorf("theme: %q is the name of a built-in theme", f.Name)
 	}
 	t := Theme{ID: f.ID, Name: f.Name, Group: GroupMine, Pair: f.Pair, Inherit: f.Inherit}
 	if f.Inherit != "" {
@@ -295,11 +301,16 @@ func (t Theme) Validate() error {
 	return nil
 }
 
+// invisible are letters and symbols that show nothing, and the mark of damaged text.
+const invisible = "\u115f\u1160\u3164\uffa0\u2800\ufffd"
+
 func validName(s string) bool {
 	if strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > 40 || !utf8.ValidString(s) {
 		return false
 	}
-	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) || strings.ContainsRune(invisible, r)
+	})
 }
 
 // pairs is the contrast gate: every text and background the apps draw together, and the

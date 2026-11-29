@@ -949,6 +949,161 @@
    }
   },
   {
+   "name": "device name as id",
+   "ok": false,
+   "theme": {
+    "format": "beluga-theme",
+    "version": 1,
+    "id": "con",
+    "name": "Mine",
+    "group": "mine",
+    "dark": true,
+    "roles": {
+     "bg": "#2e3440",
+     "panel": "#3b4252",
+     "line": "#4c566a",
+     "text": "#eceff4",
+     "muted": "#d8dee9",
+     "accent": "#8fc4d3",
+     "onAccent": "#2e3440",
+     "inBubble": "#434c5e",
+     "outBubble": "#8fc4d3",
+     "onOutBubble": "#2e3440",
+     "me": "#b48ead",
+     "ok": "#acc498",
+     "warn": "#ebcb8b",
+     "warnBg": "#48494a",
+     "danger": "#d9a0a6",
+     "focus": "#88c0d0",
+     "hover": "#3d434e"
+    }
+   }
+  },
+  {
+   "name": "built-in name",
+   "ok": false,
+   "theme": {
+    "format": "beluga-theme",
+    "version": 1,
+    "id": "mine-1",
+    "name": "beluga LIGHT",
+    "group": "mine",
+    "dark": true,
+    "roles": {
+     "bg": "#2e3440",
+     "panel": "#3b4252",
+     "line": "#4c566a",
+     "text": "#eceff4",
+     "muted": "#d8dee9",
+     "accent": "#8fc4d3",
+     "onAccent": "#2e3440",
+     "inBubble": "#434c5e",
+     "outBubble": "#8fc4d3",
+     "onOutBubble": "#2e3440",
+     "me": "#b48ead",
+     "ok": "#acc498",
+     "warn": "#ebcb8b",
+     "warnBg": "#48494a",
+     "danger": "#d9a0a6",
+     "focus": "#88c0d0",
+     "hover": "#3d434e"
+    }
+   }
+  },
+  {
+   "name": "line separator in the name",
+   "ok": false,
+   "theme": {
+    "format": "beluga-theme",
+    "version": 1,
+    "id": "mine-1",
+    "name": "Mi\u2028ne",
+    "group": "mine",
+    "dark": true,
+    "roles": {
+     "bg": "#2e3440",
+     "panel": "#3b4252",
+     "line": "#4c566a",
+     "text": "#eceff4",
+     "muted": "#d8dee9",
+     "accent": "#8fc4d3",
+     "onAccent": "#2e3440",
+     "inBubble": "#434c5e",
+     "outBubble": "#8fc4d3",
+     "onOutBubble": "#2e3440",
+     "me": "#b48ead",
+     "ok": "#acc498",
+     "warn": "#ebcb8b",
+     "warnBg": "#48494a",
+     "danger": "#d9a0a6",
+     "focus": "#88c0d0",
+     "hover": "#3d434e"
+    }
+   }
+  },
+  {
+   "name": "invisible name",
+   "ok": false,
+   "theme": {
+    "format": "beluga-theme",
+    "version": 1,
+    "id": "mine-1",
+    "name": "\u3164",
+    "group": "mine",
+    "dark": true,
+    "roles": {
+     "bg": "#2e3440",
+     "panel": "#3b4252",
+     "line": "#4c566a",
+     "text": "#eceff4",
+     "muted": "#d8dee9",
+     "accent": "#8fc4d3",
+     "onAccent": "#2e3440",
+     "inBubble": "#434c5e",
+     "outBubble": "#8fc4d3",
+     "onOutBubble": "#2e3440",
+     "me": "#b48ead",
+     "ok": "#acc498",
+     "warn": "#ebcb8b",
+     "warnBg": "#48494a",
+     "danger": "#d9a0a6",
+     "focus": "#88c0d0",
+     "hover": "#3d434e"
+    }
+   }
+  },
+  {
+   "name": "damaged name",
+   "ok": false,
+   "theme": {
+    "format": "beluga-theme",
+    "version": 1,
+    "id": "mine-1",
+    "name": "Mi\ufffdne",
+    "group": "mine",
+    "dark": true,
+    "roles": {
+     "bg": "#2e3440",
+     "panel": "#3b4252",
+     "line": "#4c566a",
+     "text": "#eceff4",
+     "muted": "#d8dee9",
+     "accent": "#8fc4d3",
+     "onAccent": "#2e3440",
+     "inBubble": "#434c5e",
+     "outBubble": "#8fc4d3",
+     "onOutBubble": "#2e3440",
+     "me": "#b48ead",
+     "ok": "#acc498",
+     "warn": "#ebcb8b",
+     "warnBg": "#48494a",
+     "danger": "#d9a0a6",
+     "focus": "#88c0d0",
+     "hover": "#3d434e"
+    }
+   }
+  },
+  {
    "name": "roles missing",
    "ok": false,
    "theme": {

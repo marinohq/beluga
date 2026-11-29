@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
 
@@ -35,8 +36,15 @@ type Settings struct {
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
 	Onboarded    bool   `toml:"onboarded" json:"onboarded"`         // the welcome screens were finished or skipped
 	BackupNudged bool   `toml:"backup_nudged" json:"backup_nudged"` // the recovery-file reminder was answered: never again
-	// Custom is the themes of one's own, kept as files (settings_themes.go). In a save, null leaves them as they are.
+	// Custom is the themes of one's own, read from their files (settings_themes.go). A save never takes it from here.
 	Custom []CustomTheme `toml:"-" json:"custom"`
+
+	// The rest is only in a save (SaveSettings). Set names the settings to change (JSON names); the others keep what is
+	// on disk, so a window with an old view can't undo another's. SaveTheme and DeleteTheme are the only ways to write
+	// or delete a theme file.
+	Set         []string     `toml:"-" json:"set,omitempty"`
+	SaveTheme   *CustomTheme `toml:"-" json:"save_theme,omitempty"`
+	DeleteTheme string       `toml:"-" json:"delete_theme,omitempty"`
 }
 
 // SettingsVersion is the desktop.toml format version.
@@ -64,8 +72,9 @@ func (s Settings) normalize(own ...theme.Theme) Settings {
 	}
 	s.Version = SettingsVersion
 	s.Theme = pick(s.Theme, themes)
-	s.LightTheme = pickTheme(s.LightTheme, false, own)
-	s.DarkTheme = pickTheme(s.DarkTheme, true, own)
+	s.LightTheme = pickTheme(s.LightTheme, false)
+	s.DarkTheme = pickTheme(s.DarkTheme, true)
+	s.Set, s.SaveTheme, s.DeleteTheme = nil, nil, ""
 	s.Custom = make([]CustomTheme, len(own))
 	for i, t := range own {
 		s.Custom[i] = customOf(t)
@@ -77,12 +86,10 @@ func (s Settings) normalize(own ...theme.Theme) Settings {
 	return s
 }
 
-// pickTheme keeps a theme that exists and has the wanted brightness, else the Beluga one.
-func pickTheme(id string, dark bool, own []theme.Theme) string {
-	if t, ok := theme.Lookup(id); ok && t.Dark == dark {
-		return id
-	}
-	if slices.ContainsFunc(own, func(t theme.Theme) bool { return t.ID == id && t.Dark == dark }) {
+// pickTheme keeps a built-in of the wanted brightness, or any other theme ID: the file of a theme of one's own may be
+// missing or damaged only for now. The page shows Beluga's colours meanwhile.
+func pickTheme(id string, dark bool) string {
+	if t, ok := theme.Lookup(id); ok && t.Dark == dark || !ok && theme.ValidID(id) {
 		return id
 	}
 	if dark {
@@ -91,15 +98,20 @@ func pickTheme(id string, dark bool, own []theme.Theme) string {
 	return "beluga-light"
 }
 
-// LoadSettings reads desktop.toml, or returns the defaults when it doesn't exist.
+var errNewer = errors.New("these settings were written by a newer Beluga, so this one leaves them alone")
+
+// LoadSettings reads desktop.toml, or returns the defaults when it doesn't exist or can't be read.
 func LoadSettings(path string) (Settings, error) {
 	var s Settings
 	if path == "" {
 		return s.normalize(), nil
 	}
-	own := loadCustomThemes(themesDir(path))
+	own := loadCustomThemes(path)
 	if _, err := toml.DecodeFile(path, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Settings{}.normalize(own...), fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	if s.Version > SettingsVersion {
+		return s.normalize(own...), errNewer
 	}
 	return s.normalize(own...), nil
 }
@@ -115,11 +127,20 @@ func SaveSettings(path string, s Settings) error {
 	if err := toml.NewEncoder(&buf).Encode(s); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+	// A name of its own, so two saves never share one.
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(buf.Bytes())
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("save settings: %w", err)
+	}
+	return nil
 }
 
 // Settings returns the app's settings (defaults when the file is missing or unreadable).
@@ -128,24 +149,89 @@ func (s *Service) Settings() Settings {
 	return st
 }
 
-// SaveSettings stores the app's settings and custom themes. A theme that can't be used refuses the whole save, before
-// anything is written; nothing is written when the app runs without a settings file.
+// saving makes read, change and write one step: two windows' saves don't lose each other's change.
+var saving sync.Mutex
+
+// SaveSettings stores the settings named in st.Set (all of them when it is null) and at most one theme of one's own
+// written and one deleted. A theme that can't be used refuses the whole save before anything is written. A settings
+// file that can't be read is kept: a broken one is moved aside, a newer one refuses the save.
 func (s *Service) SaveSettings(st Settings) (Settings, error) {
-	own, err := checkCustomThemes(st.Custom)
-	if err != nil {
+	if s.SettingsPath == "" { // in memory only (tests): the page is the only state
+		if c := st.SaveTheme; c != nil {
+			t, err := theme.New(c.ID, c.Name, c.Dark, c.Roles)
+			return st.normalize(t), err
+		}
+		return st.normalize(), nil
+	}
+	saving.Lock()
+	defer saving.Unlock()
+	old, err := LoadSettings(s.SettingsPath)
+	var broken toml.ParseError
+	switch {
+	case errors.As(err, &broken):
+		if err := os.Rename(s.SettingsPath, s.SettingsPath+".broken"); err != nil {
+			return Settings{}, fmt.Errorf("save settings: %w", err)
+		}
+	case err != nil:
 		return Settings{}, err
 	}
-	if s.SettingsPath == "" {
-		return st.normalize(own...), nil
+	next := st
+	if st.Set != nil {
+		if next, err = overlay(old, st, st.Set); err != nil {
+			return Settings{}, err
+		}
 	}
-	dir := themesDir(s.SettingsPath)
-	if st.Custom == nil {
-		own = loadCustomThemes(dir)
-	} else if err := saveCustomThemes(dir, own); err != nil {
-		return Settings{}, err
+	if st.SaveTheme != nil {
+		if err := saveTheme(s.SettingsPath, *st.SaveTheme); err != nil {
+			return Settings{}, err
+		}
 	}
-	st = st.normalize(own...)
-	return st, SaveSettings(s.SettingsPath, st)
+	if id := st.DeleteTheme; id != "" {
+		if err := deleteTheme(s.SettingsPath, id); err != nil {
+			return Settings{}, err
+		}
+		if next.LightTheme == id {
+			next.LightTheme = ""
+		}
+		if next.DarkTheme == id {
+			next.DarkTheme = ""
+		}
+	}
+	next = next.normalize(loadCustomThemes(s.SettingsPath)...)
+	return next, SaveSettings(s.SettingsPath, next)
+}
+
+// overlay is old with the settings named in keys (their JSON names) taken from st.
+func overlay(old, st Settings, keys []string) (Settings, error) {
+	for _, k := range keys {
+		switch k {
+		case "theme":
+			old.Theme = st.Theme
+		case "light_theme":
+			old.LightTheme = st.LightTheme
+		case "dark_theme":
+			old.DarkTheme = st.DarkTheme
+		case "accent":
+			old.Accent = st.Accent
+		case "reduce_motion":
+			old.ReduceMotion = st.ReduceMotion
+		case "wallpaper":
+			old.Wallpaper = st.Wallpaper
+		case "bubbles":
+			old.Bubbles = st.Bubbles
+		case "text_size":
+			old.TextSize = st.TextSize
+		case "compact":
+			old.Compact = st.Compact
+		case "onboarded":
+			old.Onboarded = st.Onboarded
+		case "backup_nudged":
+			old.BackupNudged = st.BackupNudged
+		default:
+			return Settings{}, fmt.Errorf("%q is not a setting", k)
+		}
+	}
+	return old, nil
 }
 
 // SetName sets the name new contacts see (profile.set); empty clears it.

@@ -53,5 +53,55 @@ export function applyAppearance(s: Settings, root: HTMLElement = document.docume
   set("data-compact", s.compact ? "" : null);
 }
 
+/** What a save sends: only what changed, so a window with an old view can't undo another's change (QA T8). */
+export type Change = Partial<Omit<Settings, "version" | "custom">>;
+export interface Save {
+  change?: Change;
+  saveTheme?: CustomTheme;
+  deleteTheme?: string;
+}
+
+/** A save as the Go side takes it: the whole shape, with the changed settings named in "set". Never a theme list. */
+export function request(s: Settings, { change = {}, saveTheme, deleteTheme }: Save) {
+  return {
+    ...s,
+    ...change,
+    custom: null,
+    set: Object.keys(change),
+    ...(saveTheme ? { save_theme: saveTheme } : {}),
+    ...(deleteTheme ? { delete_theme: deleteTheme } : {}),
+  };
+}
+
+export interface SettingsApi {
+  read: () => Promise<Settings>;
+  write: (r: ReturnType<typeof request>) => Promise<Settings>;
+}
+
+/**
+ * The settings of this window. After a failed read nothing is saved: the next save reads again first, and fails when
+ * that does. Saves go one after another.
+ */
+export class SettingsStore {
+  #api: SettingsApi;
+  #known: Settings | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(api: SettingsApi) {
+    this.#api = api;
+  }
+
+  async load(): Promise<Settings> {
+    return (this.#known = await this.#api.read());
+  }
+
+  save(s: Save): Promise<Settings> {
+    const run = async () => (this.#known = await this.#api.write(request(this.#known ?? (await this.load()), s)));
+    const next = this.#queue.then(run, run);
+    this.#queue = next.catch(() => {});
+    return next;
+  }
+}
+
 /** The welcome screens show once, on a fresh install: never to someone who already has contacts. */
 export const needsWelcome = (s: Settings, contacts: number): boolean => !s.onboarded && contacts === 0;
