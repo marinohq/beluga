@@ -7,6 +7,8 @@ import {
   removeContact,
   upsertContact,
   answerOffer,
+  dismissTransfer,
+  isExecutableName,
   totalUnread,
   transfersFor,
   select,
@@ -146,6 +148,23 @@ describe("chat state", () => {
     s = applyEvent(s, { type: "file.error", short: bob.short, name: "c", error: "transfer failed" });
     // The failed send "b" is a file item with Retry; only the send that never became one stays in the list.
     expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([["c", "failed", "transfer failed"]]);
+    // Dismissing removes failed transfers and ignores active or offered ones.
+    const errId = transfersFor(s, bob.short)[0].id;
+    s = dismissTransfer(s, errId);
+    expect(transfersFor(s, bob.short)).toHaveLength(0);
+    s = applyEvent(s, { type: "file.offer", transfer: "4444444444444444", short: alice.short, name: "keep.zip", size: 1 });
+    expect(dismissTransfer(s, "4444444444444444")).toBe(s);
+  });
+
+  it("flags executable, script and installer filenames for extra caution", () => {
+    for (const ext of ["exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "sh", "appimage", "apk", "dmg", "pkg", "deb", "rpm", "jar", "run"]) {
+      expect(isExecutableName(`file.${ext}`), ext).toBe(true);
+      expect(isExecutableName(`FILE.${ext.toUpperCase()} `), ext.toUpperCase()).toBe(true);
+    }
+    expect(isExecutableName("invoice.pdf.exe")).toBe(true);
+    for (const safe of ["photo.png", "holiday.zip", "notes.pdf", "shell.txt", "readme", "exe"]) {
+      expect(isExecutableName(safe), safe).toBe(false);
+    }
   });
 
   it("links a sending file item to its progress", () => {

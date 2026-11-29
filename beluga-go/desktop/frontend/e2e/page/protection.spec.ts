@@ -170,27 +170,33 @@ test("locked messages: try again, a passphrase, and the way back in", async ({ p
   const c = page.getByRole("region", { name: "Protection" });
   await expect(c).toContainText("Your messages are locked");
   await expect(page.locator(".banner, .sidebar, .nudge")).toHaveCount(0); // no contacts to ask for, so no error either
-  const pass = c.getByLabel("Passphrase, if you chose one");
-  await expect(pass).toBeFocused();
+  const retry = c.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeFocused();
+  await expect(c.locator("input")).toHaveCount(0); // computer password first; passphrase behind its own disclosure
   // The computer's own password prompt took too long: nothing typed here.
   await page.keyboard.press("Enter");
   await expect(c).toContainText("Opening your messages…");
   await c.evaluate((e) => e.querySelector("form")?.requestSubmit()); // a second Enter
   await drive(page, (s) => s.answerUnlock!({ ok: false, locked: true }));
   await expect(c.getByRole("alert")).toHaveText("Still locked: this computer didn't give Beluga the key.");
-  await expect(pass).toBeFocused();
+  await expect(retry).toBeFocused();
   await c.getByRole("button", { name: "How to get back in" }).press("Enter");
   await expect(c).toContainText("restore it with its code");
   expect(await at_(page)).toBe("How to get back in");
+  // Secondary disclosure for a Beluga passphrase.
+  await c.getByRole("button", { name: "I have a passphrase" }).click();
+  const pass = c.getByLabel("Beluga passphrase");
+  await expect(pass).toBeFocused();
   await pass.fill("wrong words here");
-  await c.getByRole("button", { name: "Try again" }).click();
+  await retry.click();
   await drive(page, (s) => s.answerUnlock!({ ok: false, locked: true }));
   await expect(c.getByRole("alert")).toHaveText("That passphrase doesn't open them.");
-  await c.getByRole("button", { name: "Try again" }).click();
+  await expect(pass).toBeFocused();
+  await retry.click();
   await drive(page, (s) => s.answerUnlock!({ ok: false, locked: false, message: "The node didn't start." }));
   await expect(c.getByRole("alert")).toHaveText("The node didn't start.");
   await pass.fill("three calm whales");
-  await c.getByRole("button", { name: "Try again" }).click();
+  await retry.click();
   await drive(page, (s) => s.answerUnlock!({ ok: true }, { protection: "passphrase", backup_made: true }));
   await expect(page.getByRole("navigation", { name: "Contacts" })).toContainText("Bob");
   expect(await drive(page, (s) => s.unlockCalls)).toEqual([undefined, "wrong words here", "wrong words here", "three calm whales"]);

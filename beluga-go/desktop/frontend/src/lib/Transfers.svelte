@@ -1,7 +1,8 @@
 <script lang="ts">
   import sad from "../../../../../assets/emotes/belu-sad.svg";
+  import Icon from "./Icon.svelte";
   import { formatSize, percent } from "./format";
-  import type { Transfer } from "./chat";
+  import { isExecutableName, type Transfer } from "./chat";
 
   interface Props {
     transfers: Transfer[];
@@ -9,10 +10,11 @@
     /** false: it didn't work, the offer is still there. */
     onanswer: (id: string, accept: boolean) => unknown;
     onshow: (id: string) => void;
+    ondismiss?: (id: string) => void;
     /** The last offer was answered: where the keyboard goes. */
     ondone?: () => void;
   }
-  let { transfers, name, onanswer, onshow, ondone = () => {} }: Props = $props();
+  let { transfers, name, onanswer, onshow, ondismiss = () => {}, ondone = () => {} }: Props = $props();
 
   // One answer for each offer. The keyboard goes on to the next offer's words, never to its Accept: one more Enter must
   // not take a file nobody looked at (QA S7). Accept also ignores clicks/presses during the first 500 ms an offer is
@@ -64,9 +66,12 @@
             {:else if t.status === "done"}
               {t.direction === "out" ? "Sent" : "Received"} · {formatSize(t.size)}
             {:else}
-              {t.error || (t.direction === "out" ? "Not sent: the transfer stopped or was declined." : "The transfer stopped.")}
+              {t.error || (t.direction === "out" ? "Not sent: the transfer stopped or was declined." : "The transfer stopped. If the connection broke, it will try again automatically.")}
             {/if}
           </span>
+          {#if t.status === "offered" && isExecutableName(t.name)}
+            <span class="t-warn">Only accept files you expect.</span>
+          {/if}
           {#if t.status === "active"}
             <progress max="100" value={percent(t.done, t.size)} aria-label="{t.name}: {percent(t.done, t.size)}%"></progress>
           {/if}
@@ -77,6 +82,8 @@
             <button type="button" class="primary" data-once disabled={answered[t.id]} use:guardAccept={t.id} onclick={() => answer(t, true)}>Accept</button>
           {:else if t.status === "done" && t.saved}
             <button type="button" onclick={() => onshow(t.id)}>Show in folder</button>
+          {:else if t.status === "failed"}
+            <button type="button" class="icon-btn" aria-label="Dismiss {t.name}" title="Dismiss" onclick={() => ondismiss(t.id)}><Icon name="close" size="1.1rem" /></button>
           {/if}
         </div>
       </li>

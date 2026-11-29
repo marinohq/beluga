@@ -17,6 +17,7 @@
   import {
     answerOffer,
     applyEvent,
+    dismissTransfer,
     totalUnread,
     transfersFor,
     progressOf,
@@ -339,6 +340,7 @@
         onpick={pick}
         onanswer={answer}
         onshow={showDownload}
+        ondismiss={(id) => (st = dismissTransfer(st, id))}
         progress={(m) => progressOf(st, m)}
         onretry={retryFile}
         onshowfile={showFile}

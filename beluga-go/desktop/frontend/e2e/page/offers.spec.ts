@@ -159,3 +159,19 @@ test("Accept ignores a click in the same frame an offer appears, and works after
   }), bob.short);
   await expect.poll(() => answered(page)).toEqual(["q1 yes", "q2 no"]);
 });
+
+test("executable offers warn, and failed transfers can be dismissed", async ({ page }) => {
+  await start(page, { contacts: people, history: { [bob.short]: [] } });
+  await contact(page, /Bob/).click();
+  await emit(page, { type: "file.offer", transfer: "e1", short: bob.short, name: "setup.exe", size: 5e7 });
+  await emit(page, { type: "file.offer", transfer: "e2", short: bob.short, name: "photos.zip", size: 5e7 });
+  await expect(page.locator('.transfer[data-id="e1"]')).toContainText("Only accept files you expect.");
+  await expect(page.locator('.transfer[data-id="e2"]')).not.toContainText("Only accept files you expect.");
+  await emit(page, { type: "file.failed", transfer: "f1", short: bob.short, direction: "in", name: "movie.mkv", size: 5e7 });
+  const failed = page.locator('.transfer[data-id="f1"]');
+  await expect(failed).toContainText("try again automatically");
+  await failed.getByRole("button", { name: "Dismiss movie.mkv" }).press("Enter");
+  await expect(failed).toHaveCount(0);
+  await page.waitForTimeout(100);
+  expect(await at_(page)).not.toBe("BODY");
+});

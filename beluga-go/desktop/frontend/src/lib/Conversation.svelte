@@ -31,6 +31,7 @@
     onpick?: () => void;
     onanswer?: (id: string, accept: boolean) => unknown;
     onshow?: (id: string) => void;
+    ondismiss?: (id: string) => void;
     progress?: (m: Message) => Transfer | undefined;
     onretry?: (m: Message) => void;
     onshowfile?: (m: Message) => void;
@@ -51,6 +52,7 @@
     onpick = () => {},
     onanswer = () => {},
     onshow = () => {},
+    ondismiss = () => {},
     progress = () => undefined,
     onretry = () => {},
     onshowfile = () => {},
@@ -79,6 +81,13 @@
   const DRAWN = 200;
   let skip = $state(0);
   const layout = $derived(rows(skip ? messages.slice(skip) : messages, Date.now()));
+  const lastWaiting = $derived.by(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.outgoing && (m.state === "pending" || m.state === "waiting")) return m.id;
+    }
+    return "";
+  });
 
   // What this conversation has shown, to tell a message that just arrived from history.
   let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
@@ -278,7 +287,7 @@
           {/if}
           <span class="meta">
             {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
-            {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state">{stamp(time, m.sent_at_ms) && " · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{/if}
+            {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" title={m.state === "waiting" ? "Beluga keeps trying while it is open." : undefined}>{stamp(time, m.sent_at_ms) && " · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name)}</span>{#if m.state === "waiting" && m.id === lastWaiting}<span class="wait-hint"> · Beluga keeps trying while it is open.</span>{/if}{/if}
             {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)}>Retry</button>{/if}
             {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
@@ -287,7 +296,7 @@
           <p class="bubble" dir="auto">{m.text}</p>
           {#if row.meta}
             <span class="meta">
-              {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"}>{stamp(time, m.sent_at_ms) && " · "}{stateLabel(m, name)}</span>{/if}
+              {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"} title={m.state === "pending" ? "Beluga keeps trying while it is open." : undefined}>{stamp(time, m.sent_at_ms) && " · "}{stateLabel(m, name)}</span>{#if m.state === "pending" && m.id === lastWaiting}<span class="wait-hint"> · Beluga keeps trying while it is open.</span>{/if}{/if}
             </span>
           {/if}
         {/if}
@@ -311,7 +320,7 @@
     }}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
   {/if}
   </div>
-  <Transfers {transfers} {name} {onanswer} {onshow} ondone={() => (draft.trim() ? log : field)?.focus()} />
+  <Transfers {transfers} {name} {onanswer} {onshow} {ondismiss} ondone={() => (draft.trim() ? log : field)?.focus()} />
   {#if viewing?.file}
     {@const v = viewing}
     <ImageViewer

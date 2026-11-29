@@ -45,8 +45,9 @@ test("the conversation", async ({ page }) => {
   await expect(page.locator(".older")).toBeVisible();
   await emit(page, { type: "chat.message", short: carol.short, message: msg({ contact: carol.short }) });
   await emit(page, { type: "file.offer", transfer: "t1", short: bob.short, name: "holiday.zip", size: 5e7 });
+  await emit(page, { type: "file.offer", transfer: "t4", short: bob.short, name: "setup.exe", size: 5e7 });
   await emit(page, { type: "file.started", transfer: "t2", short: bob.short, direction: "in", name: "film.mkv", size: 5e7 });
-  await emit(page, { type: "file.failed", transfer: "t3", short: bob.short, direction: "in", name: "lost.zip", size: 5e7, error: "The transfer stopped." });
+  await emit(page, { type: "file.failed", transfer: "t3", short: bob.short, direction: "in", name: "lost.zip", size: 5e7 });
   await page.getByLabel("Message to Bob").fill("a draft");
   await inEveryTheme(page, "conversation", "all");
 });
@@ -169,6 +170,7 @@ test("protection, the reminder and the one-time code", async ({ page, context })
   await start(l, { contacts: people, protect: true, info: info("key_missing") } as never);
   await l.getByRole("button", { name: "Try again" }).click();
   await l.evaluate(() => (window as unknown as P).stub.answerUnlock({ ok: false, locked: true }));
+  await l.getByRole("button", { name: "I have a passphrase" }).click();
   await l.getByRole("button", { name: "How to get back in" }).click();
   await inEveryTheme(l, "locked");
   await l.close();

@@ -54,7 +54,7 @@
       <input id="welcome-name" type="text" maxlength="64" autocomplete="nickname" bind:value={draft} bind:this={input} disabled={busy} />
       <p class="muted small">Friends see this name when they add you. You can change it later in Settings.</p>
       {#if protection}
-        <p class="small welcome-protect"><span>{protection}</span>{#if onprotect}<button type="button" onclick={onprotect}>Protect this computer</button>{/if}</p>
+        <p class="small welcome-protect"><span>{protection}</span>{#if onprotect}<button type="button" onclick={onprotect}>Protect this computer</button><span class="muted">Takes a few seconds.</span>{/if}</p>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="empty-actions">

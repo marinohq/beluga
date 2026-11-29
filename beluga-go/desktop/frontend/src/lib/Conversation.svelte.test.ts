@@ -57,6 +57,8 @@ describe("Conversation", () => {
     expect(target.querySelector(".log img")).toBeNull();
     expect(target.querySelector(".bubble")?.textContent).toBe(evil);
     expect(target.textContent).toContain("Waiting for Alice to come online");
+    expect(target.textContent).toContain("Beluga keeps trying while it is open.");
+    expect(target.querySelectorAll(".wait-hint")).toHaveLength(1);
 
     const ta = type(target, "  hello  ");
     enter(ta);

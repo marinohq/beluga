@@ -60,6 +60,7 @@ describe("Welcome", () => {
       const c = mount(Welcome, { target, props: { name: "", protection, onprotect: can ? onprotect : undefined, onnamed: () => {}, ondone: () => {} } });
       flushSync();
       expect(target.querySelector(".welcome-protect span")?.textContent ?? "").toBe(protection);
+      expect(target.textContent!.includes("Takes a few seconds.")).toBe(can);
       const b = [...target.querySelectorAll("button")].find((x) => x.textContent === "Protect this computer");
       expect(!!b).toBe(can);
       b?.click();

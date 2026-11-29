@@ -29,6 +29,14 @@
 
   // A step takes the button that was used away: the keyboard goes on in the next one.
   let root: HTMLElement | undefined = $state();
+  let usePassphrase = $state(untrack(() => !!flow.passphrase));
+  let passInput: HTMLInputElement | undefined = $state();
+  function togglePassphrase() {
+    usePassphrase = !usePassphrase;
+    flow.message = "";
+    if (!usePassphrase) flow.passphrase = "";
+    else tick().then(() => passInput?.focus());
+  }
   let before = "";
   $effect(() => {
     const step = flow.step;
@@ -105,18 +113,22 @@
           </ul>
         {/if}
         {#if protection.state === "key_missing" && flow.actions.unlock}
-          <p class="small">{words.unlock}</p>
+          <p class="small">{usePassphrase ? words.unlockPassphrase : words.unlock}</p>
           <form class="protect-form" onsubmit={(e) => { e.preventDefault(); flow.unlock(); }}>
-            <label>Passphrase, if you chose one <input type="password" autocomplete="current-password" bind:value={flow.passphrase} /></label>
+            {#if usePassphrase}
+              <label>Beluga passphrase <input type="password" autocomplete="current-password" bind:this={passInput} bind:value={flow.passphrase} /></label>
+            {/if}
             {#if flow.message}<p class="error small" role="alert">{flow.message}</p>{/if}
             <div class="protect-actions">
               <button type="submit" class="primary">Try again</button>
+              <button type="button" aria-expanded={usePassphrase} onclick={togglePassphrase}>I have a passphrase</button>
               {@render help()}
             </div>
           </form>
         {:else if available}
           <div class="protect-actions">
             {@render help()}
+            {#if text.action === "protect"}<span class="small muted">Takes a few seconds.</span>{/if}
           </div>
         {/if}
       {/if}

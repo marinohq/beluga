@@ -241,7 +241,7 @@
   {:else}
   <section class="setting">
     <p>Beluga sends messages and files straight to your contacts' devices. There is no account and no company server in the middle.</p>
-    <p class="small">Your ID: <code>{short}</code></p>
+    <p class="small">Your ID: <code>{short}</code> <span class="muted">· Friends don't need this.</span></p>
     <p class="muted small">Community themes are the work of their authors (Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night, Rosé Pine, Solarized, Everforest, Kanagawa, One Dark), used under the MIT licence, some with slightly darker or lighter shades so that text stays readable.</p>
   </section>
   {/if}

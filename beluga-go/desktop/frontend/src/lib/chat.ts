@@ -173,6 +173,21 @@ export function answerOffer(s: ChatState, id: string, accept: boolean): ChatStat
   return { ...s, transfers: { ...s.transfers, [id]: { ...t, status: "active" } } };
 }
 
+/** Dismisses a failed transfer banner above the composer. */
+export function dismissTransfer(s: ChatState, id: string): ChatState {
+  const t = s.transfers[id];
+  if (!t || t.status !== "failed") return s;
+  const { [id]: _t, ...transfers } = s.transfers;
+  return { ...s, transfers };
+}
+
+const EXECUTABLE_EXT = /\.(?:exe|msi|bat|cmd|com|scr|ps1|vbs|sh|appimage|apk|dmg|pkg|deb|rpm|jar|run)$/i;
+
+/** Whether a filename has a program, script or installer extension that warrants extra caution on an offer. */
+export function isExecutableName(name: string): boolean {
+  return EXECUTABLE_EXT.test(name.trim());
+}
+
 /** Contacts sorted for the sidebar: online first, then by name. */
 export function sortContacts(cs: Contact[]): Contact[] {
   return [...cs].sort(

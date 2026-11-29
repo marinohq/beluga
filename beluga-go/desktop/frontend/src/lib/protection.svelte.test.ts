@@ -483,4 +483,24 @@ describe("ProtectionCard", () => {
     await click("How to get back in");
     expect(target.textContent).toContain("recovery file");
   });
+
+  it("says protecting takes a few seconds when offered, and separates Try again from passphrase on locked screens", async () => {
+    const a = show(p("none"), { protect: async () => ({ ok: true, protection: p("keyring") }) });
+    expect(a.target.textContent).toContain("Takes a few seconds.");
+    done!();
+    const unlock = vi.fn(async () => ({ ok: false as const, locked: true as const }));
+    const b = show(p("key_missing"), { unlock });
+    expect(b.target.querySelector("input")).toBeNull();
+    expect(b.button("Try again")).toBeDefined();
+    expect(b.button("I have a passphrase")?.getAttribute("aria-expanded")).toBe("false");
+    await b.click("I have a passphrase");
+    const input = b.target.querySelector<HTMLInputElement>("input")!;
+    expect(input).not.toBeNull();
+    input.value = "three calm whales";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    await b.click("I have a passphrase"); // closing clears the typed passphrase
+    expect(b.target.querySelector("input")).toBeNull();
+    expect(b.flow.passphrase).toBe("");
+  });
 });
