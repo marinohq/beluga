@@ -75,7 +75,10 @@
 
   const name = $derived(displayName(contact));
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-  const layout = $derived(rows(messages, Date.now()));
+  // A long conversation draws its end first; what is above it is drawn as it is reached, before older pages are asked for.
+  const DRAWN = 200;
+  let skip = $state(0);
+  const layout = $derived(rows(skip ? messages.slice(skip) : messages, Date.now()));
 
   // What this conversation has shown, to tell a message that just arrived from history.
   let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
@@ -92,7 +95,10 @@
       const added = arrivals(opened ? null : shown.ids, messages);
       const last = messages[messages.length - 1];
       const first = shown.ids?.[0];
-      if (!opened && first !== undefined && ids[0] !== first && ids.includes(first)) keepPlace();
+      const above = !opened && first !== undefined ? ids.indexOf(first) : 0; // older ones that came
+      if (opened || !shown.ids) skip = Math.max(0, ids.length - DRAWN);
+      else if (above > 0 && skip) skip += above;
+      else if (above > 0) keepPlace();
       const grew = !opened && shown.ids !== null && !!last && !shown.ids.includes(last.id);
       // Kept until the conversation changes: a delivery state a moment later must not cut the animation short.
       if (opened) fresh = new Set();
@@ -131,9 +137,14 @@
       setTimeout(() => list?.setAttribute("aria-live", "polite"), 500);
     });
   }
+  function above() {
+    if (!skip) return onolder();
+    keepPlace();
+    skip = Math.max(0, skip - DRAWN);
+  }
   function more() {
     log?.focus({ preventScroll: true }); // the button moves up, out of view, with what comes in below it
-    onolder();
+    above();
   }
 
   // A smaller window or a taller composer keeps the newest message in view.
@@ -150,7 +161,7 @@
     stuck = atBottom(log);
     if (stuck) behind = 0;
     // Near the top: load the next page before it is reached. After a failure only the button tries again.
-    if (older === "more" && log.scrollTop < log.clientHeight && log.scrollHeight > log.clientHeight) onolder();
+    if ((skip || older === "more") && log.scrollTop < log.clientHeight && log.scrollHeight > log.clientHeight) above();
   }
 
   /** Grows the field with its text, up to the CSS max-height (WebKitGTK has no field-sizing). */
@@ -209,9 +220,10 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (so the keyboard can scroll it in every webview) -->
   <div class="log-scroll" role="region" aria-label="Messages" tabindex="0" bind:this={log} onscroll={scrolled}>
   <div class="log-clip">
-  {#if older !== "end"}
-    <button type="button" class="older" aria-busy={older === "loading"} onclick={more}>
-      {older === "loading" ? "Loading older messages…" : "Show older messages"}
+  {#if skip || older !== "end"}
+    {@const loading = !skip && older === "loading"}
+    <button type="button" class="older" aria-busy={loading} onclick={more}>
+      {loading ? "Loading older messages…" : "Show older messages"}
     </button>
   {/if}
   <ol class="log" role="log" aria-live="polite" bind:this={list}>
