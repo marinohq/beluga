@@ -89,6 +89,31 @@ func TestSaveEncryptedRefusesAnUnreadableFile(t *testing.T) {
 	}
 }
 
+// Nor does one that opens as somebody else.
+func TestSaveEncryptedRefusesAnotherIdentity(t *testing.T) {
+	id, _ := Generate()
+	other, _ := Generate()
+	dir := t.TempDir()
+	path, theirs := filepath.Join(dir, "identity.cbor"), filepath.Join(dir, "other.cbor")
+	if err := errors.Join(id.Save(path), other.SaveEncrypted(theirs, []byte("key"), fastKDF)); err != nil {
+		t.Fatal(err)
+	}
+	before, b := must(os.ReadFile(path)), must(os.ReadFile(theirs)) //nolint:gosec // test files
+	crash = func(step string) {
+		if step == "written" {
+			ms, _ := filepath.Glob(filepath.Join(dir, ".identity-*"))
+			_ = os.WriteFile(ms[0], b, 0o600) //nolint:gosec // test file
+		}
+	}
+	defer func() { crash = func(string) {} }()
+	if err := id.SaveEncrypted(path, []byte("key"), fastKDF); !errors.Is(err, ErrNotVerified) {
+		t.Fatalf("error %v", err)
+	}
+	if !bytes.Equal(before, must(os.ReadFile(path))) { //nolint:gosec // test file
+		t.Fatal("the identity file changed")
+	}
+}
+
 func must(b []byte, err error) []byte {
 	if err != nil {
 		panic(err)

@@ -16,6 +16,7 @@ type protectNode struct {
 	err       error
 	passed    any
 	exportErr error
+	exported  bool
 }
 
 func (p *protectNode) Call(method string, params, out any) error {
@@ -30,6 +31,7 @@ func (p *protectNode) Call(method string, params, out any) error {
 			Protection string `json:"protection"`
 		}).Protection = "keyring"
 	case "backup.export":
+		p.exported = true
 		path := m["path"].(string)
 		if p.exportErr != nil {
 			return p.exportErr
@@ -86,8 +88,31 @@ func TestSaveRecovery(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "good" { //nolint:gosec // test file
 		t.Fatal("a failed export destroyed the old file")
 	}
-	if _, err := s.SaveRecovery("relative"); err == nil {
-		t.Fatal("relative path")
+}
+
+// SaveRecovery refuses non-absolute paths before calling the node or touching disk.
+func TestSaveRecoveryRejectsRelativePath(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "sub")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, bad := range []string{"", "relative", "sub/recovery", filepath.Join("..", "escape")} {
+		n := &protectNode{}
+		s := &Service{API: n}
+		if _, err := s.SaveRecovery(bad); err == nil {
+			t.Errorf("SaveRecovery(%q) succeeded, want error", bad)
+		}
+		if n.exported {
+			t.Errorf("SaveRecovery(%q) called backup.export", bad)
+		}
+		if des, _ := os.ReadDir(dir); len(des) != 0 {
+			t.Errorf("SaveRecovery(%q) created %v", bad, des)
+		}
+		if des, _ := os.ReadDir(root); len(des) != 1 {
+			t.Errorf("SaveRecovery(%q) escaped to %v", bad, des)
+		}
 	}
 }
 

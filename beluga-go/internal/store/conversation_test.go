@@ -180,6 +180,68 @@ func TestDeletedMarksAreBounded(t *testing.T) {
 	}
 }
 
+// Two contacts can use the same message ID, and one contact's deleted messages say nothing about another's.
+func TestDeletedMessagesArePerContact(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, _, pub := conv(t)
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if err := s.Put(ctx, Contact{Pub: other, Name: "eve"}); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, other, 5, false, "eve's first, with the oldest mark of all")
+	if err := s.DeleteMessage(ctx, other, mid(5)); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, pub, 1, false, "bob's")
+	add(t, s, other, 1, false, "eve's")
+	if err := s.DeleteMessage(ctx, pub, mid(1)); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.History(ctx, other, 10); err != nil || len(h) != 1 {
+		t.Fatalf("%v %v", h, err)
+	}
+	if !add(t, s, other, 2, false, "eve's next") {
+		t.Fatal("not stored")
+	}
+	if err := s.DeleteMessage(ctx, other, mid(1)); err != nil { // her message is deleted by its own mark
+		t.Fatal(err)
+	}
+	s.maxDeleted = 5
+	if add(t, s, other, 5, false, "x") {
+		t.Fatal("eve's first came back")
+	}
+	del := func(pub []byte, i int) {
+		t.Helper()
+		if _, err := s.AddContactMessage(ctx, Message{ID: mid(i), Contact: pub, Text: "x", SentAtMS: uint64(i), State: StateReceived}); err != nil { //nolint:gosec // small
+			t.Fatal(err)
+		}
+		if err := s.DeleteMessage(ctx, pub, mid(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 4 { // bob has 5 marks, the first of them older than any of eve's next
+		del(pub, 10+i)
+	}
+	for i := range 3 {
+		del(other, 20+i)
+	}
+	del(pub, 14) // a sixth: his first goes, and nobody else's
+	for _, i := range []int{10, 11, 12, 13, 14} {
+		if add(t, s, pub, i, false, "x") {
+			t.Errorf("bob's %d came back", i)
+		}
+	}
+	for _, i := range []int{5, 1, 20, 21, 22} {
+		if add(t, s, other, i, false, "x") {
+			t.Errorf("eve's %d came back", i)
+		}
+	}
+	if !add(t, s, pub, 1, false, "x") {
+		t.Error("the oldest mark is kept")
+	}
+}
+
 func TestSearch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -209,3 +209,35 @@ func TestChatBudgetAllowsABacklog(t *testing.T) {
 		t.Fatal("not refilled")
 	}
 }
+
+// All contacts together: what one answer frees, another contact can use.
+func TestOpenOffersOfAllContactsAreBounded(t *testing.T) {
+	t.Parallel()
+	n := newNode(t)
+	contact := func(i int) []byte { return []byte{byte(i), byte(i >> 8)} } //nolint:gosec // small
+	var release []func()
+	for i := range maxOffersTotal {
+		r, ok := n.admitOffer(contact(i))
+		if !ok {
+			t.Fatalf("no place for offer %d", i)
+		}
+		release = append(release, r)
+	}
+	for round := range 3 {
+		if _, ok := n.admitOffer(contact(maxOffersTotal)); ok {
+			t.Fatal("above the limit")
+		}
+		release[round]()
+		r, ok := n.admitOffer(contact(maxOffersTotal + 1 + round))
+		if !ok {
+			t.Fatal("what was freed can't be used")
+		}
+		release[round] = r
+	}
+	for _, r := range release {
+		r()
+	}
+	if n.openOffersTotal != 0 || len(n.openOffers) != 0 {
+		t.Fatalf("%d, %v left", n.openOffersTotal, n.openOffers)
+	}
+}
