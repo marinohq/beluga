@@ -26,7 +26,8 @@ desktop app and the Android app all read these same files:
 
 - A theme is data, never code. Unknown keys are refused. Colours are `#rrggbb` only.
 - `id`: lower-case letters, digits and `-`, at most 40 characters. `group`: `beluga`, `community` or `mine`.
-- A custom or imported theme is always in the `mine` group, whatever it says, and can't use a built-in's `id` or `name`.
+- A custom or imported theme is always in the `mine` group, whatever it says, and can't use a built-in's `id` or `name`,
+  nor a name that only differs in case, spaces, accents, variation selectors or letter width.
 - `name`: 1 to 40 characters, no control, formatting, line-separator or invisible ones. Windows device names (`con`, …)
   are not IDs.
 - Keys are exact: another spelling, or a key that comes twice, is refused.

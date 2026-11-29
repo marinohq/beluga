@@ -41,7 +41,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (files you send or receive are not), a recovery file that says it brings things back "up to when you saved it", and
   a one-time code that stays on screen until "I wrote it down". Closing Settings or changing tabs loses neither the
   work, a typed passphrase nor the code; if the window closes first, the next start says to save a new file. Only that
-  flag is stored, never the code. A first run on an unprotected computer offers it once.
+  flag is stored, never the code. A first run on an unprotected computer offers it once. If the key can't be had at
+  start, the window says so and offers "Try again", a passphrase and the way back in, instead of an error.
+- **Older messages on the desktop** (shown once the app can load them): the next page comes by itself near the top and
+  what you are reading stays in place; "Show older messages" does the same from the keyboard.
 - **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
   icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
@@ -61,6 +64,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Desktop: the keyboard keeps its place** when what was used goes away (an answered offer, a dismissed message, a
+  dialog that is done), and opening a chat is ready to write.
+- **Desktop: messages stay in the order they arrived.** The list followed the sender's clock, so one message dated 2100
+  stayed below everything, and later ones landed out of view above it.
+- **Desktop: a settings file with values of the wrong type** made every later save fail. It is now kept aside as
+  `desktop.toml.broken`, and a file from a newer Beluga is left alone whatever it holds.
+- **Desktop: the smallest window with 200 % text** no longer squeezes the conversation away or pushes the send button
+  out of view; every control can be reached there and down to 320 px.
 - **Desktop: a draft stays with its contact.** Text typed to one contact stayed in the field when another conversation
   was opened, and Enter sent it there.
 - **Desktop: labels that vanished.** "Accept" on a file offer and "Fix all" in the theme editor were drawn in the colour
