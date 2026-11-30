@@ -383,6 +383,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The website builds from a fresh checkout:** ten Balu drawings its pages use were in no commit, and the sync script
+  copied into a folder that only exists after a first build.
 - The desktop AppImage builder quoted the glob in its final rename, so the AppImage was never renamed.
 - Three lines in `beluga-py/scripts/gen_vectors.py` broke ruff's line limit (the Python CI job would fail); the
   vectors are unchanged.

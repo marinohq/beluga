@@ -1,6 +1,6 @@
 # Beluga Brand Kit
 
-Source sheet (private, git-ignored): `localspace/brand-source/`. Every asset below is generated from it with
+Source sheet (private, git-ignored): `localspace/brand-source/`. Every asset below, except the SVG-only emotes, is generated from it with
 `uv run --script assets/tools/slice_sheet.py localspace/brand-source/beluga-emotes-sheet.jpg assets`
 (requires `potrace`). Preview: `brand/preview.png`. Segmentation check: `tools/_contact.png`.
 
@@ -35,6 +35,10 @@ with the roles in `design-system.md`. The slicer never writes those three files.
 Each emote also comes as `belu-*.svg`: a layered trace (body, light blue, blue, ink stacked as flat potrace
 layers, 7–23 KB). Use the SVG wherever Balu is shown larger than the PNG or on HiDPI screens. The PNG is the
 reference when the trace loses a detail, such as faint strokes or the magnifier glint.
+
+Ten more come as SVG only. They are not on the sheet, so the slicer does not make them and does not touch them:
+`belu-confused` · `belu-dev` · `belu-hello` · `belu-key` · `belu-letter` · `belu-lock` · `belu-p2p` · `belu-party` ·
+`belu-sonar` · `belu-splash`. The website uses them.
 
 ## Icons (`assets/icons/<name>.{svg,png}`)
 `mic` · `camera` · `more` · `sticker` · `video` · `phone` · `add` · `pin`. Rounded outline style; SVGs are traced in `belu-signal`.
