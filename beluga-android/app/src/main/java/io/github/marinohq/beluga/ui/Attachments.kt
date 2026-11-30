@@ -96,12 +96,13 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
                     .clip(shape).border(1.dp, if (m.state == "failed") r.warn else r.line, shape).clickable(onClick = onView),
             )
         } else {
+            val shareOnly = f.name.endsWith(".apk", ignoreCase = true) || f.mime == "application/vnd.android.package-archive"
             Row(
                 Modifier.width(260.dp).background(if (out) r.outBubble else r.inBubble, shape)
                     .then(if (m.state == "failed") Modifier.border(1.dp, r.warn, shape) else Modifier)
                     .clickable(enabled = m.state != "sending" && m.state != "failed", onClick = onOpen)
                     .padding(Space.s3)
-                    .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}. Open." },
+                    .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}. ${if (shareOnly) "Share" else "Open"}." },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
             ) {
                 Box(Modifier.size(40.dp).background(if (out) r.onOutBubble else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {

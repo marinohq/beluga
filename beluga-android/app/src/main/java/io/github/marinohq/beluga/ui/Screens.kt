@@ -113,10 +113,19 @@ sealed interface Screen {
 @Composable
 fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deepLink: String?) {
     val st by beluga.state.collectAsStateWithLifecycle()
+    val openReq by beluga.openRequest.collectAsStateWithLifecycle()
     var screen: Screen by remember { mutableStateOf(if (deepLink != null) Screen.Add(deepLink) else Screen.Home) }
     var welcome by remember { mutableStateOf(!onboarded) }
     val r = LocalRoles.current
     val reduced = LocalReduceMotion.current
+
+    LaunchedEffect(openReq, st.started, welcome, st.contacts.isEmpty()) {
+        val target = openReq ?: return@LaunchedEffect
+        if (st.started && !(welcome && st.contacts.isEmpty())) {
+            screen = Screen.Chat(target)
+            beluga.openRequestDone()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(r.bg).safeDrawingPadding().imePadding()) {
         when {
@@ -128,7 +137,7 @@ fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deep
                 screen = next
             }
             else -> {
-                if (screen != Screen.Home) BackHandler { screen = Screen.Home }
+                if (screen != Screen.Home) BackHandler { beluga.open = null; screen = Screen.Home }
                 AnimatedContent(screen, transitionSpec = { push(targetState != Screen.Home, reduced) }, label = "screen") { s ->
                     Box(Modifier.fillMaxSize().background(r.bg)) {
                         when (s) {
@@ -318,6 +327,22 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     val reduced = LocalReduceMotion.current
     var stuck by remember(short) { mutableStateOf(true) } // the newest message is in view
     var behind by remember(short) { mutableIntStateOf(0) } // messages that arrived while reading further up
+    val hasOlder = short in st.older
+    var loadingOlder by remember(short) { mutableStateOf(false) }
+
+    fun loadMore() {
+        if (loadingOlder || !hasOlder) return
+        loadingOlder = true
+        scope.launch {
+            try {
+                beluga.loadOlder(short)
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
 
     LaunchedEffect(short) {
         beluga.open = short
@@ -331,6 +356,12 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
             // A new row pushes the list by itself, without a scroll: that must not count as scrolling away.
             if (moving || end) stuck = end
             if (end) behind = 0
+        }
+    }
+    LaunchedEffect(list, short, hasOlder, rows.size) {
+        if (!hasOlder || rows.isEmpty()) return@LaunchedEffect
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
+            if (last >= rows.size - 5) loadMore()
         }
     }
     val newest = messages.lastOrNull()
@@ -407,6 +438,13 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                                 onOpen = { row.m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
                                 onRetry = { beluga.retryFile(short, row.m.id) },
                             )
+                        }
+                    }
+                    if (hasOlder) {
+                        item(key = "older") {
+                            Box(Modifier.fillMaxWidth().padding(vertical = Space.s2), contentAlignment = Alignment.Center) {
+                                Secondary(if (loadingOlder) "Loading older messages…" else "Show older messages", { loadMore() }, enabled = !loadingOlder)
+                            }
                         }
                     }
                 }
@@ -729,6 +767,14 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
             Text(note ?: "Friends see it when they add you.", style = Type.caption, color = r.muted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             HorizontalDivider(color = r.line)
             AppearanceSettings()
+            HorizontalDivider(color = r.line)
+            val bg by beluga.background.prefs.collectAsStateWithLifecycle()
+            Text("Background & notifications", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
+            Toggle("Keep running in the background", bg.keepRunning) { beluga.setBackground(bg.copy(keepRunning = it)) }
+            Text("Keeps your node awake when Beluga is closed so messages and files arrive.", style = Type.caption, color = r.muted)
+            Toggle("Start when phone turns on", bg.startAtBoot && bg.keepRunning, enabled = bg.keepRunning) { beluga.setBackground(bg.copy(startAtBoot = it)) }
+            Toggle("Notifications", bg.notify) { beluga.setBackground(bg.copy(notify = it)) }
+            Text("Notifications never show message text; on a locked screen, Android hides names only if sensitive content is hidden.", style = Type.caption, color = r.muted)
             HorizontalDivider(color = r.line)
             Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Text("Nearby (Bluetooth) is coming to Android later: Android doesn't let apps share their Bluetooth address, so it needs a protocol change first.", style = Type.caption, color = r.muted)

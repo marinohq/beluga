@@ -147,15 +147,15 @@ fun Choices(title: String, options: List<Pair<String, String>>, current: String,
 }
 
 @Composable
-private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
+internal fun Toggle(label: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
     val r = LocalRoles.current
     Row(
-        Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = set).padding(vertical = Space.s2),
+        Modifier.fillMaxWidth().toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = set).padding(vertical = Space.s2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = Type.body, color = r.text, modifier = Modifier.weight(1f))
+        Text(label, style = Type.body, color = if (enabled) r.text else r.muted, modifier = Modifier.weight(1f))
         Switch(
-            checked = on, onCheckedChange = null,
+            checked = on, onCheckedChange = null, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = r.accent, checkedThumbColor = r.onAccent, uncheckedTrackColor = r.bg, uncheckedThumbColor = r.muted, uncheckedBorderColor = r.muted,
             ),
