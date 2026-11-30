@@ -1,19 +1,23 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import AddDialog from "./lib/AddDialog.svelte";
   import ContactList from "./lib/ContactList.svelte";
   import Conversation from "./lib/Conversation.svelte";
+  import Icon from "./lib/Icon.svelte";
   import InviteDialog from "./lib/InviteDialog.svelte";
+  import Locked from "./lib/Locked.svelte";
   import RemoveDialog from "./lib/RemoveDialog.svelte";
   import RenameDialog from "./lib/RenameDialog.svelte";
   import SettingsDialog from "./lib/SettingsDialog.svelte";
   import VerifyDialog from "./lib/VerifyDialog.svelte";
   import Welcome from "./lib/Welcome.svelte";
   import sleeping from "../../../../assets/emotes/belu-sleeping.svg";
+  import singing from "../../../../assets/emotes/belu-singing.svg";
   import signal from "../../../../assets/emotes/belu-signal.svg";
   import {
     answerOffer,
     applyEvent,
+    dismissTransfer,
     totalUnread,
     transfersFor,
     progressOf,
@@ -27,20 +31,71 @@
     type Contact,
     type Message,
   } from "./lib/chat";
+  import { keepFocus } from "./lib/focus";
   import * as node from "./lib/node";
-  import { applyAppearance, defaults, needsWelcome, type Settings } from "./lib/settings";
+  import { applyAppearance, defaults, needsWelcome, type Change, type Settings } from "./lib/settings";
+  import BackupNudge from "./lib/BackupNudge.svelte";
+  import ProtectDialog from "./lib/ProtectDialog.svelte";
+  import ProtectionNotice from "./lib/ProtectionNotice.svelte";
+  import RecoveryCode from "./lib/RecoveryCode.svelte";
+  import { firstRunLine, readProtection, showBackupNudge, showCodeReminder, type Protection } from "./lib/protection";
+  import { ProtectionFlow } from "./lib/protection-flow.svelte";
+  import { applyTheme, rememberTheme, themeFor } from "./lib/themes";
+  import { applyWallpaper } from "./lib/wallpaper";
 
-  type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | null;
+  type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | "protect" | null;
 
-  let st: ChatState = $state(emptyState());
+  let st: ChatState = $state.raw(emptyState()); // never changed in place: a long conversation costs no signals
   let me = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
+  let opening = $state(0); // each opening is a dialog of its own, even right after the last one closed
+  let settingsSection = $state("look");
   let settings: Settings = $state(defaults);
   let ready = $state(false); // contacts and settings loaded, so the welcome screens don't flash
   let welcome = $state(false);
+  let hello: string | null = $state(null); // the first contact ever, while its conversation is still empty
+
+  // The desktop's own light/dark preference, for Settings > "Same as my desktop".
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  let systemDark = $state(darkQuery.matches);
 
   $effect(() => applyAppearance(settings));
+  $effect(() => {
+    if (!ready) return;
+    const t = themeFor(settings, systemDark);
+    applyTheme(t);
+    rememberTheme(t);
+    applyWallpaper(settings.wallpaper, t);
+  });
+
+  // What the node reports about locking its files (null: nothing, and then nothing is shown). The actions stay empty
+  // until the app has bindings for them.
+  let protection: Protection | null = $state(null);
+  const { protectionActions } = node;
+  const flow = new ProtectionFlow(protectionActions, {
+    current: () => protection,
+    changed: (p) => (protection = p),
+    pending: () => settings.recovery_pending,
+    remember: async (recovery_pending) => (settings = await node.saveSettings({ change: { recovery_pending } })),
+    opened: load,
+  });
+  let codeLost = $state(false); // at start: the last recovery code was never confirmed
+  const reminder = $derived(showCodeReminder(protection, codeLost && settings.recovery_pending, protectionActions));
+  const nudge = $derived(!reminder && showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
+  const notice = $derived((flow.step === "working" && flow.watchers === 0) || flow.unseen);
+
+  async function change(c: Change) {
+    try {
+      settings = await node.saveSettings({ change: c });
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+  function openProtection() {
+    settingsSection = "protection";
+    show("settings");
+  }
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
@@ -54,23 +109,28 @@
     if (!st.selected) return;
     try {
       await node.pickAndSend(st.selected);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
   }
 
-  async function answer(id: string, accept: boolean) {
+  async function answer(id: string, accept: boolean): Promise<boolean> {
     try {
       await node.acceptFile(id, accept);
       st = answerOffer(st, id, accept);
+      error = "";
+      return true;
     } catch (e) {
       error = node.errorText(e);
+      return false;
     }
   }
 
-  async function show(id: string) {
+  async function showDownload(id: string) {
     try {
       await node.showDownload(id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -79,6 +139,7 @@
   async function retryFile(m: Message) {
     try {
       await node.retryFile(m.contact, m.id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
@@ -87,34 +148,81 @@
   async function showFile(m: Message) {
     try {
       await node.showFile(m.contact, m.id);
+      error = "";
     } catch (e) {
       error = node.errorText(e);
     }
   }
 
+  /** Everything the window starts with; again after locked messages were opened. */
+  async function load() {
+    try {
+      const [i, s] = await Promise.all([
+        node.info(),
+        node.settings().catch((e) => {
+          error = `Your settings couldn't be read, so Beluga shows its own for now. ${node.errorText(e)}`;
+          return { ...defaults, onboarded: true };
+        }),
+      ]);
+      settings = s;
+      codeLost = s.recovery_pending;
+      const p = readProtection(i);
+      // A node that can't open its data has no contacts to ask for.
+      const cs = p?.state === "key_missing" ? [] : await node.contacts();
+      me = i;
+      protection = p;
+      // Events may have added contacts while the list loaded; keep both.
+      const seen = new Set(cs.map((c) => c.short));
+      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
+      welcome = needsWelcome(s, st.contacts.length);
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  onMount(keepFocus);
   onMount(() => {
-    const off = node.onEvent((e) => (st = applyEvent(st, e)));
-    Promise.all([node.info(), node.contacts(), node.settings().catch(() => defaults)])
-      .then(([i, cs, s]) => {
-        me = i;
-        settings = s;
-        // Events may have added contacts while the list loaded; keep both.
-        const seen = new Set(cs.map((c) => c.short));
-        st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
-        welcome = needsWelcome(s, st.contacts.length);
-      })
-      .catch((e) => (error = node.errorText(e)))
-      .finally(() => (ready = true));
-    return off;
+    const off = node.onEvent((e) => {
+      const before = st.contacts.length;
+      st = applyEvent(st, e);
+      if (ready && before === 0 && st.contacts.length === 1) hello = st.contacts[0].short;
+    });
+    const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
+    darkQuery.addEventListener("change", scheme);
+    load().finally(() => (ready = true));
+    return () => {
+      off();
+      darkQuery.removeEventListener("change", scheme);
+    };
   });
 
   async function open(short: string) {
     st = select(st, short);
     error = "";
+    tick().then(() => document.getElementById("draft")?.focus()); // ready to write, wherever it was opened from
     if (st.loaded[short]) return;
     try {
-      st = mergeHistory(st, short, await node.history(short));
+      const past = await node.history(short); // first: messages may arrive meanwhile
+      st = mergeHistory(st, short, past, !!node.historyBefore && past?.length >= node.historyLimit);
     } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
+  async function older(short: string) {
+    const first = st.history[short]?.[0];
+    if (!node.historyBefore || !first || st.older[short] === "loading" || st.older[short] === "end") return;
+    st = { ...st, older: { ...st.older, [short]: "loading" } };
+    try {
+      const page = await node.historyBefore(short, first.id);
+      if (st.older[short] !== "loading") return; // the contact was removed meanwhile
+      const had = st.history[short]?.length ?? 0;
+      st = mergeHistory(st, short, page?.messages, !!page?.more);
+      // A page with nothing new was the last one, whatever it says.
+      if ((st.history[short]?.length ?? 0) === had) st = { ...st, older: { ...st.older, [short]: "end" } };
+    } catch (e) {
+      if (st.older[short] !== "loading") return;
+      st = { ...st, older: { ...st.older, [short]: "failed" } };
       error = node.errorText(e);
     }
   }
@@ -134,6 +242,7 @@
   }
 
   function added(c: Contact) {
+    if (st.contacts.length === 0) hello = c.short;
     st = upsertContact(st, c);
     dialog = null;
     open(c.short);
@@ -144,23 +253,39 @@
     dialog = null;
   }
 
+  function show(name: DialogName) {
+    opening++;
+    dialog = name;
+  }
   const close = () => (dialog = null);
 
   async function welcomed(next: "invite" | "add" | "later") {
     welcome = false;
-    try {
-      settings = await node.saveSettings({ ...settings, onboarded: true });
-    } catch (e) {
-      error = node.errorText(e);
-    }
-    if (next !== "later") dialog = next;
+    await change({ onboarded: true });
+    if (next !== "later") show(next);
   }
 </script>
 
+<!-- A reload must not take the one-time code away, or lose track of a lock in progress. -->
+<svelte:window onbeforeunload={(e) => (flow.step === "code" || flow.step === "working") && e.preventDefault()} />
+
 {#if !ready}
   <p class="sr" role="status">Loading…</p>
+{:else if protection?.state === "key_missing"}
+  <Locked {protection} {flow} />
 {:else if welcome}
-  <Welcome name={me.name} onnamed={(i) => (me = i)} ondone={welcomed} />
+  <Welcome
+    protection={flow.step === "working" ? "Locking your messages… Leave Beluga open." : firstRunLine(protection)}
+    onprotect={protection?.state === "none" && protectionActions.protect && flow.step !== "working"
+      ? () => {
+          if (flow.step === "idle") flow.ask();
+          show("protect");
+        }
+      : undefined}
+    name={me.name}
+    onnamed={(i) => (me = i)}
+    ondone={welcomed}
+  />
 {:else}
 <div class="shell">
   <ContactList
@@ -169,29 +294,53 @@
     unread={st.unread}
     {me}
     onselect={open}
-    oninvite={() => (dialog = "invite")}
-    onadd={() => (dialog = "add")}
-    onsettings={() => (dialog = "settings")}
+    oninvite={() => show("invite")}
+    onadd={() => show("add")}
+    onsettings={() => {
+      settingsSection = "look";
+      show("settings");
+    }}
   />
   <main class="main">
     {#if st.stopped}
       <p class="banner" role="alert">The Beluga node stopped ({st.stopped}). Restart the app to reconnect.</p>
     {/if}
     {#if error}
-      <p class="banner" role="alert">{error}</p>
+      <div class="banner" role="alert">
+        <span>{error}</span>
+        <button type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}><Icon name="close" size="1.1rem" /></button>
+      </div>
+    {/if}
+    {#if notice}
+      <ProtectionNotice {flow} onopen={openProtection} />
+    {:else if reminder}
+      <BackupNudge
+        reminder
+        busy={flow.busy}
+        onsave={() => flow.recovery()}
+        onhave={() => change({ recovery_pending: false })}
+        ondismiss={() => (codeLost = false)}
+      />
+    {:else if nudge}
+      <BackupNudge busy={flow.busy} onsave={() => flow.recovery()} ondismiss={() => change({ backup_nudged: true })} />
     {/if}
     {#if current}
       <Conversation
         contact={current}
         messages={st.history[current.short] ?? []}
+        hello={hello === current.short}
+        loaded={!!st.loaded[current.short]}
+        older={st.older[current.short] ?? "end"}
+        onolder={() => older(current.short)}
         onsend={send}
-        onverify={() => (dialog = "verify")}
-        onremove={() => (dialog = "remove")}
-        onrename={() => (dialog = "rename")}
+        onverify={() => show("verify")}
+        onremove={() => show("remove")}
+        onrename={() => show("rename")}
         transfers={transfersFor(st, current.short)}
         onpick={pick}
         onanswer={answer}
-        onshow={show}
+        onshow={showDownload}
+        ondismiss={(id) => (st = dismissTransfer(st, id))}
         progress={(m) => progressOf(st, m)}
         onretry={retryFile}
         onshowfile={showFile}
@@ -204,12 +353,12 @@
           <h1>No contacts yet</h1>
           <p>Beluga has no accounts to search. You add people with an invite link: send yours, or use one a friend sent you.</p>
           <div class="empty-actions">
-            <button type="button" class="primary" onclick={() => (dialog = "invite")}>Invite a friend</button>
-            <button type="button" onclick={() => (dialog = "add")}>Add a friend's link</button>
+            <button type="button" class="primary" onclick={() => show("invite")}>Invite a friend</button>
+            <button type="button" onclick={() => show("add")}>Add a friend's link</button>
           </div>
         {:else}
-          <img class="empty-emote" src={signal} alt="" />
-          <h1>Pick a contact</h1>
+          <img class="empty-emote" class:hello={!!hello} src={hello ? singing : signal} alt="" />
+          <h1>{hello ? "You're connected" : "Pick a contact"}</h1>
           <p>Messages go straight to your contact. If they are offline, Beluga sends them when they come online.</p>
         {/if}
       </section>
@@ -218,6 +367,7 @@
 </div>
 {/if}
 
+{#key opening}
 {#if dialog === "invite"}
   <InviteDialog onclose={close} />
 {:else if dialog === "add"}
@@ -236,5 +386,11 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog name={me.name} {settings} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog short={me.short} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+{:else if dialog === "protect" && protection}
+  <ProtectDialog {protection} {flow} onclose={close} />
+{/if}
+{/key}
+{#if flow.code}
+  <RecoveryCode code={flow.code} onwritten={() => flow.written()} />
 {/if}

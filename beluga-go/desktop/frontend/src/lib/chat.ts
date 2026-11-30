@@ -64,10 +64,20 @@ export interface Transfer {
   at: number; // when it started, for ordering
 }
 
+/** Messages before the ones shown: there are more, they are on their way, loading them failed, or that was all. */
+export type Older = "more" | "loading" | "failed" | "end";
+
+/** Part of a conversation, oldest first; more: there are older ones. */
+export interface Page {
+  messages: Message[];
+  more: boolean;
+}
+
 export interface ChatState {
   contacts: Contact[];
   history: Record<string, Message[]>; // by contact short ID, oldest first
   loaded: Record<string, boolean>; // history fetched from the node
+  older: Record<string, Older>; // what is before it
   unread: Record<string, number>;
   selected: string | null;
   stopped: string | null; // why the node went away
@@ -75,7 +85,7 @@ export interface ChatState {
 }
 
 export function emptyState(): ChatState {
-  return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null, transfers: {} };
+  return { contacts: [], history: {}, loaded: {}, older: {}, unread: {}, selected: null, stopped: null, transfers: {} };
 }
 
 /**
@@ -163,6 +173,21 @@ export function answerOffer(s: ChatState, id: string, accept: boolean): ChatStat
   return { ...s, transfers: { ...s.transfers, [id]: { ...t, status: "active" } } };
 }
 
+/** Dismisses a failed transfer banner above the composer. */
+export function dismissTransfer(s: ChatState, id: string): ChatState {
+  const t = s.transfers[id];
+  if (!t || t.status !== "failed") return s;
+  const { [id]: _t, ...transfers } = s.transfers;
+  return { ...s, transfers };
+}
+
+const EXECUTABLE_EXT = /\.(?:exe|msi|bat|cmd|com|scr|ps1|vbs|sh|appimage|apk|dmg|pkg|deb|rpm|jar|run)$/i;
+
+/** Whether a filename has a program, script or installer extension that warrants extra caution on an offer. */
+export function isExecutableName(name: string): boolean {
+  return EXECUTABLE_EXT.test(name.trim());
+}
+
 /** Contacts sorted for the sidebar: online first, then by name. */
 export function sortContacts(cs: Contact[]): Contact[] {
   return [...cs].sort(
@@ -170,11 +195,18 @@ export function sortContacts(cs: Contact[]): Contact[] {
   );
 }
 
-export function displayName(c: Contact): string {
-  return c.name.trim() || c.short;
+// What draws nothing by itself: spaces, accents that sit on no letter, control and invisible characters.
+const seen = /[^\p{M}\p{Z}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\ufffc\u2800\ufffd]/u;
+
+/** The name, or the short ID when there is none or nobody could see it. */
+export function displayName(c: Pick<Contact, "name" | "short">): string {
+  return seen.test(c.name) ? c.name.trim() : c.short;
 }
 
-/** Adds or replaces a message by ID, keeping the list ordered by send time. */
+/**
+ * Adds or replaces a message by ID. New ones go last: the node's history and its events are both in the order of arrival
+ * here. Not by send time, which is the sender's clock: one message from 2100 would stay below everything for good.
+ */
 export function upsertMessage(list: Message[], m: Message): Message[] {
   const i = list.findIndex((x) => x.id === m.id);
   if (i >= 0) {
@@ -182,11 +214,7 @@ export function upsertMessage(list: Message[], m: Message): Message[] {
     out[i] = m;
     return out;
   }
-  const out = [...list, m];
-  if (list.length > 0 && list[list.length - 1].sent_at_ms > m.sent_at_ms) {
-    out.sort((a, b) => a.sent_at_ms - b.sent_at_ms);
-  }
-  return out;
+  return [...list, m];
 }
 
 /** Applies one node event and returns the new state (the input is not changed). */
@@ -240,12 +268,14 @@ export function removeContact(s: ChatState, short: string): ChatState {
   const { [short]: _h, ...history } = s.history;
   const { [short]: _u, ...unread } = s.unread;
   const { [short]: _l, ...loaded } = s.loaded;
+  const { [short]: _o, ...older } = s.older;
   return {
     ...s,
     contacts: s.contacts.filter((x) => x.short !== short),
     history,
     unread,
     loaded,
+    older,
     selected: s.selected === short ? null : s.selected,
   };
 }
@@ -256,11 +286,22 @@ export function select(s: ChatState, short: string): ChatState {
   return { ...s, selected: short, unread };
 }
 
-/** Merges history fetched from the node with messages that arrived as events meanwhile. */
-export function mergeHistory(s: ChatState, short: string, fetched: Message[]): ChatState {
-  let list = fetched;
-  for (const m of s.history[short] ?? []) list = upsertMessage(list, m);
-  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true } };
+/**
+ * Merges history fetched from the node with messages that arrived as events meanwhile. [more]: there are older ones.
+ * Used for older pages too: what was shown before wins, and comes after them.
+ */
+export function mergeHistory(s: ChatState, short: string, fetched: Message[], more = false): ChatState {
+  const shown = s.history[short] ?? [];
+  // Once each, and only this contact's: two rows with one ID would stop the list.
+  const at = new Map<string, number>();
+  const list: Message[] = [];
+  for (const m of Array.isArray(fetched) ? fetched : []) if (m?.contact === short && !at.has(m.id)) at.set(m.id, list.push(m) - 1);
+  for (const m of shown) {
+    const i = at.get(m.id);
+    if (i === undefined) list.push(m);
+    else list[i] = m;
+  }
+  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true }, older: { ...s.older, [short]: more ? "more" : "end" } };
 }
 
 /** The words under a message bubble. Pending is normal in Beluga, so it is explained, not shown as an error. */

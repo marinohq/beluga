@@ -10,6 +10,7 @@
     $props();
   let sf: node.Safety | null = $state(null);
   let error = $state("");
+  let dialog: Dialog | undefined = $state();
   let busy = $state(false);
 
   onMount(() => {
@@ -30,7 +31,7 @@
   }
 </script>
 
-<Dialog title="Verify contact" {onclose}>
+<Dialog title="Verify contact" {onclose} bind:this={dialog}>
   {#if error}
     <p class="error" role="alert">{error}</p>
   {:else if !sf}
@@ -53,7 +54,7 @@
         <span class="verified-note">✓ Verified</span>
         <button type="button" onclick={() => mark(false)} disabled={busy}>Remove verification</button>
       {:else}
-        <button type="button" onclick={onclose}>Not now</button>
+        <button type="button" onclick={() => dialog?.close()}>Not now</button>
         <button type="button" class="primary" onclick={() => mark(true)} disabled={busy}>The numbers match</button>
       {/if}
     </div>

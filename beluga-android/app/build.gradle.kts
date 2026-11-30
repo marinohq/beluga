@@ -29,6 +29,7 @@ android {
         compose = true
     }
     sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand/res"))
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/brand/assets"))
     packaging {
         jniLibs.useLegacyPackaging = false
     }
@@ -52,8 +53,30 @@ val brandRes = tasks.register<Sync>("brandRes") {
         into("drawable-nodpi")
         rename { it.replace('-', '_') }
     }
+    from(assets.resolve("icons")) {
+        include("more.png")
+        into("drawable-nodpi")
+        rename { "icon_$it" }
+    }
 }
-tasks.named("preBuild") { dependsOn(brandRes) }
+
+// The colour themes (assets/brand/themes/README.md) and our own line drawings, read by ui/Themes.kt and ui/Icons.kt.
+val brandAssets = tasks.register<Sync>("brandAssets") {
+    into(layout.buildDirectory.dir("generated/brand/assets"))
+    from(rootProject.file("../assets/brand/themes")) {
+        include("*.json")
+        into("themes")
+    }
+    from(rootProject.file("../assets/brand/ui-icons")) {
+        include("*.svg")
+        into("ui-icons")
+    }
+    from(rootProject.file("../assets/brand/wallpapers")) {
+        include("*.svg")
+        into("wallpapers")
+    }
+}
+tasks.named("preBuild") { dependsOn(brandRes, brandAssets) }
 
 dependencies {
     implementation(files("libs/beluga-core.aar"))

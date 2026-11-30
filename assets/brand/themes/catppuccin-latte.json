@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "catppuccin-latte",
+  "name": "Catppuccin Latte",
+  "group": "community",
+  "dark": false,
+  "pair": "catppuccin-mocha",
+  "roles": {
+    "bg": "#eff1f5",
+    "panel": "#e6e9ef",
+    "line": "#bcc0cc",
+    "text": "#4c4f69",
+    "muted": "#555869",
+    "accent": "#1851c2",
+    "onAccent": "#eff1f5",
+    "inBubble": "#ccd0da",
+    "outBubble": "#1851c2",
+    "onOutBubble": "#eff1f5",
+    "me": "#8839ef",
+    "ok": "#28651c",
+    "warn": "#8a5811",
+    "warnBg": "#e8e0d6",
+    "danger": "#ca0f37",
+    "focus": "#1e66f5",
+    "hover": "#e2e4ea"
+  }
+}

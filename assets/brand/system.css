@@ -35,4 +35,13 @@
   --belu-radius-md: 0.6rem;
   --belu-radius-lg: 0.9rem;
   --belu-radius-pill: 999px;
+
+  /* Motion (design-system.md "Motion"): short, and only opacity and transform. Reduced motion turns it all off. */
+  --belu-motion-fast: 120ms;
+  --belu-motion-base: 180ms;
+  --belu-motion-slow: 240ms;
+  --belu-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --belu-motion-moment: 600ms; /* Balu's hello to the first contact, once */
+  --belu-ease-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --belu-ease-in: cubic-bezier(0.3, 0, 1, 1);
 }

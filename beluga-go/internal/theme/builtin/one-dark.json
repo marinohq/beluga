@@ -1,0 +1,27 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "one-dark",
+  "name": "One Dark",
+  "group": "community",
+  "dark": true,
+  "roles": {
+    "bg": "#282c34",
+    "panel": "#21252b",
+    "line": "#3e4451",
+    "text": "#abb2bf",
+    "muted": "#9ba1ab",
+    "accent": "#61afef",
+    "onAccent": "#282c34",
+    "inBubble": "#303844",
+    "outBubble": "#61afef",
+    "onOutBubble": "#282c34",
+    "me": "#c678dd",
+    "ok": "#98c379",
+    "warn": "#e5c07b",
+    "warnBg": "#42413e",
+    "danger": "#e5838b",
+    "focus": "#61afef",
+    "hover": "#32373f"
+  }
+}

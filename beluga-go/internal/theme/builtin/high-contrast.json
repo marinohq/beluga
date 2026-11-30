@@ -1,0 +1,27 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "high-contrast",
+  "name": "High contrast",
+  "group": "beluga",
+  "dark": true,
+  "roles": {
+    "bg": "#000000",
+    "panel": "#000000",
+    "line": "#ffffff",
+    "text": "#ffffff",
+    "muted": "#d0d0d0",
+    "accent": "#00ffff",
+    "onAccent": "#000000",
+    "inBubble": "#262626",
+    "outBubble": "#00ffff",
+    "onOutBubble": "#000000",
+    "me": "#ffffff",
+    "ok": "#00ff00",
+    "warn": "#ffff00",
+    "warnBg": "#242400",
+    "danger": "#ff6060",
+    "focus": "#ffff00",
+    "hover": "#141414"
+  }
+}

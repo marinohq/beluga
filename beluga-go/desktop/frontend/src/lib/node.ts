@@ -2,8 +2,9 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
-import type { Contact, Message, NodeEvent } from "./chat";
-import type { Nearby, Settings } from "./settings";
+import type { Contact, Message, NodeEvent, Page } from "./chat";
+import type { ProtectionActions } from "./protection";
+import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
 export interface Info {
   name: string;
@@ -13,6 +14,10 @@ export interface Info {
 export const info = (): Promise<Info> => Beluga.Info();
 export const contacts = (): Promise<Contact[]> => Beluga.Contacts();
 export const history = (short: string): Promise<Message[]> => Beluga.History(short);
+/** How many messages history() loads at most (client.HistoryLimit): that many means there may be older ones. */
+export const historyLimit = 1000;
+/** The messages before the one with that ID. null until the app has a binding for it: then nothing offers older ones. */
+export const historyBefore: ((short: string, before: string) => Promise<Page>) | null = null;
 export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
 
 /** Calls fn for every node event; returns the unsubscribe function. */
@@ -64,6 +69,19 @@ export async function copy(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * Copies something nobody else should read. The browser's clipboard first, with no read-back: the text then passes
+ * through none of Wails' calls.
+ */
+export async function copySecret(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copy(text);
+  }
+}
+
 // G3: files and the tray.
 export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(short);
 export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);
@@ -77,6 +95,13 @@ export const setName = (name: string): Promise<Info> => Beluga.SetName(name);
 export const renameContact = (short: string, name: string): Promise<Contact> => Beluga.RenameContact(short, name);
 export const nearby = (): Promise<Nearby> => Beluga.Nearby();
 export const setNearby = (on: boolean): Promise<Nearby> => Beluga.SetNearby(on);
-export const settings = (): Promise<Settings> => Beluga.Settings() as Promise<Settings>;
-export const saveSettings = (s: Settings): Promise<Settings> =>
-  Beluga.SaveSettings(s as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>;
+const settingsStore = new SettingsStore({
+  read: () => Beluga.Settings() as Promise<Settings>,
+  write: (r) => Beluga.SaveSettings(r as unknown as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>,
+});
+export const settings = (): Promise<Settings> => settingsStore.load();
+export const saveSettings = (s: Save): Promise<Settings> => settingsStore.save(s);
+
+// "Protect this computer" and the recovery file (Settings > Protection). Empty until the app has bindings for them; an
+// action that isn't here has no button.
+export const protectionActions: ProtectionActions = {};

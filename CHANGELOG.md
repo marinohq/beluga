@@ -8,6 +8,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
+  roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
+  31 themes: twelve new Beluga ones (below), Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
+  Rosé Pine, Solarized, Everforest, Kanagawa and One Dark. The terminal app now draws from the same files.
+- **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
+  or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
+  CSS variables. New "Reduce motion" switch; "Compact layout" now tightens the conversation too.
+- **Desktop conversation:** day separators, one time per run of messages, short chats sit above the composer, a "new
+  messages" pill instead of a forced scroll, Rename and Remove in a menu, an error banner you can dismiss, hand-drawn
+  icons, a field that grows with its text. Short motion (message arrival, dialogs, menus, pictures), opacity and
+  transform only, off under reduced motion.
+- **Android conversation and accessibility:** the same layout rules as the desktop (day separators, runs, newest at the
+  bottom, "new messages" pill), icons with spoken names and 48 dp targets, announced errors and notices, notices that
+  don't block the screen, short motion that follows "remove animations".
+- **Twelve more Beluga themes**, six light and dark pairs (Blueprint, Woodcut, Linocut with Watercolour, Ink, Dusk and
+  Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours, off
+  by default, static, with every text on its own plate. Message bubbles can be round, very round or square.
+- **Desktop settings in sections** (Appearance, You, Nearby, About), with the preview in view while choosing, usable
+  with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
+  what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
+  your first contact.
+- **Desktop at any size:** long names keep their place, the window works without sideways scrolling down to 320 px and
+  with 200 % text (the contact list becomes a rail), text runs in its own direction, the conversation scrolls from the
+  keyboard and keeps following new messages, and the keyboard never loses its place. Reduced motion now really means
+  none; a browser test checks it.
+- **Make your own theme** (desktop, Settings > Appearance): start from any theme and pick four colours; the rest
+  follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
+  until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls
+  back to Beluga's colours.
+- **Protecting this computer, in plain words** (desktop; shown once the node reports it): what is locked and what is not
+  (files you send or receive are not), a recovery file that says it brings things back "up to when you saved it", and
+  a one-time code that stays on screen until "I wrote it down". Closing Settings or changing tabs loses neither the
+  work, a typed passphrase nor the code; if the window closes first, the next start says to save a new file. Only that
+  flag is stored, never the code. A first run on an unprotected computer offers it once. If the key can't be had at
+  start, the window says so and offers "Try again", a passphrase and the way back in, instead of an error.
+- **Older messages on the desktop** (shown once the app can load them): the next page comes by itself near the top and
+  what you are reading stays in place; "Show older messages" does the same from the keyboard.
+- **Long conversations open at once on the desktop:** the last 200 messages are drawn first, the rest as you reach it
+  (longest frame with 1000 messages in Chromium: opening 133 → 33 ms, switching 100 → 17 ms). No recovery file is made
+  when Beluga couldn't remind you of its code, a settings error says what is wrong instead of naming a folder, and a
+  name nobody could see (only accents or invisible characters) shows as the contact's ID.
+- **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
+  icons follow the theme too.
 - **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
   in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
   restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is
@@ -52,6 +95,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   took 40 s, longer than the app waits; now it asks once, gives up after 20 s, and the app offers the passphrase. Ending
   belugad meanwhile works at once. Also: a key left behind by an interrupted protect no longer shuts out a passphrase that
   was set and remembered later, and `node.info` answers while `identity.protect` waits for the keyring.
+- **Desktop: the keyboard keeps its place** when what was used goes away (an answered offer, a dismissed message, a
+  dialog that is done), and opening a chat is ready to write.
+- **Desktop: messages stay in the order they arrived.** The list followed the sender's clock, so one message dated 2100
+  stayed below everything, and later ones landed out of view above it.
+- **Desktop: a settings file with values of the wrong type** made every later save fail. It is now kept aside as
+  `desktop.toml.broken`, and a file from a newer Beluga is left alone whatever it holds.
+- **Desktop: the smallest window with 200 % text** no longer squeezes the conversation away or pushes the send button
+  out of view; every control can be reached there and down to 320 px.
+- **Desktop: a draft stays with its contact.** Text typed to one contact stayed in the field when another conversation
+  was opened, and Enter sent it there.
+- **Desktop: labels that vanished.** "Accept" on a file offer and "Fix all" in the theme editor were drawn in the colour
+  of their own background in every theme, and "Remove" lost its label under the pointer. A browser test now measures
+  every text and icon on screen against the pixels behind it, in all 31 themes, plain and over each wallpaper, at rest
+  and under the pointer.
 - **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
   writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
   was lost. Now there is no ACK, and the sender keeps it pending and sends it again.

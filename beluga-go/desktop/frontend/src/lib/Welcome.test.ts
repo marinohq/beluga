@@ -51,4 +51,21 @@ describe("Welcome", () => {
     expect(done).toEqual(["later"]);
     unmount(c);
   });
+
+  it("says in one line how the computer is protected, and offers to protect it once", () => {
+    for (const [protection, can] of [["", false], ["Your messages are locked on this computer.", false], ["Anyone can read them.", true]] as const) {
+      const onprotect = vi.fn();
+      const target = document.createElement("div");
+      document.body.append(target);
+      const c = mount(Welcome, { target, props: { name: "", protection, onprotect: can ? onprotect : undefined, onnamed: () => {}, ondone: () => {} } });
+      flushSync();
+      expect(target.querySelector(".welcome-protect span")?.textContent ?? "").toBe(protection);
+      expect(target.textContent!.includes("Takes a few seconds.")).toBe(can);
+      const b = [...target.querySelectorAll("button")].find((x) => x.textContent === "Protect this computer");
+      expect(!!b).toBe(can);
+      b?.click();
+      expect(onprotect).toHaveBeenCalledTimes(can ? 1 : 0);
+      unmount(c);
+    }
+  });
 });

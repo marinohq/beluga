@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
@@ -181,6 +182,9 @@ func convert(raw map[string]any) (Event, bool) {
 		if !decode(raw["contact"], &c) {
 			return e, false
 		}
+		if !shortRe.MatchString(c.Short) {
+			return e, false
+		}
 		cleanContact(&c)
 		e.Contact = &c
 	case "contact.presence":
@@ -191,12 +195,12 @@ func convert(raw map[string]any) (Event, bool) {
 		}
 	case "chat.message", "chat.sent", "chat.state":
 		var m client.Message
-		if !decode(raw["message"], &m) {
+		if !decode(raw["message"], &m) || !shortRe.MatchString(m.Contact) {
 			return e, false
 		}
 		e.Message = &m // Forward cleans it (track)
 		name, _ := raw["name"].(string)
-		e.Name = client.Clean(name, false)
+		e.Name = cleanName(name)
 		e.Unread = int(num(raw["unread"]))
 	case "chat.read", "chat.deleted":
 		e.Short, _ = raw["contact"].(string)
@@ -215,9 +219,12 @@ func convert(raw map[string]any) (Event, bool) {
 			e.Direction = "in"
 		}
 		e.Short, _ = raw["contact"].(string)
+		if e.Short != "" && !shortRe.MatchString(e.Short) { // a small file names its sender only when it is done
+			return e, false
+		}
 		name, _ := raw["name"].(string)
 		from, _ := raw["from"].(string)
-		e.Name, e.From = client.Clean(name, false), client.Clean(from, false)
+		e.Name, e.From = client.Clean(name, false), cleanName(from)
 		e.Size, e.Done, e.Total = num(raw["size"]), num(raw["done"]), num(raw["total"])
 	default:
 		return e, false
@@ -252,7 +259,19 @@ func num(v any) int64 {
 	return int64(f)
 }
 
-func cleanContact(c *client.Contact) { c.Name = client.Clean(c.Name, false) }
+func cleanContact(c *client.Contact) { c.Name = cleanName(c.Name) }
+
+// cleanName is a contact's name as it may be shown: "" for one that draws nothing (only spaces, accents that sit on no
+// letter, invisible characters), so the window and the notifications say something that can be seen instead.
+func cleanName(s string) string {
+	s = client.Clean(s, false)
+	for _, r := range s {
+		if !unicode.In(r, unicode.M, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point) && r != 0x2800 && r != 0xFFFC && r != 0xFFFD {
+			return s
+		}
+	}
+	return ""
+}
 
 // decode turns an event's JSON object (already a map) into a typed value.
 func decode(v any, out any) bool {

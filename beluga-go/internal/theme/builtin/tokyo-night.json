@@ -1,0 +1,27 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "tokyo-night",
+  "name": "Tokyo Night",
+  "group": "community",
+  "dark": true,
+  "roles": {
+    "bg": "#1a1b26",
+    "panel": "#16161e",
+    "line": "#3b4261",
+    "text": "#c0caf5",
+    "muted": "#a9b1d6",
+    "accent": "#7aa2f7",
+    "onAccent": "#1a1b26",
+    "inBubble": "#292e42",
+    "outBubble": "#7aa2f7",
+    "onOutBubble": "#1a1b26",
+    "me": "#bb9af7",
+    "ok": "#9ece6a",
+    "warn": "#e0af68",
+    "warnBg": "#36302f",
+    "danger": "#f7768e",
+    "focus": "#7aa2f7",
+    "hover": "#272937"
+  }
+}

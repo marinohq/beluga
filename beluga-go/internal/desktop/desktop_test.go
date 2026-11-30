@@ -104,6 +104,13 @@ func TestForward(t *testing.T) {
 		{"type": "contact.presence", "contact": alice, "online": true},
 		{"type": "contact.presence", "contact": "not-hex"}, // dropped
 		{"type": "contact.added"}, // no contact: dropped
+		// What the page files under a contact must name one.
+		{"type": "chat.message", "message": map[string]any{"id": "m", "contact": "__proto__", "text": "x"}},
+		{"type": "chat.sent", "message": map[string]any{"id": "m", "contact": "", "text": "x"}},
+		{"type": "chat.state", "message": map[string]any{"id": "m", "contact": strings.ToUpper(alice), "text": "x"}},
+		{"type": "contact.added", "contact": map[string]any{"short": "../x", "name": "X"}},
+		{"type": "contact.removed", "contact": map[string]any{"short": "", "name": "X"}},
+		{"type": "file.offer", "transfer": strings.Repeat("a", 16), "contact": "nobody", "name": "x"},
 		{"type": "file.progress", "transfer": "t", "done": 1, "total": 2}, // G3
 		{"type": "contact.added", "contact": map[string]any{"short": alice, "name": "A\tB"}},
 	}}
@@ -129,5 +136,33 @@ func TestForward(t *testing.T) {
 	}
 	if got[3].Type != Stopped {
 		t.Errorf("last event %+v", got[3])
+	}
+}
+
+func TestNamesThatCanBeSeen(t *testing.T) {
+	for _, s := range []string{"", " ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\u202e", "\ufe0f\u20e3", "\ufffc"} {
+		if got := cleanName(s); got != "" {
+			t.Errorf("%+q shows as %+q", s, got)
+		}
+	}
+	for _, s := range []string{"Bob", "é", "e\u0301", "\u0301a", "عمر", "नि", "🐳", "👩\u200d💻", "\u3164x", "1", "-", "李"} {
+		if got := cleanName(s); got != s {
+			t.Errorf("%+q shows as %+q", s, got)
+		}
+	}
+	var told []string
+	s := &Service{Notify: func(title, _ string) { told = append(told, title) }}
+	for _, raw := range []map[string]any{
+		{"type": "chat.message", "name": "\u0301", "message": map[string]any{"id": "m", "contact": alice}},
+		{"type": "file.offer", "transfer": strings.Repeat("a", 16), "contact": alice, "from": "\u0301", "name": "x"},
+	} {
+		e, ok := convert(raw)
+		if !ok {
+			t.Fatalf("%v dropped", raw)
+		}
+		s.notify(e)
+	}
+	if len(told) != 2 || told[0] != "New message from a contact" || !strings.HasPrefix(told[1], "A contact ") {
+		t.Errorf("notifications %q", told)
 	}
 }

@@ -6,12 +6,13 @@
 #   go: no node runs, so each app starts belugad itself and must stop it on exit.
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
 # Go and Python share the app protocol, not the transport, so each run pairs two nodes of one implementation.
-#   beluga-go/desktop/frontend/e2e/run.sh [go|py ...]   (default: go py)
+#   page: no app and no node: the page on made-up data (e2e/page), for how it looks and where the keyboard goes.
+#   beluga-go/desktop/frontend/e2e/run.sh [page|go|py ...]   (default: page go py)
 # POSIX sh code run by bash; CI checks it with shellcheck --shell=sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 front=$(dirname "$here"); desk=$(dirname "$front"); gomod=$(dirname "$desk"); repo=$(dirname "$gomod")
-[ $# -gt 0 ] || set -- go py
+[ $# -gt 0 ] || set -- page go py
 # Short: Unix socket paths are limited to ~104 bytes. It needs about 1 GB; E2E_TMP names another place than /tmp.
 tmp=$(mktemp -d "${E2E_TMP:-/tmp}/bge2e.XXXX")
 pids=""
@@ -25,7 +26,7 @@ trap cleanup EXIT
 export BELUGA_PASSPHRASE="e2e passphrase, not a secret"
 mkdir "$tmp/t"
 export TMPDIR="$tmp/t" # the 100 MiB test files go with the rest (/tmp may be in memory)
-export BELUGA_KEYRING=off # a test never touches the developer's keyring
+export BELUGA_KEYRING=off # never touch the keyring of whoever runs this
 
 echo "building belugad, beluga, the bindings, the frontend and the app (server mode)…"
 (cd "$gomod" && go build -o "$tmp/bin/" ./cmd/belugad ./cmd/beluga)
@@ -81,6 +82,12 @@ stop_app() {
 
 status=0
 for impl in "$@"; do
+  if [ "$impl" = page ]; then
+    echo "== the page alone"
+    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else r=FAILED; status=1; fi
+    echo "   page: $r"
+    continue
+  fi
   case $impl in go | py) ;; *) echo "unknown implementation $impl" >&2; exit 2 ;; esac
   echo "== two desktop apps on $impl nodes"
   start_app "$impl" alice; alice_pid=$app_pid; alice_url=$app_url

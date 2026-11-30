@@ -85,10 +85,6 @@ func run(args []string) error {
 	b.app = app
 	b.svc.Emit = func(name string, data any) { app.Event.Emit(name, data) }
 	b.svc.OpenFolder = func(path string) error { return app.Env.OpenFileManager(path, true) }
-	b.svc.Notify = func(title, body string) {
-		// Best effort: a desktop without a notification daemon just shows nothing.
-		_ = b.notes.SendNotification(notifications.NotificationOptions{ID: "beluga-" + randID(), Title: title, Body: body})
-	}
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Beluga",
 		Width:            1000,
@@ -193,8 +189,19 @@ type Beluga struct {
 
 // ServiceStartup starts the notification service and relays node events once the app runs.
 func (b *Beluga) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
-	if err := b.notes.ServiceStartup(ctx, opts); err != nil {
-		slog.Debug("notifications unavailable", "err", err)
+	if b.notes != nil {
+		if err := b.notes.ServiceStartup(ctx, opts); err != nil {
+			// Wails' Linux notifier leaves its D-Bus connection nil on startup error and panics in SendNotification.
+			slog.Debug("notifications unavailable", "err", err)
+			b.notes = nil
+			b.svc.Notify = nil
+		} else {
+			notes := b.notes
+			b.svc.Notify = func(title, body string) {
+				// Best effort: a desktop without a notification daemon just shows nothing.
+				_ = notes.SendNotification(notifications.NotificationOptions{ID: "beluga-" + randID(), Title: title, Body: body})
+			}
+		}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -282,7 +289,12 @@ func windowColour(theme string, systemDark func() bool) application.RGBA {
 }
 
 // ServiceShutdown stops the notification service.
-func (b *Beluga) ServiceShutdown() error { return b.notes.ServiceShutdown() }
+func (b *Beluga) ServiceShutdown() error {
+	if b.notes == nil {
+		return nil
+	}
+	return b.notes.ServiceShutdown()
+}
 
 func (b *Beluga) Info() (desktop.Info, error)                    { return b.svc.Info() }
 func (b *Beluga) Contacts() ([]client.Contact, error)            { return b.svc.Contacts() }

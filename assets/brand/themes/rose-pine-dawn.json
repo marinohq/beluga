@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "rose-pine-dawn",
+  "name": "Rosé Pine Dawn",
+  "group": "community",
+  "dark": false,
+  "pair": "rose-pine",
+  "roles": {
+    "bg": "#faf4ed",
+    "panel": "#fffaf3",
+    "line": "#dfdad9",
+    "text": "#575279",
+    "muted": "#64627a",
+    "accent": "#286983",
+    "onAccent": "#faf4ed",
+    "inBubble": "#e7e1db",
+    "outBubble": "#286983",
+    "onOutBubble": "#faf4ed",
+    "me": "#907aa9",
+    "ok": "#286983",
+    "warn": "#90590d",
+    "warnBg": "#f0e1ce",
+    "danger": "#985467",
+    "focus": "#907aa9",
+    "hover": "#ede7e4"
+  }
+}

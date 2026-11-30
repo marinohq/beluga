@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "blueprint",
+  "name": "Blueprint",
+  "group": "beluga",
+  "dark": true,
+  "pair": "blueprint-paper",
+  "roles": {
+    "bg": "#0c3f94",
+    "panel": "#09357f",
+    "line": "#3a68b4",
+    "text": "#f4f8ff",
+    "muted": "#bcd2f5",
+    "accent": "#a9d4ff",
+    "onAccent": "#08306f",
+    "inBubble": "#1a4fa8",
+    "outBubble": "#eaf2ff",
+    "onOutBubble": "#0a357f",
+    "me": "#a9d4ff",
+    "ok": "#a5f0c5",
+    "warn": "#ffdf8f",
+    "warnBg": "#295293",
+    "danger": "#ffc2bb",
+    "focus": "#ffffff",
+    "hover": "#164a9f"
+  }
+}

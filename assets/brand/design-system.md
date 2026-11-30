@@ -31,8 +31,36 @@ sans-serif, even in a heading, because it may contain characters Belu Hand can't
 Spacing steps are 4 px apart at the default text size (`space-1` … `space-7`), in rem so the text-size setting scales
 the whole layout. Controls use `radius-md`, dialogs `radius-lg`, badges and switches `radius-pill`.
 
-## Colour roles
+## Colour roles and themes
 
-Every text and background pair meets WCAG AA (4.5:1). The desktop app defines the roles (`--bg`, `--panel`, `--text`,
-`--muted`, `--accent`, `--on-accent`, …) on top of the palette for light and dark. Pure `belu-signal` is too light
-for text on white; use the darker accent for text and filled buttons.
+Colours are semantic roles (`bg`, `panel`, `text`, `muted`, `accent`, `onAccent`, `inBubble`, `outBubble`, …), never
+raw palette values in a component. Each theme in `themes/*.json` fills every role; the desktop page turns them into
+CSS variables (`--bg`, `--on-accent`, …), Android into `Roles`, the TUI into Lip Gloss styles. The format, the role
+table and the contrast gate (WCAG AA, 4.5:1 for text pairs) are in [`themes/README.md`](themes/README.md). Pure
+`belu-signal` is too light for text on white; the Beluga themes use a darker accent for text and filled buttons.
+
+## Motion
+
+Motion says "this is new" or "this opened", nothing more. It must stay smooth on old laptops and cheap phones.
+
+| Token | Value | Use |
+|-------|-------|-----|
+| `--belu-motion-fast` | 120 ms | hover and press, the switch knob, menus, anything leaving, theme change |
+| `--belu-motion-base` | 180 ms | a dialog, a conversation or the picture viewer opening, a file offer or an error line coming in |
+| `--belu-motion-slow` | 240 ms | a message arriving, the send button's plane, Balu on the welcome screens and with each step of protecting the computer, a screen push (Android) |
+| `--belu-motion-moment` | 600 ms | Balu's hello when the very first contact is added, once |
+| `--belu-ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | everything entering |
+| `--belu-ease-spring` | `cubic-bezier(0.3, 1.35, 0.5, 1)` | a message or the send button arriving: a hint of overshoot |
+| `--belu-ease-in` | `cubic-bezier(0.3, 0, 1, 1)` | everything leaving (with `fast`) |
+
+Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` and `ease`.
+
+- Animate only `opacity` and `transform`. Never size, position, `box-shadow`, `filter`, `blur()` or
+  `backdrop-filter`. No infinite animations; a waiting state is a static picture.
+- One exception: a theme change may fade the colour of a few large surfaces (window, sidebar, header, composer, dialog)
+  for `fast`, only while switching. Bubbles and text change at once, so the cost is the same for any conversation.
+  Android fades one full-screen layer's opacity instead.
+- A new message fades in, rises and grows from its tail corner, once; your own comes from the composer. History loading, switching conversations and batches of more than
+  three messages don't animate.
+- Never animated: the contact list order, unread badges, presence emotes, progress bars, the composer growing.
+- Reduced motion (the system setting, or Settings > Appearance > Reduce motion) turns every animation off.

@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,7 +82,7 @@ private fun rememberPicture(path: String, edge: Int): Picture {
 fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -> Unit, onOpen: () -> Unit) {
     val r = LocalRoles.current
     val out = m.outgoing
-    val shape = RoundedCornerShape(Radius.lg, Radius.lg, if (out) Radius.sm else Radius.lg, if (out) Radius.lg else Radius.sm)
+    val shape = bubbleShape(out)
     val loading = if (Media.canPreview(f)) rememberPicture(f.path, Media.THUMB_EDGE) else Picture(true, null)
     val picture = loading.bitmap
     Column(horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
@@ -94,19 +97,19 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
             )
         } else {
             Row(
-                Modifier.width(260.dp).background(if (out) r.accent else r.inBubble, shape)
+                Modifier.width(260.dp).background(if (out) r.outBubble else r.inBubble, shape)
                     .then(if (m.state == "failed") Modifier.border(1.dp, r.warn, shape) else Modifier)
                     .clickable(enabled = m.state != "sending" && m.state != "failed", onClick = onOpen)
                     .padding(Space.s3)
                     .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}. Open." },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
             ) {
-                Box(Modifier.size(40.dp).background(if (out) r.onAccent else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {
-                    Text(ext(f.name), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = r.accent)
+                Box(Modifier.size(40.dp).background(if (out) r.onOutBubble else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {
+                    Text(ext(f.name), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = if (out) r.outBubble else r.accent)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(f.name, style = Type.label, color = if (out) r.onAccent else r.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    Text(size(f.size), style = Type.small, color = if (out) r.onAccent else r.muted)
+                    Text(f.name, style = Type.label, color = if (out) r.onOutBubble else r.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    Text(size(f.size), style = Type.small, color = if (out) r.onOutBubble else r.muted)
                 }
             }
         }
@@ -128,6 +131,8 @@ private fun ext(name: String): String {
 fun openFile(context: Context, f: FileItem): String? {
     val file = File(f.path)
     if (!file.isFile) return "That file is no longer on this phone."
+    // Never offer to install an app a contact sent; sharing it on is the user's own step.
+    if (f.name.endsWith(".apk", ignoreCase = true) || f.mime == "application/vnd.android.package-archive") return shareFile(context, f)
     return try {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mime.ifEmpty { "application/octet-stream" })
@@ -168,8 +173,12 @@ fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
         scale = (scale * z).coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
     }
+    // Fade and scale in from 0.96; instant under reduced motion.
+    val reduced = LocalReduceMotion.current
+    val shown = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!reduced) shown.animateTo(1f, tween(Motion.BASE, easing = Motion.EaseOut)) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xEB000000))) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color(0xEB000000))) {
             picture?.let {
                 Image(
                     it.asImageBitmap(), contentDescription = f.name, contentScale = ContentScale.Fit,
@@ -180,14 +189,14 @@ fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
                             })
                         }
                         .transformable(zoom)
-                        .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                        .graphicsLayer { val s = scale * (0.96f + 0.04f * shown.value); scaleX = s; scaleY = s; translationX = offset.x; translationY = offset.y },
                 )
             } ?: Text("Opening…", style = Type.body, color = Color.White, modifier = Modifier.align(Alignment.Center))
             Row(
                 Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(horizontal = Space.s2, vertical = Space.s1),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onClose) { Text("Close", style = Type.label, color = Color.White) }
+                IconBtn("close", "Close", onClose, tint = Color.White)
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = Type.label, color = Color.White, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(error ?: caption, style = Type.small, color = Color.White)

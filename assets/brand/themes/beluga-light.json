@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "beluga-light",
+  "name": "Beluga light",
+  "group": "beluga",
+  "dark": false,
+  "pair": "beluga-dark",
+  "roles": {
+    "bg": "#f6f8fb",
+    "panel": "#ffffff",
+    "line": "#d9dfe8",
+    "text": "#1f2a3c",
+    "muted": "#5b6678",
+    "accent": "#2b64bd",
+    "onAccent": "#efffff",
+    "inBubble": "#d2e8f9",
+    "outBubble": "#2b64bd",
+    "onOutBubble": "#efffff",
+    "me": "#1f2a3c",
+    "ok": "#1c7543",
+    "warn": "#b45309",
+    "warnBg": "#fff4e5",
+    "danger": "#b42318",
+    "focus": "#3982f5",
+    "hover": "#eef3f9"
+  }
+}

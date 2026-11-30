@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Dialog from "./Dialog.svelte";
+  import { stamp } from "./log";
   import * as node from "./node";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -24,7 +25,7 @@
   {:else if !inv}
     <p class="muted">Making an invite…</p>
   {:else}
-    <p>Send this link to <strong>one</strong> person, or let them scan the code. It works once, until {until.format(new Date(inv.expires_at_ms))}.</p>
+    <p>Send this link to <strong>one</strong> person, or let them scan the code. It works once{stamp(until, inv.expires_at_ms) && `, until ${stamp(until, inv.expires_at_ms)}`}.</p>
     <div class="invite">
       <img class="qr" src={inv.qr} alt="QR code of the invite link" />
       <div class="invite-link">

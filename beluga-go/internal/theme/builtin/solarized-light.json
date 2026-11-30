@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "solarized-light",
+  "name": "Solarized light",
+  "group": "community",
+  "dark": false,
+  "pair": "solarized-dark",
+  "roles": {
+    "bg": "#fdf6e3",
+    "panel": "#eee8d5",
+    "line": "#93a1a1",
+    "text": "#4a5e65",
+    "muted": "#506268",
+    "accent": "#1c6397",
+    "onAccent": "#fdf6e3",
+    "inBubble": "#d9dacd",
+    "outBubble": "#1c6397",
+    "onOutBubble": "#fdf6e3",
+    "me": "#d33682",
+    "ok": "#586500",
+    "warn": "#7f6100",
+    "warnBg": "#f2e6c3",
+    "danger": "#c22c29",
+    "focus": "#268bd2",
+    "hover": "#efead9"
+  }
+}

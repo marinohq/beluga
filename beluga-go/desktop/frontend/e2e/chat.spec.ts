@@ -3,9 +3,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { focus, following, narrow, reducedMotion, say } from "./css";
 
 // Bob's node CLI, as JSON argv. Errors show the command only (arguments may be paths or invites).
 function bobCLI(...args: string[]): Promise<string> {
@@ -16,6 +17,10 @@ function bobCLI(...args: string[]): Promise<string> {
     ),
   );
 }
+// 100 MiB each: gone after the test, passed or failed (/tmp is memory on many systems).
+const temp: string[] = [];
+const tempDir = () => (temp.push(mkdtempSync(join(tmpdir(), "bgf"))), temp[temp.length - 1]);
+test.afterEach(() => temp.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 // A 1×1 PNG: enough for the webview to decode it.
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -23,7 +28,7 @@ const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9
 const contact = (p: Page, name: string) => p.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: new RegExp(name) });
 
 test("invite, add, chat, verify, files and remove in the UI", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   // Alice's context may use the clipboard, so "Copy link" can be checked end to end.
   const alice = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   const bob = await (await browser.newContext()).newPage();
@@ -81,7 +86,8 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
 
   // 3b. Alice gives Bob a name only she sees; Bob's side doesn't change.
   await expect(alice.getByRole("heading", { name: "Bob" })).toBeVisible();
-  await alice.getByRole("button", { name: "Rename" }).click();
+  await alice.getByRole("button", { name: "More" }).click();
+  await alice.getByRole("menuitem", { name: "Rename" }).click();
   await alice.getByLabel("Name", { exact: true }).fill("Bobby");
   await alice.getByRole("button", { name: "Save" }).click();
   await expect(alice.getByRole("heading", { name: "Bobby" })).toBeVisible();
@@ -90,11 +96,31 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
 
   // 3c. Settings: appearance applies at once and survives a reload; the Nearby switch answers either way.
   await alice.getByRole("button", { name: "Settings" }).click();
+  expect(await alice.evaluate(() => !!document.activeElement?.closest("dialog"))).toBe(true);
+  await alice.getByRole("tab", { name: "You" }).click();
   await expect(alice.getByLabel("Your name")).toHaveValue("Alice");
-  await alice.getByLabel("Dark").check();
+  await alice.keyboard.press("ArrowUp"); // back to Appearance, with the keyboard
+  await expect(alice.getByRole("tab", { name: "Appearance" })).toBeFocused();
+  await alice.getByLabel("Dark", { exact: true }).check();
+  await alice.getByRole("radiogroup", { name: "Dark theme" }).getByLabel("Nord").check({ force: true });
+  const bg = () => alice.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg"));
+  await expect.poll(bg).toBe("#2e3440");
   await alice.getByLabel("Larger").check();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(alice.locator("html")).toHaveAttribute("data-text", "larger");
+  // A theme of one's own: refused while it can't be read, fixed in one click, saved, and still there after a reload.
+  await alice.getByRole("button", { name: "Make your own theme" }).click();
+  const editor = alice.getByRole("dialog", { name: "Make your own theme" });
+  await editor.getByLabel("Name", { exact: true }).fill("Alice's sea");
+  await editor.getByLabel("Background, colour code", { exact: true }).fill("#102030");
+  await editor.getByLabel("Text, colour code", { exact: true }).fill("#203040");
+  await expect(editor.getByRole("button", { name: "Save theme" })).toBeDisabled();
+  await editor.getByRole("button", { name: /^Fix (all|it for me)/ }).click();
+  await expect(editor.getByText("Everything is easy to read.")).toBeVisible();
+  await editor.getByRole("button", { name: "Save theme" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect.poll(bg).toBe("#102030");
+  await alice.getByRole("tab", { name: "Nearby" }).click();
   const near = alice.getByRole("switch");
   await expect(near).toHaveAttribute("aria-checked", "false");
   if (await near.isEnabled()) {
@@ -106,6 +132,14 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.keyboard.press("Escape");
   await alice.reload();
   await expect(alice.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(bg).toBe("#102030");
+  // Deleting it while it is in use falls back to Beluga's.
+  await alice.getByRole("button", { name: "Settings" }).click();
+  await alice.getByRole("button", { name: "Change Alice's sea" }).click();
+  await alice.getByRole("button", { name: "Delete…" }).click();
+  await alice.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(bg).toBe("#141b27");
+  await alice.keyboard.press("Escape");
   await expect(alice.getByRole("heading", { name: "Welcome to Beluga" })).toHaveCount(0);
   await contact(alice, "Bobby").click();
 
@@ -128,7 +162,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await expect(contact(bob, "Alice")).toContainText("verified");
 
   // 5. A 100 MiB file (above the 25 MiB auto-accept, so Alice is asked). G3 "done when": with a progress bar.
-  const dir = mkdtempSync(join(tmpdir(), "bgf"));
+  const dir = tempDir();
   const src = join(dir, "holiday.bin");
   const data = randomBytes(100 << 20);
   writeFileSync(src, data);
@@ -143,6 +177,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
       if (document.querySelector(".transfer progress")) w.sawProgress = true;
     }).observe(document.body, { childList: true, subtree: true });
   });
+  await alice.waitForTimeout(550); // S8: Accept ignores accidental clicks during the first 500 ms
   await offer.getByRole("button", { name: "Accept" }).click();
   await sending;
   // Once it arrived, the file is an item of the conversation (local-api.md "file item"), not a transfer row.
@@ -167,8 +202,21 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.keyboard.press("Escape");
   await expect(alice.getByRole("dialog", { name: "Picture: dot.png" })).toHaveCount(0);
 
+  // 5c. What only a browser shows: following the log, reduced motion, narrow windows, the keyboard.
+  await following(alice, (text) => say(bob, text));
+  await reducedMotion(alice);
+  await focus(alice);
+  await narrow(alice, async (name) => {
+    await alice.getByRole("button", { name: "More" }).click();
+    await alice.getByRole("menuitem", { name: "Rename" }).click();
+    await alice.getByLabel("Name", { exact: true }).fill(name);
+    await alice.getByRole("button", { name: "Save" }).click();
+    await expect(alice.getByRole("heading", { name })).toBeVisible();
+  });
+
   // 6. Bob removes Alice: she disappears with the conversation.
-  await bob.getByRole("button", { name: "Remove", exact: true }).click();
+  await bob.getByRole("button", { name: "More" }).click();
+  await bob.getByRole("menuitem", { name: "Remove" }).click();
   await bob.getByRole("button", { name: "Remove Alice" }).click();
   await expect(contact(bob, "Alice")).toHaveCount(0);
   await expect(bob.getByRole("heading", { name: "No contacts yet" })).toBeVisible();
