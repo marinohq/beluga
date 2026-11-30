@@ -26,6 +26,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
+	"github.com/marinohq/beluga/beluga-go/internal/theme"
 )
 
 //go:embed all:frontend/dist
@@ -91,7 +92,7 @@ func run(args []string) error {
 		Height:           680,
 		MinWidth:         560,
 		MinHeight:        400,
-		BackgroundColour: windowColour(b.svc.Settings().Theme, app.Env.IsDarkMode),
+		BackgroundColour: windowColour(b.svc.Settings(), app.Env.IsDarkMode),
 		URL:              "/",
 		EnableFileDrop:   true, // onto elements with data-file-drop-target (the conversation)
 	})
@@ -279,13 +280,46 @@ func (b *Beluga) SaveRecovery() (*desktop.Recovery, error) {
 	return &r, nil
 }
 
-// windowColour is what the window shows before the page draws: the page background of the Beluga theme that is about
-// to appear (assets/brand/system.css), so a dark window doesn't flash white.
-func windowColour(theme string, systemDark func() bool) application.RGBA {
-	if theme == "dark" || (theme != "light" && systemDark()) {
+// windowColour is what the window shows before the page draws: the background role of the chosen light or dark theme
+// (built-in or custom), so a dark or coloured window doesn't flash the wrong shade.
+func windowColour(s desktop.Settings, systemDark func() bool) application.RGBA {
+	dark := s.Theme == "dark" || (s.Theme != "light" && systemDark())
+	id := s.LightTheme
+	if dark {
+		id = s.DarkTheme
+	}
+	if bg := themeBG(s, id, dark); bg != "" {
+		if c, ok := parseHexRGB(bg); ok {
+			return c
+		}
+	}
+	if dark {
 		return application.NewRGB(0x14, 0x1b, 0x27)
 	}
 	return application.NewRGB(0xf6, 0xf8, 0xfb)
+}
+
+func themeBG(s desktop.Settings, id string, dark bool) string {
+	if t, ok := theme.Lookup(id); ok && t.Dark == dark {
+		return t.Roles.Bg
+	}
+	for _, c := range s.Custom {
+		if c.ID == id && c.Dark == dark {
+			return c.Roles["bg"]
+		}
+	}
+	return ""
+}
+
+func parseHexRGB(hexColor string) (application.RGBA, bool) {
+	if len(hexColor) != 7 || hexColor[0] != '#' {
+		return application.RGBA{}, false
+	}
+	b, err := hex.DecodeString(hexColor[1:])
+	if err != nil || len(b) != 3 {
+		return application.RGBA{}, false
+	}
+	return application.NewRGB(b[0], b[1], b[2]), true
 }
 
 // ServiceShutdown stops the notification service.

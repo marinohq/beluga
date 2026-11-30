@@ -68,6 +68,7 @@ export async function historyBefore(short: string, before: string): Promise<Page
   const from = Math.max(0, end - (stub.pageSize ?? 200));
   return { messages: all.slice(from, end), more: from > 0 };
 }
+export const markRead = async (_short: string): Promise<void> => {};
 let seq = 0;
 export const send = async (short: string, text: string): Promise<Message> => ({
   id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered",

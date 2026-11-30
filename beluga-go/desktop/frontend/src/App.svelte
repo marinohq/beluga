@@ -171,9 +171,15 @@
       const cs = p?.state === "key_missing" ? [] : await node.contacts();
       me = i;
       protection = p;
-      // Events may have added contacts while the list loaded; keep both.
+      // Events may have added contacts while the list loaded; keep both, and seed persisted unread counts.
       const seen = new Set(cs.map((c) => c.short));
-      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))] };
+      const unread = { ...st.unread };
+      for (const c of cs) {
+        if (c.short !== st.selected && typeof c.unread === "number" && c.unread > 0) {
+          unread[c.short] = Math.max(unread[c.short] ?? 0, c.unread);
+        }
+      }
+      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))], unread };
       welcome = needsWelcome(s, st.contacts.length);
     } catch (e) {
       error = node.errorText(e);
@@ -185,6 +191,9 @@
     const off = node.onEvent((e) => {
       const before = st.contacts.length;
       st = applyEvent(st, e);
+      if (e.type === "chat.message" && e.message && e.message.contact === st.selected) {
+        node.markRead(st.selected).catch(() => {});
+      }
       if (ready && before === 0 && st.contacts.length === 1) hello = st.contacts[0].short;
     });
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
@@ -198,6 +207,7 @@
 
   async function open(short: string) {
     st = select(st, short);
+    node.markRead(short).catch(() => {});
     error = "";
     tick().then(() => document.getElementById("draft")?.focus()); // ready to write, wherever it was opened from
     if (st.loaded[short]) return;

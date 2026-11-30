@@ -182,6 +182,20 @@ describe("chat state", () => {
     expect(applyEvent(emptyState(), { type: "node.stopped", error: "gone" }).stopped).toBe("gone");
   });
 
+  it("syncs unread counts and deleted messages from node events", () => {
+    let s = applyEvent(emptyState(), { type: "chat.message", message: msg("m1", 1), unread: 3 });
+    expect(s.unread[alice.short]).toBe(3);
+    s = applyEvent(s, { type: "chat.read", short: alice.short, unread: 0 });
+    expect(s.unread[alice.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.message", message: msg("m2", 2), unread: 2 });
+    s = applyEvent(s, { type: "chat.deleted", short: alice.short, id: "m2", unread: 1 });
+    expect(s.history[alice.short].map((m) => m.id)).toEqual(["m1"]);
+    expect(s.unread[alice.short]).toBe(1);
+    s = applyEvent(s, { type: "chat.deleted", short: alice.short, id: "m1", unread: 0 });
+    expect(s.history[alice.short]).toEqual([]);
+    expect(s.unread[alice.short]).toBeUndefined();
+  });
+
   it("explains pending instead of showing an error", () => {
     expect(stateLabel(msg("x", 1, { outgoing: true, state: "pending" }), "Alice")).toBe("Waiting for Alice to come online");
     expect(stateLabel(msg("x", 1), "Alice")).toBe("");

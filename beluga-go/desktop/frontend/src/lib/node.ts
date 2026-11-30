@@ -3,12 +3,15 @@ import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent, Page } from "./chat";
-import type { ProtectionActions } from "./protection";
+import { readProtection, type ProtectionActions, type ProtectResult, type UnlockResult } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
 export interface Info {
   name: string;
   short: string;
+  protection?: string;
+  keyring_available?: boolean;
+  backup_made?: boolean;
 }
 
 export const info = (): Promise<Info> => Beluga.Info();
@@ -16,8 +19,9 @@ export const contacts = (): Promise<Contact[]> => Beluga.Contacts();
 export const history = (short: string): Promise<Message[]> => Beluga.History(short);
 /** How many messages history() loads at most (client.HistoryLimit): that many means there may be older ones. */
 export const historyLimit = 1000;
-/** The messages before the one with that ID. null until the app has a binding for it: then nothing offers older ones. */
-export const historyBefore: ((short: string, before: string) => Promise<Page>) | null = null;
+/** The messages before the one with that ID. */
+export const historyBefore = (short: string, before: string): Promise<Page> => Beluga.HistoryBefore(short, before);
+export const markRead = (short: string): Promise<void> => Beluga.MarkRead(short);
 export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
 
 /** Calls fn for every node event; returns the unsubscribe function. */
@@ -102,6 +106,31 @@ const settingsStore = new SettingsStore({
 export const settings = (): Promise<Settings> => settingsStore.load();
 export const saveSettings = (s: Save): Promise<Settings> => settingsStore.save(s);
 
-// "Protect this computer" and the recovery file (Settings > Protection). Empty until the app has bindings for them; an
-// action that isn't here has no button.
-export const protectionActions: ProtectionActions = {};
+// "Protect this computer", recovery file and unlocking locked messages (Settings > Protection / Locked screen).
+export const protectionActions: ProtectionActions = {
+  async protect(passphrase?: string): Promise<ProtectResult> {
+    const r = await Beluga.Protect(passphrase ?? "");
+    if (r.ok) {
+      const fresh = await Beluga.Info().then(readProtection).catch(() => null);
+      if (fresh) return { ok: true, protection: fresh };
+      const state = r.protection === "keyring" || r.protection === "passphrase" ? r.protection : "passphrase";
+      return { ok: true, protection: { state, backupMade: false } };
+    }
+    if (r.needs_passphrase) return { ok: false, needsPassphrase: true };
+    return { ok: false, message: r.message || "Could not protect this computer.", unchanged: !!r.unchanged };
+  },
+  async saveRecovery(): Promise<{ code: string } | null> {
+    const r = await Beluga.SaveRecovery();
+    return r && r.code ? { code: r.code } : null;
+  },
+  async unlock(passphrase?: string): Promise<UnlockResult> {
+    try {
+      await Beluga.Unlock(passphrase ?? "");
+      return { ok: true };
+    } catch (e) {
+      const message = errorText(e);
+      if (message === "that passphrase doesn't open your data") return { ok: false, locked: true };
+      return { ok: false, locked: false, message };
+    }
+  },
+};

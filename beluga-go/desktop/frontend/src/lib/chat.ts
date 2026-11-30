@@ -7,6 +7,7 @@ export interface Contact {
   name: string;
   verified: boolean;
   online: boolean;
+  unread?: number;
 }
 
 export interface Message {
@@ -39,6 +40,8 @@ export interface NodeEvent {
   short?: string;
   online?: boolean;
   message?: Message | null;
+  id?: string;
+  unread?: number;
   name?: string;
   error?: string;
   transfer?: string;
@@ -236,9 +239,31 @@ export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
       if (!m) return s;
       const next = { ...s, history: { ...s.history, [m.contact]: upsertMessage(s.history[m.contact] ?? [], m) } };
       if (e.type === "chat.message" && m.contact !== s.selected) {
-        next.unread = { ...s.unread, [m.contact]: (s.unread[m.contact] ?? 0) + 1 };
+        const count = typeof e.unread === "number" && e.unread > 0 ? e.unread : (s.unread[m.contact] ?? 0) + 1;
+        next.unread = { ...s.unread, [m.contact]: count };
       }
       return next;
+    }
+    case "chat.read": {
+      if (!e.short) return s;
+      const count = typeof e.unread === "number" && e.unread > 0 ? e.unread : 0;
+      if (count > 0) return { ...s, unread: { ...s.unread, [e.short]: count } };
+      const { [e.short]: _u, ...unread } = s.unread;
+      return { ...s, unread };
+    }
+    case "chat.deleted": {
+      if (!e.short || !e.id) return s;
+      const prev = s.history[e.short];
+      const history = prev ? { ...s.history, [e.short]: prev.filter((m) => m.id !== e.id) } : s.history;
+      let unread = s.unread;
+      if (typeof e.unread === "number") {
+        if (e.unread > 0 && e.short !== s.selected) unread = { ...s.unread, [e.short]: e.unread };
+        else {
+          const { [e.short]: _u, ...rest } = s.unread;
+          unread = rest;
+        }
+      }
+      return { ...s, history, unread };
     }
     case "file.offer":
     case "file.started":

@@ -61,3 +61,37 @@ func TestNotificationsUnavailableDoesNotPanic(t *testing.T) {
 		t.Fatalf("ServiceShutdown: %v", err)
 	}
 }
+
+func TestWindowColourUsesChosenTheme(t *testing.T) {
+	lightSys := func() bool { return false }
+	darkSys := func() bool { return true }
+
+	if got, want := windowColour(desktop.Settings{Theme: "dark", DarkTheme: "nord"}, lightSys), application.NewRGB(0x2e, 0x34, 0x40); got != want {
+		t.Fatalf("dark nord: got %+v, want %+v", got, want)
+	}
+	if got, want := windowColour(desktop.Settings{Theme: "light", LightTheme: "gruvbox-light"}, darkSys), application.NewRGB(0xfb, 0xf1, 0xc7); got != want {
+		t.Fatalf("light gruvbox-light: got %+v, want %+v", got, want)
+	}
+	custom := desktop.Settings{
+		Theme:      "system",
+		LightTheme: "my-sea",
+		DarkTheme:  "my-deep",
+		Custom: []desktop.CustomTheme{
+			{ID: "my-sea", Name: "My Sea", Dark: false, Roles: map[string]string{"bg": "#eef5fa"}},
+			{ID: "my-deep", Name: "My Deep", Dark: true, Roles: map[string]string{"bg": "#102030"}},
+		},
+	}
+	if got, want := windowColour(custom, lightSys), application.NewRGB(0xee, 0xf5, 0xfa); got != want {
+		t.Fatalf("system light custom: got %+v, want %+v", got, want)
+	}
+	if got, want := windowColour(custom, darkSys), application.NewRGB(0x10, 0x20, 0x30); got != want {
+		t.Fatalf("system dark custom: got %+v, want %+v", got, want)
+	}
+	// Missing/wrong-brightness theme falls back to Beluga's default.
+	if got, want := windowColour(desktop.Settings{Theme: "dark", DarkTheme: "gruvbox-light"}, darkSys), application.NewRGB(0x14, 0x1b, 0x27); got != want {
+		t.Fatalf("fallback dark: got %+v, want %+v", got, want)
+	}
+	if got, want := windowColour(desktop.Settings{Theme: "light", LightTheme: "missing"}, lightSys), application.NewRGB(0xf6, 0xf8, 0xfb); got != want {
+		t.Fatalf("fallback light: got %+v, want %+v", got, want)
+	}
+}
