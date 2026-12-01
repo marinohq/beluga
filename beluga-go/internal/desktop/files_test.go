@@ -108,8 +108,13 @@ func TestAcceptAndShowDownload(t *testing.T) {
 // A contact who writes a lot has one notification, not one per message, and it changes at most every noteEvery.
 func TestOneNotificationPerContact(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
 		var got []string
-		s := &Service{API: &fileNode{}, Notify: func(id, title, _ string) { got = append(got, id+": "+title) }}
+		s := &Service{API: &fileNode{}, Notify: func(id, title, _ string) {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, id+": "+title)
+		}}
 		say := func(contact, name string, n int) {
 			for range n {
 				s.notify(Event{Type: "chat.message", Name: name, Message: &client.Message{Contact: contact}})
@@ -118,6 +123,8 @@ func TestOneNotificationPerContact(t *testing.T) {
 		check := func(want ...string) {
 			t.Helper()
 			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
 			if strings.Join(got, "|") != strings.Join(want, "|") {
 				t.Fatalf("got %q, want %q", got, want)
 			}
