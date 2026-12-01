@@ -152,7 +152,10 @@ async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
 
 
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
-    path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
+    try:
+        path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
+    except (ValueError, RuntimeError) as e:  # "~nobody": no such home
+        raise RpcError(INVALID_PARAMS, "path: not a path on this device") from e
     return await node.send_file(_str(p, "contact"), path)
 
 
@@ -178,7 +181,10 @@ async def _share_set(node: Node, p: dict[str, Any]) -> Any:
     path = p.get("path")
     if path is not None and (not isinstance(path, str) or not path):
         raise RpcError(INVALID_PARAMS, "path: expected a non-empty string or null")
-    return await asyncio.to_thread(node.share_set, path)
+    try:
+        return await asyncio.to_thread(node.share_set, path)
+    except (ValueError, RuntimeError) as e:  # not a path (NUL, half a surrogate pair), "~nobody"
+        raise RpcError(INVALID_PARAMS, "path: not a path on this device") from e
 
 
 async def _share_allow(node: Node, p: dict[str, Any]) -> Any:

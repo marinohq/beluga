@@ -723,6 +723,10 @@ class Node:
         if not await asyncio.to_thread(path.is_file):
             raise NodeError("not a regular file")
         path = await asyncio.to_thread(path.absolute)
+        try:
+            path.name.encode()
+        except UnicodeEncodeError as e:  # a name on this disk may be any bytes; an offer's is text
+            raise NodeError("the file's name is not valid UTF-8; rename it to send it") from e
         size = (await asyncio.to_thread(path.stat)).st_size
         tid = secrets.token_hex(8)
         item = Message(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -163,6 +164,46 @@ async def test_text_that_is_not_unicode(
         assert b.store.find("alice").name == "alice"
         ok = await cl.call("chat.send", {"contact": "alice", "text": "🐳"})  # a whole pair is fine
         assert ok["text"] == "🐳"
+    finally:
+        await cl.close()
+        srv.close()
+
+
+@pytest.mark.parametrize("method", ["share.set", "file.send"])
+@pytest.mark.parametrize("path", ["/tmp/\ud800", "/tmp/\0x", "~no-such-user-here/x"])
+async def test_path_that_is_none(
+    pair: tuple[Node, Node], tmp_path: Path, method: str, path: str
+) -> None:
+    """A path that can't be one is an error for that call only, and leaves no file item."""
+    _, b = pair
+    srv = await serve(b, tmp_path / "api.sock")
+    cl = await Client.connect(tmp_path / "api.sock")
+    try:
+        with pytest.raises(ApiError):
+            await cl.call(method, {"contact": "alice", "path": path})
+        assert (await cl.call("node.info"))["node_id"]
+        assert b.history("alice") == []
+        assert b.share.root is None
+    finally:
+        await cl.close()
+        srv.close()
+
+
+async def test_file_name_that_is_not_utf8(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """A name that isn't UTF-8 can't be offered: refused, and no item stays on "sending"."""
+    _, b = pair
+    name = os.fsdecode(str(tmp_path / "bad").encode() + b"\xff.txt")
+    try:
+        await asyncio.to_thread(Path(name).write_text, "x")
+    except OSError:
+        pytest.skip("this file system has only UTF-8 names")  # APFS
+    srv = await serve(b, tmp_path / "api.sock")
+    cl = await Client.connect(tmp_path / "api.sock")
+    try:
+        with pytest.raises(ApiError):
+            await cl.call("file.send", {"contact": "alice", "path": name})
+        assert (await cl.call("node.info"))["node_id"]
+        assert b.history("alice") == []
     finally:
         await cl.close()
         srv.close()
