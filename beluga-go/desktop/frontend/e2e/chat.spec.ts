@@ -89,7 +89,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.getByRole("button", { name: "More" }).click();
   await alice.getByRole("menuitem", { name: "Rename" }).click();
   await alice.getByLabel("Name", { exact: true }).fill("Bobby");
-  await alice.getByRole("button", { name: "Save" }).click();
+  await alice.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(alice.getByRole("heading", { name: "Bobby" })).toBeVisible();
   await expect(contact(alice, "Bobby")).toHaveCount(1);
   await expect(bob.getByRole("heading", { name: "Alice" })).toBeVisible();
@@ -210,7 +210,7 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
     await alice.getByRole("button", { name: "More" }).click();
     await alice.getByRole("menuitem", { name: "Rename" }).click();
     await alice.getByLabel("Name", { exact: true }).fill(name);
-    await alice.getByRole("button", { name: "Save" }).click();
+    await alice.getByRole("dialog").getByRole("button", { name: "Save" }).click();
     await expect(alice.getByRole("heading", { name })).toBeVisible();
   });
 

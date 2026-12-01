@@ -7,12 +7,13 @@
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
 # Go and Python share the app protocol, not the transport, so each run pairs two nodes of one implementation.
 #   page: no app and no node: the page on made-up data (e2e/page), for how it looks and where the keyboard goes.
-#   beluga-go/desktop/frontend/e2e/run.sh [page|go|py ...]   (default: page go py)
+#   lock: a Go node with a passphrase that the app doesn't have, and the way back in (e2e/lock.spec.ts).
+#   beluga-go/desktop/frontend/e2e/run.sh [page|go|py|lock ...]   (default: page go py lock)
 # POSIX sh code run by bash; CI checks it with shellcheck --shell=sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 front=$(dirname "$here"); desk=$(dirname "$front"); gomod=$(dirname "$desk"); repo=$(dirname "$gomod")
-[ $# -gt 0 ] || set -- page go py
+[ $# -gt 0 ] || set -- page go py lock
 # Short: Unix socket paths are limited to ~104 bytes. It needs about 1 GB; E2E_TMP names another place than /tmp.
 tmp=$(mktemp -d "${E2E_TMP:-/tmp}/bge2e.XXXX")
 pids=""
@@ -86,6 +87,23 @@ for impl in "$@"; do
     echo "== the page alone"
     if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else r=FAILED; status=1; fi
     echo "   page: $r"
+    continue
+  fi
+  if [ "$impl" = lock ]; then
+    echo "== a locked Go node"
+    # Make the encrypted identity first, then start the app without the passphrase.
+    mkdir -p "$tmp/go-locked"
+    "$tmp/bin/belugad" --data "$tmp/go-locked" --listen /ip4/127.0.0.1/tcp/0 --lan=false --dht=false --upnp=false 2>"$tmp/lock.node.log" &
+    lock_pid=$!; pids="$pids $lock_pid"
+    if retry 50 test -S "$tmp/go-locked/api.sock" && cli go "$tmp/go-locked" info >/dev/null; then
+      kill -TERM "$lock_pid"; wait "$lock_pid" 2>/dev/null || true
+      pass_=$BELUGA_PASSPHRASE; unset BELUGA_PASSPHRASE
+      start_app go locked; app_=$app_pid
+      export BELUGA_PASSPHRASE="$pass_"
+      if (cd "$front" && E2E_SPEC=lock.spec.ts PASS=$pass_ ALICE_URL=$app_url pnpm exec playwright test); then r=ok; else r=FAILED; status=1; fi
+      stop_app go locked "$app_" || { r="$r, node check failed"; status=1; }
+    else r="FAILED (no node)"; status=1; fi
+    echo "   lock: $r"
     continue
   fi
   case $impl in go | py) ;; *) echo "unknown implementation $impl" >&2; exit 2 ;; esac
