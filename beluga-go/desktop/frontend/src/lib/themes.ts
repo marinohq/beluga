@@ -129,6 +129,7 @@ export function applyTheme(t: Theme, root: HTMLElement = document.documentElemen
   }
   for (const r of roleNames) root.style.setProperty(cssVar(r), t.roles[r]);
   root.style.colorScheme = t.dark ? "dark" : "light";
+  root.dataset.scheme = root.style.colorScheme; // for the few rules that differ (app.css .scene)
 }
 
 /** Where public/boot.js finds the colours of the last run, so the window opens in its theme. */

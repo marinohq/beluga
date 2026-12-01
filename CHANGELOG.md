@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **A Balu for each contact** (desktop and Android): one of eight poses on one of seven colours, from the contact's short
+  ID, so it stays after a rename and is the same in both apps. Offline is paler with a hollow dot, beside the same words
+  as before. It is not proof of identity, and the verification screen doesn't show it.
+- **A picture on the desktop's locked screen**: Balu under water guarding the lock, with the key while it opens, in the
+  theme's colours and static.
 - **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
   roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
   31 themes: twelve new Beluga ones (below), Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
@@ -23,8 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   bottom, "new messages" pill), icons with spoken names and 48 dp targets, announced errors and notices, notices that
   don't block the screen, short motion that follows "remove animations".
 - **Twelve more Beluga themes**, six light and dark pairs (Blueprint, Woodcut, Linocut with Watercolour, Ink, Dusk and
-  Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours, off
-  by default, static, with every text on its own plate. Message bubbles can be round, very round or square.
+  Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours,
+  Bubbles unless another or none is chosen (a saved "None" stays), static, with every text on its own plate. Message bubbles can be round, very round or square.
 - **Desktop settings in sections** (Appearance, You, Nearby, About), with the preview in view while choosing, usable
   with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
   what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
