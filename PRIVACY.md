@@ -75,7 +75,8 @@ This page explains, in plain words, what happens to your data. It is not a legal
   may log notifications like any app's. Starting with the phone is off until you turn it on.
 - You can delete a message on your device. The other side keeps its copy, and a file on disk stays. Beluga remembers only
   a keyed hash of the deleted message's ID, so that a resent copy doesn't come back. Which messages you have seen is kept
-  on your device for the unread counts; nobody is told. Searching opens your encrypted messages in memory and writes
+  on your device for the unread counts; nobody is told. On the desktop and on Android a message counts as seen only while
+  its conversation is on screen. Searching opens your encrypted messages in memory and writes
   nothing.
 - Message history is kept until you delete it or the data folder. Messages to a friend who is offline wait on your device
   and go when they come back, as long as your node is running.

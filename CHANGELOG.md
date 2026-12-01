@@ -37,13 +37,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
   until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls
   back to Beluga's colours.
-- **Protecting this computer, in plain words** (desktop; shown once the node reports it): what is locked and what is not
+- **Protecting this computer, in plain words** (desktop, on a Go node): what is locked and what is not
   (files you send or receive are not), a recovery file that says it brings things back "up to when you saved it", and
   a one-time code that stays on screen until "I wrote it down". Closing Settings or changing tabs loses neither the
   work, a typed passphrase nor the code; if the window closes first, the next start says to save a new file. Only that
   flag is stored, never the code. A first run on an unprotected computer offers it once. If the key can't be had at
   start, the window says so and offers "Try again", a passphrase and the way back in, instead of an error.
-- **Older messages on the desktop** (shown once the app can load them): the next page comes by itself near the top and
+- **Older messages on the desktop and Android**: the next page comes by itself near the top and
   what you are reading stays in place; "Show older messages" does the same from the keyboard.
 - **Long conversations open at once on the desktop:** the last 200 messages are drawn first, the rest as you reach it
   (longest frame with 1000 messages in Chromium: opening 133 → 33 ms, switching 100 → 17 ms). No recovery file is made
@@ -66,8 +66,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and re-encoded, which drops EXIF (location, camera, time). Picking a file no longer copies it on the main thread,
   and leaving the chat no longer stops a send.
 - **Android runs in the background and notifies:** a foreground service (type `specialUse`, on by default, Settings can
-  turn it off) keeps the one node running with the window closed; notifications say who wrote, never what, and on a locked
-  screen not even who; unread counts survive a restart; starting with the phone is opt-in. Not measured on a phone yet.
+  turn it off) keeps the one node running with the window closed; notifications say who wrote, never what (on a locked
+  screen not even who, if the phone hides sensitive notifications there); the switches are in Settings, which says so when
+  the phone blocks notifications; unread counts survive a restart; starting with the phone is opt-in. Not measured on a phone yet.
 - **Unread counts, deleting and search** (local API, both nodes; nothing on the wire): `Contact.unread` and `chat.read` keep
   what the user has seen in the node, so counts survive a restart and agree between apps; `chat.delete` removes a message
   from this device only; `chat.search` finds text and file names without an index in plain text. Events `chat.read` and
@@ -91,6 +92,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Desktop: unread counts are the node's and survive a restart**, and a message counts as read only in an open, loaded
+  conversation while someone looks at the window; one that arrives in a hidden window or behind another one stays unread.
+- **Desktop: Accept can't be hit by accident.** For half a second after the list of files moves for any reason but your
+  own answer, a click on Accept does nothing: a new offer, or an older one that it pushes up, can't land under the pointer.
+- **Desktop: programs are pointed out** in an offer ("Only accept files you expect."): also scripts, shortcuts, disk images
+  and documents with macros, and names that hide their ending behind dots, spaces or invisible characters.
+- **Desktop on a Python node claims no protection:** that node encrypts only its identity file and exports no backup, so
+  the Protection card, the first-run line and the recovery reminder stay hidden there.
+- **Desktop:** a failed transfer can be dismissed; a message waiting for someone who is online says "Waiting to be sent";
+  no crash without a notification service; the log keeps following when several offers come at once; the window opens in
+  the colour of the chosen theme.
+- **Android:** turning "Keep running in the background" off also stops the start with the phone.
+- **Python: a path that can't be one no longer cuts the local connection** (`share.set`, `file.send`: NUL, half a
+  surrogate pair, an unknown `~user`), and a file whose name isn't UTF-8 is refused instead of waiting forever.
 - **Desktop: a locked keyring that nobody answers no longer keeps the window from opening** (Go). belugad asked twice and
   took 40 s, longer than the app waits; now it asks once, gives up after 20 s, and the app offers the passphrase. Ending
   belugad meanwhile works at once. Also: a key left behind by an interrupted protect no longer shuts out a passphrase that
