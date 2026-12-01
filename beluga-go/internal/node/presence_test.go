@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 func TestPresenceFollowsConnections(t *testing.T) {
@@ -21,10 +23,12 @@ func TestPresenceFollowsConnections(t *testing.T) {
 	defer cancel()
 	short := identityShort(b)
 	_ = b.Close()
+	var seen []any
 	deadline := time.After(10 * time.Second)
 	for {
 		select {
 		case ev := <-events:
+			seen = append(seen, ev["type"])
 			if ev["type"] == "contact.presence" && ev["contact"] == short && ev["online"] == false {
 				cb, _ := a.find(short)
 				if a.View(cb)["online"] != false {
@@ -33,8 +37,44 @@ func TestPresenceFollowsConnections(t *testing.T) {
 				return
 			}
 		case <-deadline:
-			t.Fatal("no offline presence event")
+			cb, _ := a.find(short)
+			t.Fatalf("no offline presence event; online now: %v, events: %v, connections: %v",
+				a.View(cb)["online"], seen, a.host.Network().ConnsToPeer(b.host.ID()))
 		}
+	}
+}
+
+// An update that learned of the connection before it closed, and is held up, doesn't put the contact back online.
+func TestPresenceOlderUpdateDoesNotWin(t *testing.T) {
+	t.Parallel()
+	n := &Node{}
+	events, cancel := n.Subscribe()
+	defer cancel()
+	p := &presence{n: n, last: map[peer.ID]bool{}}
+	asked, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{}, 2)
+	go func() {
+		p.record("bob", "bob", func() bool {
+			close(asked)
+			<-release // held up here, with what it learned
+			return true
+		})
+		done <- struct{}{}
+	}()
+	<-asked
+	go func() {
+		p.record("bob", "bob", func() bool { return false })
+		done <- struct{}{}
+	}()
+	time.Sleep(50 * time.Millisecond) // time enough to overtake, if it could
+	close(release)
+	<-done
+	<-done
+	var last any
+	for len(events) > 0 {
+		last = (<-events)["online"]
+	}
+	if last != false || p.last["bob"] {
+		t.Fatalf("last announced %v, recorded online %v", last, p.last["bob"])
 	}
 }
 

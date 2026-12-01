@@ -101,6 +101,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A contact who went offline could stay shown as online** when a connection opened and closed at once (Go node): the
+  later of two updates was not always the one kept.
 - **Desktop: unread counts are the node's and survive a restart**, and a message counts as read only in an open, loaded
   conversation while someone looks at the window; one that arrives in a hidden window or behind another one stays unread.
 - **Desktop: Accept can't be hit by accident.** For half a second after the list of files moves for any reason but your

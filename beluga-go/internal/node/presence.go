@@ -46,14 +46,19 @@ func (p *presence) update(pid peer.ID) {
 	if !ok {
 		return
 	}
-	now := p.n.host.Network().Connectedness(pid) == network.Connected
+	p.record(pid, c.Short(), func() bool { return p.n.host.Network().Connectedness(pid) == network.Connected })
+}
+
+// record asks for the state and announces a change under one lock: updates run beside each other, and an older answer
+// must not be recorded, or announced, after a newer one.
+func (p *presence) record(pid peer.ID, short string, connected func() bool) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := connected()
 	prev, known := p.last[pid] // a contact is usually added over an open connection: the first sighting counts
-	changed := !known || prev != now
 	p.last[pid] = now
-	p.mu.Unlock()
-	if changed {
-		p.n.events.emit("contact.presence", Event{"contact": c.Short(), "online": now})
+	if !known || prev != now {
+		p.n.events.emit("contact.presence", Event{"contact": short, "online": now})
 	}
 }
 
