@@ -18,7 +18,7 @@ Needs the Android SDK (`local.properties`: `sdk.dir=…`, or `$ANDROID_HOME`), a
 
 ## What it does today
 
-Welcome (name, first invite), contacts with Balu presence, chat with pending/delivered states, invite as QR code and
+Welcome (name, first invite), contacts with a Balu each (pose and colour from the ID, paler while offline), chat with pending/delivered states, invite as QR code and
 share/copy link, add from a link (or a tapped `beluga://invite/…` link), verify (safety number), rename, remove,
 send and receive files as items of the conversation: pictures inline with a full-screen viewer (pinch-zoom, Share),
 other files with Open/Share, progress in the bubble and Retry when a send failed. Photos are resized (2048 px) and

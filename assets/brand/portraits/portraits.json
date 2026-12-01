@@ -1,0 +1,13 @@
+{
+  "poses": ["wave", "peek", "music", "swim", "captain", "starfish", "party", "tail"],
+  "tints": ["#7ed3fc", "#8fe3c4", "#ffa69a", "#f6d583", "#c5b3fa", "#f9aed0", "#b9d977"],
+  "vectors": [
+    {"id": "aaaa0000aaaa0000", "pose": "wave", "tint": "#c5b3fa"},
+    {"id": "bbbb0000bbbb0000", "pose": "captain", "tint": "#b9d977"},
+    {"id": "cccc0000cccc0000", "pose": "music", "tint": "#f9aed0"},
+    {"id": "dddd0000dddd0000", "pose": "wave", "tint": "#b9d977"},
+    {"id": "0123456789abcdef", "pose": "tail", "tint": "#f6d583"},
+    {"id": "fedcba9876543210", "pose": "tail", "tint": "#f9aed0"},
+    {"id": "", "pose": "starfish", "tint": "#7ed3fc"}
+  ]
+}

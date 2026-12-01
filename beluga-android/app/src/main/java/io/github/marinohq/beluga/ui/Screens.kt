@@ -281,11 +281,6 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(sorted, key = { it.short }) { c ->
                     val n = st.unread[c.short] ?: 0
-                    val emote = when {
-                        n > 0 -> R.drawable.belu_singing
-                        c.online -> R.drawable.belu_signal
-                        else -> R.drawable.belu_sleeping
-                    }
                     val desc = buildString {
                         append(c.display)
                         if (c.verified) append(", verified")
@@ -297,7 +292,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
                             .semantics(mergeDescendants = true) { contentDescription = desc },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
                     ) {
-                        Presence(emote, 44.dp, away = !c.online && n == 0)
+                        Presence(c.short, 44.dp, online = c.online)
                         Text(c.display + if (c.verified) " ✓" else "", style = Type.body, color = r.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (n > 0) {
                             Text("$n", style = Type.small, color = r.onAccent, modifier = Modifier.background(r.accent, RoundedCornerShape(50)).padding(horizontal = Space.s2, vertical = 2.dp))
@@ -397,7 +392,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                     // A contact's name is text someone typed: the sans-serif "name" role, never Belu Hand.
                     Text(contact.display, style = Type.name, color = r.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                        if (!contact.online) Presence(R.drawable.belu_sleeping, 22.dp, away = true)
+                        Presence(contact.short, 24.dp, online = contact.online)
                         Text(if (contact.online) "Online" else "Offline · messages will wait", style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

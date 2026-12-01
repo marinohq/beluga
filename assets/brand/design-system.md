@@ -62,5 +62,5 @@ Android mirrors these in `Motion` (`ui/Theme.kt`), `system.json` in `motion_ms` 
   Android fades one full-screen layer's opacity instead.
 - A new message fades in, rises and grows from its tail corner, once; your own comes from the composer. History loading, switching conversations and batches of more than
   three messages don't animate.
-- Never animated: the contact list order, unread badges, presence emotes, progress bars, the composer growing.
+- Never animated: the contact list order, unread badges, contact portraits and their dots, progress bars, the composer growing.
 - Reduced motion (the system setting, or Settings > Appearance > Reduce motion) turns every animation off.

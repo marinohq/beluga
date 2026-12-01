@@ -40,6 +40,10 @@ Ten more come as SVG only. They are not on the sheet, so the slicer does not mak
 `belu-confused` · `belu-dev` · `belu-hello` · `belu-key` · `belu-letter` · `belu-lock` · `belu-p2p` · `belu-party` ·
 `belu-sonar` · `belu-splash`. The website uses them.
 
+## Contact portraits (`assets/brand/portraits/`)
+One Balu per contact, for a small circle: drawn from the emotes by `assets/tools/draw_portraits.py`, rules in
+[`portraits/README.md`](portraits/README.md).
+
 ## Icons (`assets/icons/<name>.{svg,png}`)
 `mic` · `camera` · `more` · `sticker` · `video` · `phone` · `add` · `pin`. Rounded outline style; SVGs are traced in `belu-signal`.
 

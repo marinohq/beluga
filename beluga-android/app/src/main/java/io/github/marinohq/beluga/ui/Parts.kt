@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -23,8 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -33,16 +30,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun Emote(id: Int, size: Dp, modifier: Modifier = Modifier) =
     Image(painterResource(id), contentDescription = null, modifier = modifier.size(size))
-
-private val sky = Color(0xFF7ED3FC) // belu-sky, belu-tide (assets/brand/palette.md)
-private val tide = Color(0xFF70B4DD)
-
-/** Balu as presence. He is white with a fine outline: the palette's sky behind him reads on every theme. */
-@Composable
-fun Presence(id: Int, size: Dp, away: Boolean) {
-    val back = if (away) lerp(LocalRoles.current.panel, tide, 0.7f) else sky
-    Image(painterResource(id), contentDescription = null, modifier = Modifier.size(size).background(back, CircleShape).padding(size / 8))
-}
 
 @Composable
 fun Primary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {

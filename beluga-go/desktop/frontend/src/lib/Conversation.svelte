@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import singing from "../../../../../assets/emotes/belu-singing.svg";
-  import sleeping from "../../../../../assets/emotes/belu-sleeping.svg";
   import sad from "../../../../../assets/emotes/belu-sad.svg";
   import Icon from "./Icon.svelte";
   import ImageViewer from "./ImageViewer.svelte";
   import Menu from "./Menu.svelte";
+  import Portrait from "./Portrait.svelte";
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
@@ -229,10 +229,11 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
+    <Portrait short={contact.short} online={contact.online} />
     <div class="conv-title">
       <h1 class="name-heading" dir="auto" title={name}>{name}</h1>
       <span class="status">
-        {#if contact.online}<span>Online</span>{:else}<img class="status-emote" src={sleeping} alt="" /><span>Offline · messages will wait</span>{/if}
+        <span>{contact.online ? "Online" : "Offline · messages will wait"}</span>
       </span>
     </div>
     <span class="head-actions">

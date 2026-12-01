@@ -75,6 +75,10 @@ val brandAssets = tasks.register<Sync>("brandAssets") {
         include("*.svg")
         into("wallpapers")
     }
+    from(rootProject.file("../assets/brand/portraits")) {
+        include("*.svg", "*.json")
+        into("portraits")
+    }
 }
 tasks.named("preBuild") { dependsOn(brandRes, brandAssets) }
 
