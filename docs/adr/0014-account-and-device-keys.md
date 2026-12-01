@@ -34,8 +34,11 @@ No server may hold or pass on any of it (design rules 3 and 7), and nothing here
   neither runs: the old device can send "go" again, or take the account back after the new one confirmed, over the same
   link, that it deleted its copy. Without the new device, taking it back needs a clear warning, since nothing can prove it isn't
   running.
-- **Afterwards** the old device shows that the account moved, and offers to delete its data. Contacts need to do nothing:
-  the key, the ID and the safety number are the same, and the new addresses reach them as address updates do today.
+- **Afterwards** the old device shows that the account moved. Contacts need to do nothing: the key, the ID and the safety
+  number are the same, and the new addresses reach them as address updates do today.
+- **The old device's data is never deleted by itself.** Once the new device has said that it runs, the old one asks:
+  "Delete from this computer" or "Keep it here, locked", with nothing chosen beforehand. It names what exists only there
+  (history or files that weren't brought along). Without an answer it keeps everything and asks again when it is opened.
 - **Pending messages and waiting files.** Pending messages move with the history, and even when it isn't chosen. A waiting
   file moves with its file, or is marked failed: it isn't dropped without a word.
 
@@ -43,8 +46,8 @@ No server may hold or pass on any of it (design rules 3 and 7), and nothing here
 
 - **The identity of today becomes the account key.** Contacts go on pinning it, so no ID or safety number changes. The
   device that holds it is the **main device**. Every other device makes an Ed25519 key of its own, which never leaves it.
-- **A device list,** signed by the account key: a version number that only grows, and for each device its public key, a
-  name and the date it was added. Contacts store the highest version they have seen and refuse a lower one. At most five
+- **A device list,** signed by the account key: a version number that only grows, and for each device its public key and
+  the date it was added. The names of devices are for their owner only: they pass between siblings, never to contacts. Contacts store the highest version they have seen and refuse a lower one. At most five
   devices.
 - **Which device is which** travels as a new protocol version on contact streams. A device proves its own key on the
   connection, and the list shows that the account vouches for it.
@@ -88,5 +91,5 @@ here". Beluga says "device" and "account", never "key" or "certificate".
   answer, and it will be a device on the list.
 - The account key is worth more than before. It stays on one device and in the recovery file.
 
-**Open questions.** Whether 30 days is the right middle choice; whether a moved device's data is deleted by default;
-how a main device hands its role to another without a recovery file; whether names of devices are shown to contacts.
+**Open questions.** Whether 30 days is the right middle choice, and how a main device hands its role to another without a
+recovery file.
