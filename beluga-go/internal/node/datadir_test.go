@@ -64,7 +64,7 @@ func TestSweepParts(t *testing.T) {
 	own := filepath.Join(dir, "downloads")
 	gone := write(own, part, time.Now())
 	kept := []string{
-		write(own, "mine.part", old), write(own, ".0123456789abcde.part", old), write(own, ".0123456789ABCDEF.part", old),
+		write(own, "mine.part", old), write(own, ".0123456789abcde.part", old), write(own, ".A123456789ABCDEF.part", old),
 		write(own, "0123456789abcdef.part", old), write(own, ".0123456789abcdef.part.txt", old),
 	}
 	sub := filepath.Join(own, ".fedcba9876543210.part")

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -155,7 +156,7 @@ func TestShareSettingsPersist(t *testing.T) {
 	a, b, root := sharedPair(t)
 	allow(t, a, b, true)
 	fi, err := os.Stat(filepath.Join(a.cfg.DataDir, "share.json"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("share.json: %v %v", fi, err)
 	}
 	st := a.ShareStatus()

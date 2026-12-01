@@ -86,13 +86,13 @@ func TestNoDoneWhenKeepFails(t *testing.T) {
 // A file that can't be saved isn't done.
 func TestNoDoneWhenSaveFails(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	dest := filepath.Join(root, "downloads")
-	if err := os.Mkdir(dest, 0o700); err != nil {
+	// The folder goes away while the file arrives. It is a link, because Windows keeps a folder with an open file.
+	dest := filepath.Join(t.TempDir(), "downloads")
+	if err := os.Symlink(t.TempDir(), dest); err != nil {
 		t.Fatal(err)
 	}
-	moved := func(uint64, uint64) { _ = os.Rename(dest, filepath.Join(root, "moved")) }
-	_, sent, err := transfer(t, dest, moved, nil)
+	gone := func(uint64, uint64) { _ = os.Remove(dest) }
+	_, sent, err := transfer(t, dest, gone, nil)
 	if err == nil || sent.err == nil {
 		t.Fatalf("receiver %v, sender %v", err, sent.err)
 	}

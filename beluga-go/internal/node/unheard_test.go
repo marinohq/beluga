@@ -72,8 +72,16 @@ func sends(t *testing.T, b *Node, path string) {
 func crash(t *testing.T, n *Node) *Node {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(n.cfg.DataDir)); err != nil {
+	des, err := os.ReadDir(n.cfg.DataDir)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, d := range des {
+		if d.Type().IsRegular() && d.Name() != "node.lock" { // Windows doesn't let a locked file be read
+			if err := os.WriteFile(filepath.Join(dir, d.Name()), readFile(t, filepath.Join(n.cfg.DataDir, d.Name())), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	downloads := n.cfg.Downloads
 	_ = n.Close()
