@@ -104,6 +104,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The privacy page and the threat model said that the lookup network and relaying are off until turned on.** Both are on by
+  default (relaying for your own contacts only), as the code and the guides say. The website's landing page, questions and
+  docs describe what is built, including the desktop and Android apps.
 - **The website on phones** no longer scrolls sideways, its terminal fits, and a tap on a jellyfish shows no box.
 - **Python: a waiting message could go 30 seconds late** when its contact came back just as an attempt at the old address
   failed.

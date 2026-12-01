@@ -17,8 +17,8 @@ This page explains, in plain words, what happens to your data. It is not a legal
 | Party | Can see | Cannot see |
 |-------|---------|------------|
 | Your contact | Your messages and files, your Beluga key, your IP address when you connect directly | Anything you didn't send them |
-| A relay peer (one of your contacts, only when a direct connection fails) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
-| Peers in the lookup network (DHT, only if you turn it on with `--dht`) | That an encrypted record exists, when it is stored or fetched, and your IP address | Your messages, your addresses, whose record it is, or who is being looked for |
+| A relay peer (one of your contacts, when a direct connection fails or isn't there yet) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
+| Peers in the lookup network (DHT; on by default in the Go node and the apps, `--dht=false` turns it off) | That an encrypted record exists, when it is stored or fetched, and your IP address. These are your contacts, and nodes reached through them | Your messages, your addresses, whose record it is, or who is being looked for |
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
 | Bluetooth devices in range (only while nearby mode is on) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
 | Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
@@ -31,8 +31,10 @@ This page explains, in plain words, what happens to your data. It is not a legal
   person also proves you have the right person.
 - **Encryption.** Every connection is encrypted end to end between you and your contact: the Noise protocol (X25519
   and ChaCha20-Poly1305), or TLS 1.3 when the Go version connects over QUIC. Only you and your contact hold the keys.
-- **No dedicated infrastructure.** Bootstrapping, connection help and relaying are done by ordinary peers. A device
-  relays traffic for others only if its owner turns that on, and by default relaying is limited to contacts.
+- **No dedicated infrastructure.** Bootstrapping, connection help and relaying are done by ordinary peers. A node relays for
+  its own contacts by default, and for nobody else: it carries their encrypted traffic to each other and sees their IP
+  addresses and timing (`--relay off` turns it off, `--relay any` serves strangers too). Your own traffic may go through a
+  contact's node in the same way.
 - **Nearby mode (Bluetooth).** With no internet, two contacts in range (about 10 m) can still chat over Bluetooth.
   Your Bluetooth address is only shared inside invites, and Beluga never makes your device discoverable.
 - **Offline messages** (planned). Messages for you while you're offline are held, encrypted, only by contacts you

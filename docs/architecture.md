@@ -7,12 +7,12 @@
 
 | # | Driver | Source | Architectural response |
 |---|--------|--------|------------------------|
-| D1 | **No dedicated or trusted infrastructure.** Bootstrap, signaling and relaying are done by ordinary, interchangeable peers | §1.3 Aim | Every role is a peer role. Relays are opt-in volunteer peers (Circuit Relay v2). No servers |
+| D1 | **No dedicated or trusted infrastructure.** Bootstrap, signaling and relaying are done by ordinary, interchangeable peers | §1.3 Aim | Every role is a peer role. Nodes relay for their own contacts only (Circuit Relay v2). No servers |
 | D2 | Low-level socket control in the prototype | §1.4, §2.3.1 | `beluga-py` builds on raw asyncio TCP/UDP sockets |
 | D3 | Go concurrency + go-libp2p for throughput and NAT traversal | §1.4, §2.3.4, §2.3.6 | `beluga-go` builds on go-libp2p |
 | D4 | Bootstrap: out-of-band invites first, then the LAN, then DHT | §2.3.7 | `discovery/{invite,lan,dht}` in both implementations |
 | D5 | Noise + X25519 + ChaCha20-Poly1305 | §2.3.8 | Go: libp2p Noise. Py: own Noise XX/IK on `cryptography` |
-| D6 | Layered NAT traversal: UPnP/NAT-PMP → hole punch → relay | §2.3.2, Table 2.1 | Go: AutoNAT, port mapping, DCUtR, relay v2. Py: STUN + UDP hole punch (LAN/lab scope) |
+| D6 | Layered NAT traversal: UPnP/NAT-PMP → hole punch → relay | §2.3.2, Table 2.1 | Go: AutoNAT, port mapping, DCUtR, relay v2. Py: contact relay, address reflection by contacts, TCP hole punch |
 | D7 | Metadata is as sensitive as payload | §2.2.3, §2.2.4 | Padded app frames, blinded DHT rendezvous, relays only see ciphertext |
 | D8 | Offline storage via trusted peers | Table 2.1 | Mailbox on contacts you choose (planned) |
 | D9 | Go data-race risk | §2.3.4 [7] | Ownership-by-goroutine, `-race` mandatory |
@@ -32,9 +32,9 @@
 ├────────────────────────────────┤   ├─────────────────────────────────────────┤
 │ session: own Noise XX/IK,      │   │ p2p: go-libp2p host                     │
 │   framing (spec/py-transport)  │   │   Noise · QUIC/TCP · yamux              │
-│ transport: raw asyncio TCP/UDP │   │   AutoNAT · UPnP/NAT-PMP · DCUtR        │
-│ nat: STUN · UDP hole punch     │   │   Circuit Relay v2 (client; opt-in svc) │
-│ discovery: invite · lan · dht  │   │ discovery: invite · lan · kad-dht       │
+│ transport: raw asyncio TCP     │   │   AutoNAT · UPnP/NAT-PMP · DCUtR        │
+│ nat: contact relay · TCP punch │   │   Circuit Relay v2 (contacts only)      │
+│ discovery: invite · lan        │   │ discovery: invite · lan · kad-dht       │
 └────────────────────────────────┘   └─────────────────────────────────────────┘
 ```
 
@@ -52,8 +52,8 @@
 | `identity` | Ed25519 key = libp2p PeerID | Ed25519 identity, X25519 derived for Noise. Same on-disk format |
 | `discovery/invite` | `beluga://invite/…` (pubkey + addr hints + one-time secret), QR | same format |
 | `discovery/lan` | blinded beacon on `239.255.66.85:7402` (spec §7), transport 1, on by default | the same beacon format, transport 0 |
-| `discovery/dht` | go-libp2p-kad-dht, private (`/beluga` prefix), seeded from contacts, opt-in `--dht`; stores only blinded rendezvous records (`discovery/rdv`, spec §6), no lookups by peer ID | own Kademlia (smaller scope), planned |
-| `p2p` / `transport`+`session`+`nat` | libp2p host (Noise on TCP, TLS 1.3 on QUIC). Protocols `/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0` | raw TCP/UDP, Noise XX/IK, framing, STUN, hole punch |
+| `discovery/dht` | go-libp2p-kad-dht, private (`/beluga` prefix), seeded from contacts, on by default (`--dht=false`); stores only blinded rendezvous records (`discovery/rdv`, spec §6), no lookups by peer ID | none: contacts' relays and the LAN instead |
+| `p2p` / `transport`+`session`+`nat` | libp2p host (Noise on TCP, TLS 1.3 on QUIC). Protocols `/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0` | raw TCP, Noise XX/IK, framing, TCP hole punch signalled over a contact's relay (ADR 0010) |
 | `wire` | CBOR app envelope + padding buckets | same |
 | `chat` | 1:1 text, IDs, acks, ordering | same |
 | `filex` | receiver-pulled 60 KiB chunks (8 in flight), whole-file BLAKE3, one stream per file. Resume and parallel streams later | same |
@@ -63,9 +63,21 @@
 | `nearby` (Bluetooth) | RFCOMM via `x/sys/unix` + `flynn/noise`, py-transport profile | RFCOMM via stdlib `socket`, same profile |
 | `bench/tailcat` | tailcat baseline, `-tags tailcat`, eval only | — |
 
-**Relays (D1).** Every Go node is a relay *client*. A node becomes a relay *service* only if the user opts in
-(volunteer). Relays forward Noise-encrypted streams and cannot read payloads. Rate limits and reservation limits
-come from Circuit Relay v2. Scope is `contacts` by default and `any` only by explicit opt-in (ADR 0005).
+**Relays (D1).** Every node is a relay *client*, and a relay *service* for its own contacts by default. Relays forward
+encrypted streams and cannot read payloads. Limits for strangers come from Circuit Relay v2; serving them (`any`) takes an
+explicit opt-in, and `off` turns the service off (ADR 0005).
+
+**Apps.** The node is the only process with keys. Everything a person sees is a client of its local API
+([`spec/local-api.md`](../spec/local-api.md)), so each app works the same way:
+
+| App | Where | Talks to the node |
+|-----|-------|-------------------|
+| CLI `beluga` | `beluga-go/cmd/beluga`, `beluga-py` | Unix socket (either CLI works with either node) |
+| Terminal app `beluga-tui` | `beluga-go/internal/tui` | Unix socket, either node |
+| Desktop app | `beluga-go/desktop` (Wails, Svelte), logic in `internal/desktop` | Unix socket; starts `belugad` if none runs |
+| Android app | `beluga-android` (Compose) | the Go node in the same process (`beluga-go/mobile`, gomobile) |
+
+They share the colour themes, the contact portraits and the icons in `assets/brand/`.
 
 ## 4. Key flows
 
@@ -114,11 +126,14 @@ Full version, with per-row status: [`threat-model.md`](threat-model.md).
 |-------|-------------|------|
 | P0 ✓ | `spec/app-protocol.md`, identity, invite, vectors | py + go |
 | P1 ✓ | Python: raw-socket chat + filex over Noise XX/IK. Go: libp2p host + chat + filex over streams. Local API + CLI in both | py + go |
-| P2 ✓ | Discovery: LAN beacons + DHT with blinded rendezvous | go (py: LAN + small DHT) |
+| P2 ✓ | Discovery: LAN beacons + DHT with blinded rendezvous | go (py: LAN) |
 | P3 ✓ | NAT: Go UPnP/DCUtR/relay v2, reservations with contacts only (done, `testbed/p3.sh`). Py: contact relay, address reflection by contacts (done, ADR 0010) | go, py |
 | P4 ✓ | Metadata hardening + relay policy (contacts-only) | go |
 | P4b ✓ | Bluetooth RFCOMM nearby channel | py → go |
-| P5 | Trusted-peer mailbox (offline), now future work | go |
+| Store ✓ | Encrypted store, waiting messages and files, verification, recovery files, encrypted by default (ADR 0013, 0017) | go (py: waiting, verification) |
+| Apps ✓ | Terminal, desktop (Linux packages), Android, on one local API | go |
+| Next | Profile updates; conversation log (replies, reactions, edits); resumable files | both |
+| Later | Mailbox on a device of one's own, several devices, calls, small groups | go |
 | Eval ✓ | Benchmarks + tailcat baseline | both |
 
 ## 9. Open decisions

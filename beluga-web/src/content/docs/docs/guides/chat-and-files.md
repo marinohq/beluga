@@ -1,8 +1,11 @@
 ---
 title: Chat and send files
-description: Send messages and files, and follow what arrives.
-sidebar: { order: 3 }
+description: Send messages and files from the command line, and follow what arrives.
+sidebar: { order: 4 }
 ---
+
+This page uses the command line. The [desktop](../desktop-app/), [Android](../android-app/) and
+[terminal](../terminal-app/) apps do the same with buttons.
 
 ```sh
 beluga send alice "hello"           # delivered at once, or waits until alice is online

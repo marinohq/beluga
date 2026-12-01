@@ -1,10 +1,12 @@
 ---
 title: Run a node
 description: Start a node, choose where it keeps its data, and run several on one machine.
-sidebar: { order: 1 }
+sidebar: { order: 5 }
 ---
 
 ![Balu surfacing from the water](../../../../assets/belu-splash.svg)
+
+The desktop and Android apps start a node by themselves; you need this page for servers, scripts and the terminal app.
 
 A **node** holds your keys and talks to peers. The `beluga` command is a client that controls a running node through
 a local socket. Start the node first and leave it running.
