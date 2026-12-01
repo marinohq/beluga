@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/backup"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
@@ -29,9 +31,13 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 			return nil, err
 		}
 		for _, m := range ms {
-			c.Messages = append(c.Messages, backup.Message{
+			bm := backup.Message{
 				ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
-			})
+			}
+			if f := m.File; f != nil {
+				bm.File = &backup.File{Name: f.Name, Size: f.Size, Path: f.Path}
+			}
+			c.Messages = append(c.Messages, bm)
 		}
 	}
 	code, err := backup.NewCode()
@@ -56,6 +62,9 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 	}
 	if err := f.Close(); err != nil {
 		return nil, userErr("can't write the backup there")
+	}
+	if err := n.store.SetBackupAt(ctx, time.Now()); err != nil {
+		slog.Warn("could not record that a backup was made", "err", err)
 	}
 	return map[string]any{
 		"path": path, "recovery_code": code, "contacts": len(c.Contacts), "messages": len(c.Messages),
@@ -115,9 +124,21 @@ func Restore(ctx context.Context, dir string, passphrase, data []byte, code stri
 		}
 	}
 	for _, m := range c.Messages {
-		if _, err := st.AddMessage(ctx, store.Message{
+		sm := store.Message{
 			ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
-		}); err != nil {
+		}
+		if f := m.File; f != nil {
+			sm.File = &store.File{Name: f.Name, Size: f.Size, Path: f.Path}
+			if sm.State == store.StateSending {
+				sm.State = store.StateWaiting // a transfer doesn't survive a backup either
+			}
+		}
+		if _, err := st.AddMessage(ctx, sm); err != nil {
+			return 0, 0, err
+		}
+	}
+	for _, k := range c.Contacts { // read on the old device
+		if _, err := st.MarkRead(ctx, k.Pub, nil); err != nil {
 			return 0, 0, err
 		}
 	}

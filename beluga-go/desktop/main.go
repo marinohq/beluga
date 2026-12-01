@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"embed"
 	"encoding/hex"
 	"errors"
@@ -16,26 +15,27 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
+	"github.com/marinohq/beluga/beluga-go/internal/theme"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// trayIcon is the app icon for now; the Balu icon set replaces it in G5 (plan §9).
+// trayIcon is the app icon (assets/brand/app-icon.svg).
 //
 //go:embed build/appicon.png
 var trayIcon []byte
 
-// csp allows only the bundled frontend (plan §4): no remote content, no inline scripts, no eval.
+// csp allows only the bundled frontend: no remote content, no inline scripts, no eval.
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -52,6 +52,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("beluga-desktop", flag.ContinueOnError)
 	data := fs.String("data", config.DefaultDataDir(), "the node's data directory")
 	belugad := fs.String("belugad", "", "the belugad binary to start when no node runs (default: next to this program, then PATH)")
+	settings := fs.String("settings", desktop.SettingsPath(), "the app's settings file (appearance, first-run screens)")
 	var nodeArgs listFlag
 	fs.Var(&nodeArgs, "node-arg", "extra flag for a belugad the app starts (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -60,24 +61,23 @@ func run(args []string) error {
 		}
 		return err
 	}
-	node, err := client.EnsureNode(context.Background(), client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs})
-	if err != nil {
+	b := &Beluga{
+		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings},
+		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs},
+	}
+	defer b.close()
+	// A node that can't open its data (the key is gone from the keyring) is no reason to show nothing: the window says
+	// so and offers the way back (Info "key_missing", Unlock).
+	if err := b.connect(""); err != nil && !errors.Is(err, client.ErrKey) {
 		return err
 	}
-	defer node.Stop()
-	calls, stream, closeAll, err := client.Connect(node.Socket)
-	if err != nil {
-		return err
-	}
-	defer closeAll()
-
-	b := &Beluga{svc: &desktop.Service{API: calls}, events: stream, notes: notifications.New()}
 	app := application.New(application.Options{
 		Name:        "Beluga",
 		Description: "Private chat and file exchange, no server",
+		Icon:        trayIcon,
 		Services:    []application.Service{application.NewService(b)},
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(assets),
+			Handler:    withMedia(b.svc, application.AssetFileServerFS(assets)),
 			Middleware: securityHeaders,
 		},
 		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
@@ -85,17 +85,13 @@ func run(args []string) error {
 	b.app = app
 	b.svc.Emit = func(name string, data any) { app.Event.Emit(name, data) }
 	b.svc.OpenFolder = func(path string) error { return app.Env.OpenFileManager(path, true) }
-	b.svc.Notify = func(title, body string) {
-		// Best effort: a desktop without a notification daemon just shows nothing.
-		_ = b.notes.SendNotification(notifications.NotificationOptions{ID: "beluga-" + randID(), Title: title, Body: body})
-	}
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Beluga",
 		Width:            1000,
 		Height:           680,
 		MinWidth:         560,
 		MinHeight:        400,
-		BackgroundColour: application.NewRGB(0xf6, 0xf8, 0xfb),
+		BackgroundColour: windowColour(b.svc.Settings(), app.Env.IsDarkMode),
 		URL:              "/",
 		EnableFileDrop:   true, // onto elements with data-file-drop-target (the conversation)
 	})
@@ -112,9 +108,6 @@ func run(args []string) error {
 		}
 	})
 	b.tray = newTray(app, win)
-	if node.Started {
-		go func() { <-node.Done(); slog.Warn("belugad exited") }()
-	}
 	// Wails installs no signal handler in GUI mode: quit cleanly so the deferred Stop ends the node we started.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -131,6 +124,18 @@ type listFlag []string
 
 func (l *listFlag) String() string     { return strings.Join(*l, " ") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+// withMedia serves file items' pictures (desktop.Service.Media, which checks every request) next to the bundled
+// frontend.
+func withMedia(svc *desktop.Service, assets http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, desktop.MediaPrefix) {
+			svc.Media(w, r)
+			return
+		}
+		assets.ServeHTTP(w, r)
+	})
+}
 
 // securityHeaders adds the CSP to everything the webview loads. `wails3 dev` serves Vite's dev server, whose
 // hot reload needs inline scripts and a websocket, so the header applies to built apps only.
@@ -161,38 +166,163 @@ func newTray(app *application.App, win *application.WebviewWindow) *application.
 	return tray
 }
 
-func randID() string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
-
-// Beluga is the whole surface the frontend can call (plan §4: small IPC surface, no generic API passthrough).
-// The notification service is started here, not registered with Wails, so the page can't send notifications itself.
+// Beluga is the whole surface the frontend can call (small IPC surface, no generic API passthrough).
+// Notifications are started here, not registered with Wails, so the page can't send them itself.
 type Beluga struct {
 	svc    *desktop.Service
-	events client.Events
-	notes  *notifications.NotificationService
+	node   client.NodeOptions
+	mu     sync.Mutex
+	events client.Events // guarded by mu; nil until connected
+	stop   func()        // guarded by mu; ends the connections and a node the app started
+	up     bool          // guarded by mu; the app runs, so events can be relayed
+	notes  *notifier
 	app    *application.App
 	win    *application.WebviewWindow
 	tray   *application.SystemTray
 }
 
 // ServiceStartup starts the notification service and relays node events once the app runs.
-func (b *Beluga) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
-	if err := b.notes.ServiceStartup(ctx, opts); err != nil {
+func (b *Beluga) ServiceStartup(context.Context, application.ServiceOptions) error {
+	if n, err := newNotifier(); err != nil {
 		slog.Debug("notifications unavailable", "err", err)
+	} else {
+		b.notes, b.svc.Notify = n, n.show
 	}
-	go b.svc.Forward(b.events)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.up = true
+	if b.events != nil {
+		go b.svc.Forward(b.events)
+	}
 	return nil
 }
 
+// connect starts or finds the node and opens the gate to it.
+func (b *Beluga) connect(passphrase string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.events != nil {
+		return nil
+	}
+	opt := b.node
+	opt.Passphrase = passphrase
+	node, err := client.EnsureNode(context.Background(), opt)
+	if err != nil {
+		return err
+	}
+	calls, stream, closeAll, err := client.Connect(node.Socket)
+	if err != nil {
+		node.Stop()
+		return err
+	}
+	b.stop = func() { closeAll(); node.Stop() }
+	b.events = stream
+	b.svc.API.(*client.Gate).Open(calls) //nolint:errcheck // set in run
+	if node.Started {
+		go func() { <-node.Done(); slog.Warn("belugad exited") }()
+	}
+	if b.up {
+		go b.svc.Forward(stream)
+	}
+	return nil
+}
+
+func (b *Beluga) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stop != nil {
+		b.stop()
+		b.stop = nil
+	}
+}
+
+// Unlock starts the node with the user's passphrase after Info said "key_missing", and returns the new Info. An error
+// means that the passphrase doesn't open the data, or that the node didn't start; nothing was changed.
+func (b *Beluga) Unlock(passphrase string) (desktop.Info, error) {
+	if err := b.connect(passphrase); err != nil {
+		if errors.Is(err, client.ErrKey) {
+			return desktop.Info{}, errors.New("that passphrase doesn't open your data")
+		}
+		return desktop.Info{}, err
+	}
+	return b.svc.Info()
+}
+
+// Protect encrypts this computer's data: with a key in the system keyring, or with a passphrase.
+func (b *Beluga) Protect(passphrase string) desktop.ProtectResult { return b.svc.Protect(passphrase) }
+
+// SaveRecovery asks where to save a recovery file and saves it; null if the user cancels.
+func (b *Beluga) SaveRecovery() (*desktop.Recovery, error) {
+	path, err := b.app.Dialog.SaveFile().SetFilename("beluga-recovery").SetMessage("Save a recovery file").PromptForSingleSelection()
+	if err != nil || path == "" {
+		return nil, nil //nolint:nilerr,nilnil // a cancelled dialog is not an error; null tells the page
+	}
+	r, err := b.svc.SaveRecovery(path)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// windowColour is what the window shows before the page draws: the background role of the chosen light or dark theme
+// (built-in or custom), so a dark or coloured window doesn't flash the wrong shade.
+func windowColour(s desktop.Settings, systemDark func() bool) application.RGBA {
+	dark := s.Theme == "dark" || (s.Theme != "light" && systemDark())
+	id := s.LightTheme
+	if dark {
+		id = s.DarkTheme
+	}
+	if bg := themeBG(s, id, dark); bg != "" {
+		if c, ok := parseHexRGB(bg); ok {
+			return c
+		}
+	}
+	if dark {
+		return application.NewRGB(0x14, 0x1b, 0x27)
+	}
+	return application.NewRGB(0xf6, 0xf8, 0xfb)
+}
+
+func themeBG(s desktop.Settings, id string, dark bool) string {
+	if t, ok := theme.Lookup(id); ok && t.Dark == dark {
+		return t.Roles.Bg
+	}
+	for _, c := range s.Custom {
+		if c.ID == id && c.Dark == dark {
+			return c.Roles["bg"]
+		}
+	}
+	return ""
+}
+
+func parseHexRGB(hexColor string) (application.RGBA, bool) {
+	if len(hexColor) != 7 || hexColor[0] != '#' {
+		return application.RGBA{}, false
+	}
+	b, err := hex.DecodeString(hexColor[1:])
+	if err != nil || len(b) != 3 {
+		return application.RGBA{}, false
+	}
+	return application.NewRGB(b[0], b[1], b[2]), true
+}
+
 // ServiceShutdown stops the notification service.
-func (b *Beluga) ServiceShutdown() error { return b.notes.ServiceShutdown() }
+func (b *Beluga) ServiceShutdown() error {
+	if b.notes == nil {
+		return nil
+	}
+	return b.notes.close()
+}
 
 func (b *Beluga) Info() (desktop.Info, error)                    { return b.svc.Info() }
 func (b *Beluga) Contacts() ([]client.Contact, error)            { return b.svc.Contacts() }
 func (b *Beluga) History(short string) ([]client.Message, error) { return b.svc.History(short) }
+func (b *Beluga) HistoryBefore(short, before string) (desktop.Page, error) {
+	return b.svc.HistoryBefore(short, before)
+}
+func (b *Beluga) Search(short, query string) (desktop.Page, error) { return b.svc.Search(short, query) }
+func (b *Beluga) MarkRead(short string) error                      { return b.svc.MarkRead(short) }
+func (b *Beluga) DeleteMessage(short, id string) error             { return b.svc.DeleteMessage(short, id) }
 func (b *Beluga) Send(short, text string) (client.Message, error) {
 	return b.svc.Send(short, text)
 }
@@ -208,6 +338,18 @@ func (b *Beluga) SetVerified(short string, verified bool) (client.Contact, error
 }
 func (b *Beluga) RemoveContact(short string) error { return b.svc.RemoveContact(short) }
 
+// G4: first run, the Nearby switch, local names, appearance.
+func (b *Beluga) SetName(name string) (desktop.Info, error) { return b.svc.SetName(name) }
+func (b *Beluga) RenameContact(short, name string) (client.Contact, error) {
+	return b.svc.RenameContact(short, name)
+}
+func (b *Beluga) Nearby() (desktop.Nearby, error)           { return b.svc.Nearby() }
+func (b *Beluga) SetNearby(on bool) (desktop.Nearby, error) { return b.svc.SetNearby(on) }
+func (b *Beluga) Settings() desktop.Settings                { return b.svc.Settings() }
+func (b *Beluga) SaveSettings(s desktop.Settings) (desktop.Settings, error) {
+	return b.svc.SaveSettings(s)
+}
+
 // G3: files, notifications, tray.
 
 // PickAndSend opens the system file dialog and sends what the user picked (nothing if they cancel).
@@ -222,6 +364,8 @@ func (b *Beluga) AcceptFile(transfer string, accept bool) error {
 	return b.svc.AcceptFile(transfer, accept)
 }
 func (b *Beluga) ShowDownload(transfer string) error { return b.svc.ShowDownload(transfer) }
+func (b *Beluga) ShowFile(short, id string) error    { return b.svc.ShowFile(short, id) }
+func (b *Beluga) RetryFile(short, id string) error   { return b.svc.RetryFile(short, id) }
 
 // SetUnread shows the unread count in the tray tooltip.
 func (b *Beluga) SetUnread(n int) {

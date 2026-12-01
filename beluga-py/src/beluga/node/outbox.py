@@ -23,6 +23,7 @@ class Outbox:
         self._waiting: dict[bytes, float] = {}  # contact -> next attempt (monotonic)
         self._backoff: dict[bytes, float] = {}
         self._locks: dict[bytes, asyncio.Lock] = {}
+        self._seen: dict[bytes, int] = {}  # how often a contact showed up
         self._kick = asyncio.Event()
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -33,8 +34,18 @@ class Outbox:
     def is_waiting(self, pub: bytes) -> bool:
         return pub in self._waiting
 
-    def wait(self, pub: bytes) -> None:
-        """Schedule the next attempt, doubling the backoff up to MAX_BACKOFF."""
+    def seen(self, pub: bytes) -> int:
+        """Remember this before an attempt, and give it to wait if the attempt fails."""
+        return self._seen.get(pub, 0)
+
+    def wait(self, pub: bytes, seen: int | None = None) -> None:
+        """Schedule the next attempt, doubling the backoff up to MAX_BACKOFF. If the contact has
+        shown up since the attempt began (perhaps at a new address), it is tried again at once."""
+        if seen is not None and seen != self.seen(pub):
+            self._waiting[pub] = 0.0
+            self._backoff[pub] = 0.0
+            self._kick.set()
+            return
         b = self._backoff.get(pub, 0.0)
         b = FIRST_BACKOFF if b == 0 else min(2 * b, MAX_BACKOFF)
         self._backoff[pub] = b
@@ -46,6 +57,7 @@ class Outbox:
 
     def showed_up(self, pub: bytes) -> None:
         """The contact is reachable right now: try its pending messages at once."""
+        self._seen[pub] = self.seen(pub) + 1
         if pub in self._waiting:
             self._waiting[pub] = 0.0
             self._backoff[pub] = 0.0
@@ -65,6 +77,12 @@ class Outbox:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(TICK):
                     await self._kick.wait()
+
+    def spawn(self, coro: Coroutine[Any, Any, None]) -> None:
+        """Run background work that close() cancels (file retries)."""
+        t = asyncio.create_task(coro)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
 
     async def close(self) -> None:
         for t in list(self._tasks):

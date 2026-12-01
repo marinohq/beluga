@@ -1,17 +1,27 @@
-// The only module that talks to the Go side: the four bound methods and the event stream.
+// The only module that talks to the Go side: the bound methods and the event stream.
 import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
-import type { Contact, Message, NodeEvent } from "./chat";
+import type { Contact, Message, NodeEvent, Page } from "./chat";
+import { readProtection, type ProtectionActions, type ProtectResult, type UnlockResult } from "./protection";
+import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
 export interface Info {
   name: string;
   short: string;
+  protection?: string;
+  keyring_available?: boolean;
+  backup_made?: boolean;
 }
 
 export const info = (): Promise<Info> => Beluga.Info();
 export const contacts = (): Promise<Contact[]> => Beluga.Contacts();
 export const history = (short: string): Promise<Message[]> => Beluga.History(short);
+/** How many messages history() loads at most (client.HistoryLimit): that many means there may be older ones. */
+export const historyLimit = 1000;
+/** The messages before the one with that ID. */
+export const historyBefore = (short: string, before: string): Promise<Page> => Beluga.HistoryBefore(short, before);
+export const markRead = (short: string): Promise<void> => Beluga.MarkRead(short);
 export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
 
 /** Calls fn for every node event; returns the unsubscribe function. */
@@ -63,8 +73,64 @@ export async function copy(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * Copies something nobody else should read. The browser's clipboard first, with no read-back: the text then passes
+ * through none of Wails' calls.
+ */
+export async function copySecret(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copy(text);
+  }
+}
+
 // G3: files and the tray.
 export const pickAndSend = (short: string): Promise<void> => Beluga.PickAndSend(short);
 export const acceptFile = (transfer: string, accept: boolean): Promise<void> => Beluga.AcceptFile(transfer, accept);
 export const showDownload = (transfer: string): Promise<void> => Beluga.ShowDownload(transfer);
+export const showFile = (short: string, id: string): Promise<void> => Beluga.ShowFile(short, id);
+export const retryFile = (short: string, id: string): Promise<void> => Beluga.RetryFile(short, id);
 export const setUnread = (n: number): Promise<void> => Beluga.SetUnread(n);
+
+// G4: first run, the Nearby switch, local names, appearance.
+export const setName = (name: string): Promise<Info> => Beluga.SetName(name);
+export const renameContact = (short: string, name: string): Promise<Contact> => Beluga.RenameContact(short, name);
+export const nearby = (): Promise<Nearby> => Beluga.Nearby();
+export const setNearby = (on: boolean): Promise<Nearby> => Beluga.SetNearby(on);
+const settingsStore = new SettingsStore({
+  read: () => Beluga.Settings() as Promise<Settings>,
+  write: (r) => Beluga.SaveSettings(r as unknown as Parameters<typeof Beluga.SaveSettings>[0]) as Promise<Settings>,
+});
+export const settings = (): Promise<Settings> => settingsStore.load();
+export const saveSettings = (s: Save): Promise<Settings> => settingsStore.save(s);
+
+// "Protect this computer", recovery file and unlocking locked messages (Settings > Protection / Locked screen).
+export const protectionActions: ProtectionActions = {
+  async protect(passphrase?: string): Promise<ProtectResult> {
+    const r = await Beluga.Protect(passphrase ?? "");
+    if (r.ok) {
+      const fresh = await Beluga.Info().then(readProtection).catch(() => null);
+      if (fresh) return { ok: true, protection: fresh };
+      const state = r.protection === "keyring" || r.protection === "passphrase" ? r.protection : "passphrase";
+      return { ok: true, protection: { state, backupMade: false } };
+    }
+    if (r.needs_passphrase) return { ok: false, needsPassphrase: true };
+    return { ok: false, message: r.message || "Could not protect this computer.", unchanged: !!r.unchanged };
+  },
+  async saveRecovery(): Promise<{ code: string } | null> {
+    const r = await Beluga.SaveRecovery();
+    return r && r.code ? { code: r.code } : null;
+  },
+  async unlock(passphrase?: string): Promise<UnlockResult> {
+    try {
+      await Beluga.Unlock(passphrase ?? "");
+      return { ok: true };
+    } catch (e) {
+      const message = errorText(e);
+      if (message === "that passphrase doesn't open your data") return { ok: false, locked: true };
+      return { ok: false, locked: false, message };
+    }
+  },
+};

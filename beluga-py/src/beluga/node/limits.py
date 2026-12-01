@@ -11,6 +11,16 @@ from collections.abc import AsyncIterator, Iterator
 SEEN_PER_CONTACT = 4096  # recent message IDs remembered per contact
 MAX_INCOMING_PER_CONTACT = 2
 MAX_INCOMING_TOTAL = 8
+# Offers that wait for the user hold no transfer slot, but there are only so many of them.
+MAX_OFFERS_PER_CONTACT = 4
+MAX_OFFERS_TOTAL = 16
+ACCEPTED_WAIT = 120.0  # how long a file that the user accepted waits for a transfer slot
+# Chat budget per contact: a long backlog of ordinary messages passes at once, a flood stops after
+# 16 MiB and then trickles. Messages above it are not acknowledged, so they wait at the sender.
+CHAT_BURST = 16 << 20
+CHAT_RATE = 32 << 10
+CHAT_ROW = 256  # what a message costs besides its text
+CHAT_DISK_RESERVE = 64 << 20  # files stop first, then chat
 DISK_RESERVE = 256 << 20  # left free on the downloads volume after an accepted file
 STRANGER_PER_MINUTE = 30
 STRANGER_BURST = 10
@@ -102,3 +112,23 @@ class Bucket:
             return False
         self._tokens -= 1
         return True
+
+
+class ChatBudgets:
+    """How many bytes of messages each contact may still send."""
+
+    def __init__(self, burst: float = CHAT_BURST, rate: float = CHAT_RATE) -> None:
+        self._burst, self._rate = burst, rate
+        self._by: dict[bytes, tuple[float, float]] = {}  # contact -> tokens, when
+
+    def allow(self, contact: bytes, size: int, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        tokens, last = self._by.get(contact, (self._burst, now))
+        tokens = min(self._burst, tokens + (now - last) * self._rate)
+        cost = size + CHAT_ROW
+        ok = tokens >= cost
+        self._by[contact] = (tokens - cost if ok else tokens, now)
+        return ok
+
+    def forget(self, contact: bytes) -> None:
+        self._by.pop(contact, None)

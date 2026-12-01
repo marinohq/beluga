@@ -3,6 +3,7 @@
 .env
 .env.*
 node_modules/
+.pnpm-store/
 
 # Caches and tool leftovers anywhere in the tree (per-project ones live in beluga-*/.gitignore)
 __pycache__/
@@ -15,5 +16,5 @@ assets/tools/_contact.png
 .idea/
 .vscode/
 
-# Private thesis drafts and raw brand sources (local only)
+# Local notes and raw brand sources
 localspace/

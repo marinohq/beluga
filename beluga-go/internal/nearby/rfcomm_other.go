@@ -7,6 +7,9 @@ import (
 	"io"
 )
 
+// Supported reports whether this system has an RFCOMM transport (Linux with BlueZ only).
+const Supported = false
+
 // LocalAddress is Linux-only (BlueZ).
 func LocalAddress(uint16) ([6]byte, error) { return [6]byte{}, ErrUnsupported }
 

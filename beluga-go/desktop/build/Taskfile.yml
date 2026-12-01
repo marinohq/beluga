@@ -201,7 +201,7 @@ tasks:
       - "darwin/icons.icns"
       - "windows/icon.ico"
     cmds:
-      # Generated, never committed (.gitignore). The Balu icon set (G5) will come from assets/tools/slice_sheet.py.
+      # Generated, never committed (.gitignore). appicon.png: assets/brand/palette.md "App icon".
       - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -iconcomposerinput appicon.icon -macassetdir darwin
 
   dev:frontend:

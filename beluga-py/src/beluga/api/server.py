@@ -11,19 +11,24 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from beluga.node import Node, NodeError
+from beluga.node import FileGoneError, Node, NodeError
 
 log = logging.getLogger(__name__)
 
 MAX_LINE = 1 << 20
 MAX_SOCKET_PATH = 104  # sun_path is 104 bytes on BSD/macOS, 108 on Linux (with NUL)
-PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR = (
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, NODE_ERROR, FILE_GONE = (
     -32700,
     -32600,
     -32601,
     -32602,
     1,
+    2,
 )
+# One chat.history answer holds at most this many messages and bytes of them, so that it always
+# fits in MAX_LINE (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
+MAX_HISTORY, MAX_HISTORY_BYTES = 1000, 900 << 10
+MAX_SEARCH, MAX_QUERY = 200, 256  # chat.search: messages, bytes
 TTL_MIN, TTL_MAX = 60, 30 * 86_400
 
 
@@ -33,13 +38,25 @@ class RpcError(Exception):
         self.code = code
 
 
-def _str(params: dict[str, Any], key: str, *, required: bool = True) -> str:
+def _text(key: str, v: str) -> str:
+    """JSON can hold half a surrogate pair, which is no text and can't be stored or sent."""
+    if not v.isascii():
+        try:
+            v.encode()
+        except UnicodeEncodeError as e:
+            raise RpcError(INVALID_PARAMS, f"{key}: not valid Unicode") from e
+    return v
+
+
+def _str(
+    params: dict[str, Any], key: str, *, required: bool = True, local_path: bool = False
+) -> str:
     v = params.get(key)
     if v is None and not required:
         return ""
     if not isinstance(v, str) or (required and not v):
         raise RpcError(INVALID_PARAMS, f"{key}: expected a non-empty string")
-    return v
+    return v if local_path else _text(key, v)  # a path on this device is bytes, whatever they are
 
 
 Handler = Callable[[Node, dict[str, Any]], Awaitable[Any]]
@@ -85,24 +102,72 @@ async def _contact_verify(node: Node, p: dict[str, Any]) -> Any:
     return node.view(node.verify(_str(p, "contact"), verified))
 
 
+async def _contact_rename(node: Node, p: dict[str, Any]) -> Any:
+    return node.view(node.rename(_str(p, "contact"), _str(p, "name")))
+
+
+async def _nearby_get(node: Node, _: dict[str, Any]) -> Any:
+    return node.nearby()
+
+
+async def _nearby_set(node: Node, p: dict[str, Any]) -> Any:
+    on = p.get("on")
+    if not isinstance(on, bool):
+        raise RpcError(INVALID_PARAMS, "on: expected a boolean")
+    return await node.set_nearby(on)
+
+
 async def _chat_send(node: Node, p: dict[str, Any]) -> Any:
     return (await node.send_chat(_str(p, "contact"), _str(p, "text"))).public()
 
 
 async def _chat_history(node: Node, p: dict[str, Any]) -> Any:
-    return {"messages": [m.public() for m in node.history(_str(p, "contact"))]}
+    limit = p.get("limit", MAX_HISTORY)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_HISTORY:
+        raise RpcError(INVALID_PARAMS, f"limit: expected 1..{MAX_HISTORY}")
+    try:
+        before = bytes.fromhex(_str(p, "before", required=False)) or None
+    except ValueError as e:
+        raise RpcError(INVALID_PARAMS, "before: expected a message id") from e
+    ms, more = node.history_page(_str(p, "contact"), before, limit, MAX_HISTORY_BYTES)
+    return {"messages": ms, "more": more}
+
+
+async def _chat_read(node: Node, p: dict[str, Any]) -> Any:
+    return node.read_chat(_str(p, "contact"), _str(p, "id", required=False))
+
+
+async def _chat_delete(node: Node, p: dict[str, Any]) -> Any:
+    return node.delete_message(_str(p, "contact"), _str(p, "id"))
+
+
+async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
+    query, limit = _str(p, "query"), p.get("limit", 50)
+    if len(query.encode()) > MAX_QUERY:
+        raise RpcError(INVALID_PARAMS, f"query: expected 1..{MAX_QUERY} bytes")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_SEARCH:
+        raise RpcError(INVALID_PARAMS, f"limit: expected 1..{MAX_SEARCH}")
+    ms, more = node.search(_str(p, "contact", required=False), query, limit, MAX_HISTORY_BYTES)
+    return {"messages": ms, "more": more}
 
 
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
-    path = await asyncio.to_thread(Path(_str(p, "path")).expanduser)
+    try:
+        path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
+    except (ValueError, RuntimeError) as e:  # "~nobody": no such home
+        raise RpcError(INVALID_PARAMS, "path: not a path on this device") from e
     return await node.send_file(_str(p, "contact"), path)
+
+
+async def _file_retry(node: Node, p: dict[str, Any]) -> Any:
+    return await node.retry_file(_str(p, "contact"), _str(p, "id"))
 
 
 async def _profile_set(node: Node, p: dict[str, Any]) -> Any:
     name = p.get("name")
     if not isinstance(name, str):
         raise RpcError(INVALID_PARAMS, "name: expected a string")
-    return {"name": node.set_name(name)}
+    return {"name": node.set_name(_text("name", name))}
 
 
 async def _file_accept(node: Node, p: dict[str, Any]) -> Any:
@@ -116,7 +181,10 @@ async def _share_set(node: Node, p: dict[str, Any]) -> Any:
     path = p.get("path")
     if path is not None and (not isinstance(path, str) or not path):
         raise RpcError(INVALID_PARAMS, "path: expected a non-empty string or null")
-    return await asyncio.to_thread(node.share_set, path)
+    try:
+        return await asyncio.to_thread(node.share_set, path)
+    except (ValueError, RuntimeError) as e:  # not a path (NUL, half a surrogate pair), "~nobody"
+        raise RpcError(INVALID_PARAMS, "path: not a path on this device") from e
 
 
 async def _share_allow(node: Node, p: dict[str, Any]) -> Any:
@@ -157,9 +225,16 @@ METHODS: dict[str, Handler] = {
     "contact.safety": _contact_safety,
     "contact.verify": _contact_verify,
     "contact.remove": _contact_remove,
+    "contact.rename": _contact_rename,
+    "nearby.get": _nearby_get,
+    "nearby.set": _nearby_set,
     "chat.send": _chat_send,
     "chat.history": _chat_history,
+    "chat.read": _chat_read,
+    "chat.delete": _chat_delete,
+    "chat.search": _chat_search,
     "file.send": _file_send,
+    "file.retry": _file_retry,
     "file.accept": _file_accept,
     "profile.set": _profile_set,
     "share.set": _share_set,
@@ -177,7 +252,10 @@ def _reply(rid: Any, result: Any = None, error: RpcError | None = None) -> bytes
         msg["result"] = result
     else:
         msg["error"] = {"code": error.code, "message": str(error)}
-    return json.dumps(msg, separators=(",", ":")).encode() + b"\n"
+    line = json.dumps(msg, separators=(",", ":")).encode() + b"\n"
+    if len(line) > MAX_LINE and error is None:  # a client may close on a longer line
+        return _reply(rid, error=RpcError(NODE_ERROR, "the answer is too large"))
+    return line
 
 
 async def _write(writer: asyncio.StreamWriter, data: bytes) -> None:
@@ -218,7 +296,8 @@ async def handle(node: Node, reader: asyncio.StreamReader, writer: asyncio.Strea
                 try:
                     result = await fn(node, params)
                 except NodeError as e:
-                    raise RpcError(NODE_ERROR, str(e)) from e
+                    code = FILE_GONE if isinstance(e, FileGoneError) else NODE_ERROR
+                    raise RpcError(code, str(e)) from e
                 await _write(writer, _reply(rid, result))
             except RpcError as e:
                 await _write(writer, _reply(rid, error=e))

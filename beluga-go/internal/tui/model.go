@@ -1,6 +1,5 @@
 // Package tui is the Beluga terminal app: a client of a node's local API (spec/local-api.md), so it drives the Go
-// node and the Python node alike. It never holds protocol state; the node does. Plan:
-// localspace/plans/tui-research-and-plan.md.
+// node and the Python node alike. It never holds protocol state; the node does.
 package tui
 
 import (
@@ -15,6 +14,8 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 type focus int
@@ -139,13 +140,11 @@ func loadContacts(a API) tea.Cmd {
 
 func loadHistory(a API, short string) tea.Cmd {
 	return func() tea.Msg {
-		var r struct {
-			Messages []Message `json:"messages"`
-		}
-		if err := a.Call("chat.history", map[string]any{"contact": short}, &r); err != nil {
+		ms, err := client.History(a, short)
+		if err != nil {
 			return errMsg{err}
 		}
-		return historyMsg{short, r.Messages}
+		return historyMsg{short, ms}
 	}
 }
 
@@ -237,6 +236,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.notify(lvlErr, "Couldn't send "+clean(msg.name, false)+": "+strings.TrimPrefix(msg.err.Error(), "node: "))
 		}
+		if msg.waiting {
+			return m, m.notify(lvlInfo, clean(msg.name, false)+" waits: it goes when your contact is back")
+		}
 		return m, m.notify(lvlOK, "Sent "+clean(msg.name, false))
 	case acceptedMsg:
 		if msg.err != nil {
@@ -252,6 +254,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case contactsMsg:
 		cur, _ := m.selected()
 		m.contacts = []Contact(msg)
+		for _, c := range m.contacts { // the node keeps the counts; openSelected clears the open one
+			m.unread[c.Short] = c.Unread
+		}
 		m.sel = 0
 		for i, c := range m.contacts {
 			if c.Short == cur.Short {
@@ -587,9 +592,18 @@ func (m *Model) openSelected() tea.Cmd {
 	}
 	m.refresh(true)
 	if m.loaded[c.Short] {
+		return markRead(m.api, c.Short)
+	}
+	return tea.Batch(loadHistory(m.api, c.Short), markRead(m.api, c.Short))
+}
+
+// markRead tells the node that the user sees a conversation, so its other apps and the next start know. Best effort: an
+// older node doesn't know the call.
+func markRead(a API, short string) tea.Cmd {
+	return func() tea.Msg {
+		_ = a.Call("chat.read", map[string]any{"contact": short}, nil)
 		return nil
 	}
-	return loadHistory(m.api, c.Short)
 }
 
 // upsert adds a message to its conversation, or replaces the one with the same ID (a state change).
@@ -627,8 +641,21 @@ func (m *Model) event(e eventMsg) tea.Cmd {
 		}
 		m.refresh(msg.Contact == c.Short && m.vp.AtBottom())
 		if typ == "chat.message" {
-			return m.newMessage(msg, e)
+			notice := m.newMessage(msg, e)
+			if msg.Contact == c.Short {
+				return tea.Batch(notice, markRead(m.api, c.Short))
+			}
+			return notice
 		}
+	case "chat.read", "chat.deleted": // another app of this node
+		short, _ := e["contact"].(string)
+		n, _ := e["unread"].(float64)
+		m.unread[short] = int(n)
+		if id, _ := e["id"].(string); typ == "chat.deleted" {
+			m.hist[short] = slices.DeleteFunc(m.hist[short], func(x Message) bool { return x.ID == id })
+		}
+		c, _ := m.selected()
+		m.refresh(short == c.Short && m.vp.AtBottom())
 	case "file.offer":
 		str := func(k string) string { s, _ := e[k].(string); return s }
 		size, _ := e["size"].(float64)
@@ -673,19 +700,29 @@ func (m *Model) newMessage(msg Message, e eventMsg) tea.Cmd {
 	name = clean(cmpOr(name, msg.Contact), false)
 	c, _ := m.selected()
 	var cmds []tea.Cmd
-	if msg.Contact != c.Short || m.background {
+	// A file already has its own notice (file.done), with where it was saved.
+	if msg.File == nil && (msg.Contact != c.Short || m.background) {
 		text := clean(msg.Text, false)
 		if lipgloss.Width(text) > 60 {
 			text = truncate(text, 60)
 		}
 		cmds = append(cmds, m.notifyAbout(lvlInfo, name+": "+text, msg.Contact))
 	}
-	body := ""
-	if m.notifyText {
-		body = msg.Text
-	}
-	cmds = append(cmds, m.desktop("New message from "+name, body))
+	title, body := m.noticeFor(msg, name)
+	cmds = append(cmds, m.desktop(title, body))
 	return tea.Batch(cmds...)
+}
+
+// noticeFor words the desktop notification for an incoming message: the content only if the user asked for it.
+func (m *Model) noticeFor(msg Message, name string) (title, body string) {
+	title = "New message from " + name
+	if msg.File != nil {
+		title = name + " sent a file"
+	}
+	if m.notifyText {
+		body = clean(msg.Body(), false)
+	}
+	return title, body
 }
 
 // desktop sends a desktop notification while the window is in the background, if the user enabled them.
@@ -732,7 +769,7 @@ func decodeMessage(v any) (Message, bool) {
 	str := func(k string) string { s, _ := raw[k].(string); return s }
 	at, _ := raw["sent_at_ms"].(float64)
 	out, _ := raw["outgoing"].(bool)
-	return Message{ID: str("id"), Contact: str("contact"), Outgoing: out, Text: str("text"), SentAtMS: int64(at), State: str("state")}, str("id") != ""
+	return Message{ID: str("id"), Contact: str("contact"), Outgoing: out, Text: str("text"), SentAtMS: client.BoundMS(at), State: str("state")}, str("id") != ""
 }
 
 // friendly turns an API error into a status line; node errors are already written for people.

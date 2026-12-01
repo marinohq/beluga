@@ -7,6 +7,7 @@ import hmac
 import logging
 import os
 import secrets
+import stat
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ log = logging.getLogger(__name__)
 
 WINDOW = 8
 STEP_TIMEOUT = 30.0
+DONE_TIMEOUT = 120.0  # a sender that served everything waits this long for FILE_DONE
+SYNC_EVERY = 32 << 20  # how much is left to write to the disk at the end, at most
+END_LAG = 0.01  # how long the end of a stream that is already there may take to be noticed
 # How long a sender waits for FILE_ACCEPT: the receiver may ask its user first (§5.3, 0.2.0).
 ACCEPT_TIMEOUT = 600.0
 DEFAULT_MAX_SIZE = 4 << 30  # 4 GiB, local policy
@@ -43,10 +47,79 @@ class TransferError(Exception):
     """The transfer was refused, broken off, or failed verification."""
 
 
+class NotAcceptedError(TransferError):
+    """The receiver ended the transfer before it answered the offer: it is busy, short of disk
+    space, or gone. Nothing was sent; the file can go later."""
+
+
 @dataclass(frozen=True, slots=True)
 class Received:
     path: Path
     offer: FileOffer
+    goodbye: Goodbye | None = None  # with `keep`: tells whether the sender heard FILE_DONE
+
+
+class Goodbye:
+    """The end of a stream that the receiver listens for, from before FILE_DONE goes out: a sender
+    that heard FILE_DONE closes it in good order, and one that gave up or broke mostly doesn't."""
+
+    def __init__(self, stream: SecureStream) -> None:
+        self._ended = asyncio.create_task(self._listen(stream))
+        self._unheard = False
+
+    @staticmethod
+    async def _listen(stream: SecureStream) -> bool:
+        try:
+            return await stream.read_some(1) == b""
+        except Exception:  # a broken stream, of whatever kind
+            return False
+
+    async def mark(self) -> None:
+        """FILE_DONE goes out now: a stream that has ended by now didn't end because of it. Saving
+        the file blocks the event loop, so the end may be there and not read yet."""
+        await asyncio.wait({self._ended}, timeout=END_LAG)
+        self._unheard = self._ended.done()
+
+    def unheard(self) -> None:
+        """FILE_DONE could not be sent."""
+        self._unheard = True
+
+    async def heard(self, wait: float) -> bool:
+        """Whether the sender closes the stream in good order after FILE_DONE."""
+        try:
+            async with asyncio.timeout(wait):
+                return await self._ended and not self._unheard
+        except TimeoutError:
+            return False
+
+    def cancel(self) -> None:
+        self._ended.cancel()
+
+
+def matches(path: Path, offer: FileOffer) -> bool:
+    """Whether the file at `path` is the one offered: a regular file of that size and hash."""
+    try:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size != offer.size:
+            return False
+        size, digest = _hash_file(path)
+    except OSError, ValueError:
+        return False
+    return size == offer.size and hmac.compare_digest(digest, offer.blake3)
+
+
+def drop_placeholder(path: Path) -> bool:
+    """Remove an empty regular file left behind if a crash happened between creating the
+    placeholder in `save` and renaming the finished part over it. Never removes symlinks,
+    directories, special files or non-empty files."""
+    try:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size != 0:
+            return False
+        path.unlink()
+    except OSError, ValueError:
+        return False
+    return True
 
 
 def _hash_file(path: Path) -> tuple[int, bytes]:
@@ -78,15 +151,20 @@ async def send_file(
     size, digest = await asyncio.to_thread(_hash_file, path)
     offer = FileOffer(secrets.token_bytes(16), name, size, chunk_size, digest)
     await stream.send_message(offer.envelope())
-    async with asyncio.timeout(ACCEPT_TIMEOUT):
-        acc = expect(await stream.recv_message(), FileAccept)
+    try:
+        async with asyncio.timeout(ACCEPT_TIMEOUT):
+            answer = await stream.recv_message()
+    except (OSError, asyncio.IncompleteReadError) as e:
+        raise NotAcceptedError("the offer was not answered") from e
+    acc = expect(answer, FileAccept)
     _same_file(offer, acc.file_id)
     if not acc.accept:
         raise TransferError("peer declined the file")
     sent = 0
     with path.open("rb") as f:
         while True:
-            async with asyncio.timeout(STEP_TIMEOUT):
+            # The receiver saves the file before it says FILE_DONE.
+            async with asyncio.timeout(DONE_TIMEOUT if sent >= size else STEP_TIMEOUT):
                 env = await stream.recv_message()
             if env.t == FileDone.TYPE:
                 done = FileDone.from_body(env.body)
@@ -113,14 +191,60 @@ def _same_file(offer: FileOffer, file_id: bytes) -> None:
         raise WireError("file_id does not match the offer")
 
 
-def unique_path(dest: Path, name: str) -> Path:
-    p = dest / name
-    stem, suffix = p.stem, p.suffix
-    i = 1
-    while p.exists():
-        p = dest / f"{stem} ({i}){suffix}"
-        i += 1
-    return p
+MAX_NAME_BYTES = 255  # the longest file name of the usual file systems
+NUMBERED = 100  # how many "name (i)" are tried before a random suffix
+
+
+def _with_suffix(name: str, suffix: str, limit: int) -> str:
+    """`suffix` before the name's extension, the stem cut on a character boundary to fit."""
+    i = name.rfind(".")
+    ext = name[i:] if i > 0 else ""  # ".hidden" has none
+    if len(ext.encode()) > 32:  # not a real extension
+        ext = ""
+    stem = name[: len(name) - len(ext)].encode()
+    stem = stem[: max(0, limit - len(suffix.encode()) - len(ext.encode()))]
+    return stem.decode(errors="ignore") + suffix + ext
+
+
+def candidate_name(name: str, i: int, limit: int) -> str:
+    """The i-th name to try for `name`, at most `limit` bytes."""
+    return _with_suffix(name, f" ({i})" if i else "", limit)
+
+
+def save(part: Path, dest: Path, name: str, remember: Callable[[Path], None] | None = None) -> Path:
+    """Move a finished part into `dest` under `name`, or "stem (i).ext" when that is taken. It never
+    replaces a file: the final name is created exclusively first (so parallel transfers can't agree
+    on one), then the part is renamed over that empty file. Mirrors save in beluga-go/filex.
+
+    `remember` is told the name before the file has it."""
+    limit, i = MAX_NAME_BYTES, 0
+    while i < NUMBERED + 16:
+        if i <= NUMBERED:
+            cand = candidate_name(name, i, limit)
+        else:
+            cand = _with_suffix(name, f" ({secrets.token_hex(4)})", limit)
+        size, p = len(cand.encode()), dest / cand
+        try:
+            os.close(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            i += 1
+            continue
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if size <= 64 or limit <= 64:
+                raise
+            limit = max(64, min(limit, size) * 3 // 4)  # a file system with a lower limit
+            continue
+        try:
+            if remember is not None:
+                remember(p)
+            os.replace(part, p)
+        except BaseException:
+            p.unlink(missing_ok=True)  # our own empty file
+            raise
+        return p
+    raise OSError("no free file name")
 
 
 async def decline(stream: SecureStream, offer: FileOffer, why: str) -> None:
@@ -130,6 +254,17 @@ async def decline(stream: SecureStream, offer: FileOffer, why: str) -> None:
     log.debug("incoming file declined: %s", why)
 
 
+async def already_have(stream: SecureStream, offer: FileOffer) -> None:
+    """Answer an offer for a file this side already has: accepted, and done without a chunk."""
+    await stream.send_message(FileAccept(offer.file_id, True).envelope())
+    await stream.send_message(FileDone(offer.file_id, True).envelope())
+
+
+def _sync(f: BinaryIO) -> None:
+    f.flush()
+    os.fsync(f.fileno())
+
+
 async def receive_file(
     stream: SecureStream,
     dest: Path,
@@ -137,8 +272,13 @@ async def receive_file(
     max_size: int = DEFAULT_MAX_SIZE,
     progress: Progress | None = None,
     offer: FileOffer | None = None,
+    remember: Callable[[Path], None] | None = None,
+    keep: Callable[[Path], None] | None = None,
 ) -> Received:
-    """Accept an offer within `max_size`, pull every chunk, verify BLAKE3, save under `dest`.
+    """Accept an offer within `max_size`, pull every chunk, verify BLAKE3, save under `dest` and let
+    the caller `keep` (record) it. FILE_DONE goes out last: if saving or keeping fails, nothing
+    stays on disk and the sender hears no FILE_DONE, so it sends the file again. `remember` is told
+    the final path just before the file gets there: a crash at any point then finds it noted.
 
     `offer` is the FILE_OFFER when the caller already read it (a browse stream, §5.4)."""
     if offer is None:
@@ -151,9 +291,11 @@ async def receive_file(
 
     part = dest / f".{secrets.token_hex(8)}.part"
     h = blake3.blake3()
-    got = 0
+    got = unsynced = 0
     pending: deque[int] = deque()
     next_index = 0
+    bye: Goodbye | None = None
+    done = False
     try:
         with part.open("wb") as f:
             os.chmod(part, 0o600)
@@ -173,14 +315,37 @@ async def receive_file(
                 h.update(ch.data)
                 await asyncio.to_thread(f.write, ch.data)
                 got += len(ch.data)
+                unsynced += len(ch.data)
+                if unsynced >= SYNC_EVERY:
+                    unsynced = 0
+                    await asyncio.to_thread(_sync, f)
                 if progress:
                     progress(got, offer.size)
-        ok = hmac.compare_digest(h.digest(), offer.blake3)
-        await stream.send_message(FileDone(offer.file_id, ok).envelope())
-        if not ok:
+            if keep is not None:
+                bye = Goodbye(stream)
+            await asyncio.to_thread(_sync, f)
+        if not hmac.compare_digest(h.digest(), offer.blake3):
+            await stream.send_message(FileDone(offer.file_id, False).envelope())
             raise TransferError("BLAKE3 mismatch")
-        final = unique_path(dest, offer.name)
-        os.replace(part, final)
-        return Received(final, offer)
+        # Saving and keeping run without an await between them, so a cancelled transfer leaves
+        # either both or neither.
+        final = save(part, dest, offer.name, remember)
+        if keep is not None:
+            try:
+                keep(final)
+            except BaseException:
+                final.unlink(missing_ok=True)
+                raise
+        if bye is not None:
+            await bye.mark()
+        try:
+            await stream.send_message(FileDone(offer.file_id, True).envelope())
+        except ConnectionError, OSError, TimeoutError:
+            if bye is not None:
+                bye.unheard()  # saved is what counts, but the sender will offer it again
+        done = True
+        return Received(final, offer, bye)
     finally:
+        if bye is not None and not done:
+            bye.cancel()
         part.unlink(missing_ok=True)

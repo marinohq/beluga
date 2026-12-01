@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose; colours come from ui/Theme.kt. -->
+    <style name="Theme.Beluga" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141B27</item>
+    </style>
+</resources>

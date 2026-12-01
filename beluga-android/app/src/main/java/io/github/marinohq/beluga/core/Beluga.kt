@@ -1,0 +1,330 @@
+package io.github.marinohq.beluga.core
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.util.Log
+import io.github.marinohq.beluga.core.mobile.Listener
+import io.github.marinohq.beluga.core.mobile.Mobile
+import io.github.marinohq.beluga.core.mobile.Node
+import io.github.marinohq.beluga.service.NodeService
+import io.github.marinohq.beluga.service.Notifications
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Everything the screens show. One immutable value, replaced on every change. */
+data class AppState(
+    val started: Boolean = false,
+    val failed: String? = null,
+    val me: String = "",
+    val short: String = "",
+    val contacts: List<Contact> = emptyList(),
+    val history: Map<String, List<Message>> = emptyMap(),
+    val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
+    val unread: Map<String, Int> = emptyMap(),
+    val offers: List<Offer> = emptyList(),
+    val progress: Map<String, Progress> = emptyMap(), // running transfers, by transfer ID
+    val notice: String? = null,
+)
+
+/**
+ * The node inside the app and the state built from its events. There is one, in the app's process; NodeService keeps the
+ * process running while the window is closed.
+ */
+class Beluga(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var node: Node? = null
+    private val starting = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var multicast: WifiManager.MulticastLock? = null
+    private val _state = MutableStateFlow(AppState())
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    /** The user's choices about running in the background; change them with [setBackground]. */
+    val background = Background(context)
+    private val notifications = Notifications(context)
+
+    /** Which conversation is open: while the app is on screen, its messages count as read. */
+    @Volatile var open: String? = null
+
+    /** Whether the app's window is on screen (BelugaApp tells). */
+    @Volatile private var visible = false
+
+    private val _openRequest = MutableStateFlow<String?>(null)
+
+    /** The conversation a tapped notification asks for; the screens open it and call [openRequestDone]. */
+    val openRequest: StateFlow<String?> = combine(_openRequest, _state) { short, s -> // once the contacts are loaded
+        NoticeRules.openRequest(short, s.contacts.mapTo(HashSet()) { it.short })
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Received files, in the app's own storage: before Android 11 other apps can read the external one. */
+    val downloads: File get() = File(context.filesDir, "received")
+
+    fun start() {
+        if (!starting.compareAndSet(false, true)) return // one node, however often the app and the service ask
+        scope.launch(Dispatchers.IO) {
+            try {
+                val dir = File(context.filesDir, "node").apply { mkdirs() }
+                downloads.mkdirs()
+                Media.sweepHalfCopies(context)
+                val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context))
+                node = n
+                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                multicast = wifi.createMulticastLock("beluga-lan").apply { setReferenceCounted(false); if (visible) acquire() }
+                n.setListener(object : Listener {
+                    override fun onEvent(event: String) = onEvent(JSONObject(event))
+                })
+                refresh()
+                _state.update { it.copy(started = true, failed = null) }
+            } catch (e: Exception) {
+                starting.set(node != null) // the next opening tries again
+                Log.w("Beluga", "node did not start", e)
+                _state.update { it.copy(failed = e.message ?: "the node did not start") }
+            }
+        }
+    }
+
+    /** One local-API call on a background thread. */
+    suspend fun call(method: String, params: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+        val n = node ?: throw BelugaError("Beluga is still starting")
+        val out = try {
+            n.call(method, params?.toString() ?: "")
+        } catch (e: Exception) {
+            throw BelugaError.parse(e.message)
+        }
+        if (out.startsWith("[")) JSONObject().put("list", JSONArray(out)) else JSONObject(out)
+    }
+
+    suspend fun refresh() {
+        val info = call("node.info")
+        val list = call("contact.list").getJSONArray("contacts")
+        val contacts = (0 until list.length()).map { i -> Contact.from(list.getJSONObject(i)) }
+        _state.update {
+            it.copy(
+                unread = contacts.filter { c -> c.unread > 0 }.associate { c -> c.short to c.unread },
+                me = clean(info.optString("name")),
+                short = info.optString("short"),
+                contacts = contacts,
+            )
+        }
+    }
+
+    suspend fun loadHistory(short: String) {
+        val (list, more) = page(short, null)
+        _state.update {
+            it.copy(history = it.history + (short to list), older = if (more) it.older + short else it.older - short, unread = it.unread - short)
+        }
+    }
+
+    /** Loads the page before the oldest message on screen (AppState.older says whether there is one). */
+    suspend fun loadOlder(short: String) {
+        val first = _state.value.history[short]?.firstOrNull() ?: return
+        val (list, more) = page(short, first.id)
+        _state.update { s ->
+            val have = s.history[short] ?: emptyList()
+            val ids = have.mapTo(HashSet()) { it.id }
+            s.copy(
+                history = s.history + (short to list.filterNot { it.id in ids } + have),
+                older = if (more) s.older + short else s.older - short,
+            )
+        }
+    }
+
+    /** One page of a conversation, oldest first, and whether there are older ones (chat.history). */
+    private suspend fun page(short: String, before: String?): Pair<List<Message>, Boolean> {
+        val p = JSONObject().put("contact", short)
+        if (before != null) p.put("before", before)
+        val r = call("chat.history", p)
+        val ms = r.getJSONArray("messages")
+        return (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) } to r.optBoolean("more")
+    }
+
+    suspend fun send(short: String, text: String) {
+        val m = Message.from(call("chat.send", JSONObject().put("contact", short).put("text", text)))
+        upsert(m)
+    }
+
+    /**
+     * Sends a file the user picked. Preparing it (copy, photo re-encode) and the transfer run in the app's scope, so
+     * leaving the chat doesn't stop them; the file item in the conversation shows how it goes. A failure without an
+     * item is told, and its copy deleted.
+     */
+    fun sendFile(short: String, uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            val f = try {
+                Media.prepareOutgoing(context, short, uri)
+            } catch (e: BelugaError) {
+                notice(e.message ?: "That file could not be sent.")
+                return@launch
+            } catch (e: Exception) {
+                Log.w("Beluga", "pick failed", e)
+                notice("That file could not be read.")
+                return@launch
+            }
+            try {
+                call("file.send", JSONObject().put("contact", short).put("path", f.path))
+            } catch (e: Exception) {
+                val hasItem = runCatching { page(short, null).first.any { it.file?.path == f.path } }.getOrDefault(true)
+                if (!hasItem) Media.deleteSent(context, f.path)
+                SendRules.sendNotice(e, hasItem)?.let { notice(it) }
+            }
+        }
+    }
+
+    /** Sends a failed file item again (file.retry). */
+    fun retryFile(short: String, id: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { call("file.retry", JSONObject().put("contact", short).put("id", id)) }
+                .onFailure { notice(SendRules.retryNotice(it)) }
+        }
+    }
+
+    /** The user saw a conversation: the node keeps that, so the count survives a restart (chat.read). */
+    fun markRead(short: String) {
+        _state.update { it.copy(unread = it.unread - short) }
+        notifications.clear(short)
+        if (!visible) return // a conversation that is open behind a closed window wasn't seen
+        scope.launch { runCatching { call("chat.read", JSONObject().put("contact", short)) } }
+    }
+
+    /** Removes a message from this phone; the contact keeps their copy. The event takes it off the screen. */
+    suspend fun deleteMessage(short: String, id: String) {
+        call("chat.delete", JSONObject().put("contact", short).put("id", id))
+    }
+
+    /** Messages whose text or file name contains [query], newest first, in one conversation or (null) in all. */
+    suspend fun search(short: String?, query: String): List<Message> {
+        val p = JSONObject().put("query", query)
+        if (short != null) p.put("contact", short)
+        val ms = call("chat.search", p).getJSONArray("messages")
+        return (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) }
+    }
+
+    /** Changes what Beluga does in the background, and starts or stops the service to match. */
+    fun setBackground(p: BackgroundPrefs) {
+        background.set(p)
+        syncService()
+    }
+
+    /** Called when the welcome screens are done, too: the service waits for them. */
+    fun syncService() = NodeService.sync(context, BackgroundRules.wantsService(background.prefs.value, background.onboarded))
+
+    /** Whether to ask for the notification permission now (Android 13). MainActivity asks. */
+    fun askForNotifications(): Boolean = BackgroundRules.askForNotifications(
+        android.os.Build.VERSION.SDK_INT, notifications.granted, background.asked, _state.value.contacts.size, background.prefs.value,
+    )
+
+    fun setVisible(v: Boolean) {
+        visible = v
+        // Multicast keeps the radio awake; with the window closed, contacts are reached at their stored addresses.
+        runCatching { multicast?.let { if (v) it.acquire() else if (it.isHeld) it.release() } }
+        if (v) open?.let { markRead(it) }
+    }
+
+    fun requestOpen(short: String?) {
+        if (short != null) _openRequest.value = short
+    }
+
+    fun openRequestDone() {
+        _openRequest.value = null
+    }
+
+    fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+    fun notice(text: String) = _state.update { it.copy(notice = text) }
+
+    /** Offers the user declined: their file.failed is the answer, not a failure to report. */
+    private val declined = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun dropOffer(transfer: String, declinedByUser: Boolean = false) {
+        if (declinedByUser) declined += transfer
+        _state.update { s -> s.copy(offers = s.offers.filterNot { it.transfer == transfer }) }
+    }
+
+    fun QR(text: String): ByteArray = Mobile.qrCode(text)
+
+    private fun upsert(m: Message) = _state.update { s ->
+        s.copy(history = s.history + (m.contact to place(s.history[m.contact] ?: emptyList(), m)))
+    }
+
+    private fun setUnread(short: String, n: Int) {
+        _state.update { s -> s.copy(unread = if (n > 0) s.unread + (short to n) else s.unread - short) }
+        if (NoticeRules.clears(n)) notifications.clear(short)
+    }
+
+    private fun upsertContact(c: Contact) = _state.update { s ->
+        s.copy(contacts = s.contacts.filterNot { it.short == c.short } + c)
+    }
+
+    private fun onEvent(e: JSONObject) {
+        when (e.optString("type")) {
+            "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
+            "contact.removed" -> {
+                val short = e.getJSONObject("contact").getString("short")
+                val copies = _state.value.history[short].orEmpty().filter { it.outgoing }.mapNotNull { it.file?.path }
+                _state.update { s ->
+                    s.copy(
+                        contacts = s.contacts.filterNot { it.short == short }, history = s.history - short,
+                        older = s.older - short, unread = s.unread - short,
+                    )
+                }
+                copies.forEach { Media.deleteSent(context, it) } // copies from before they had a folder per contact
+                Media.deleteSentTo(context, short)
+                notifications.clear(short)
+            }
+            "contact.presence" -> _state.update { s ->
+                val short = e.optString("contact")
+                s.copy(contacts = s.contacts.map { if (it.short == short) it.copy(online = e.optBoolean("online")) else it })
+            }
+            "chat.message" -> {
+                val m = Message.from(e.getJSONObject("message"))
+                upsert(m)
+                val unread = e.optInt("unread")
+                if (visible && open == m.contact) {
+                    markRead(m.contact)
+                } else {
+                    setUnread(m.contact, unread)
+                    NoticeRules.message(background.prefs.value, visible, m.contact, e.optString("name"), m.file != null, unread)?.let { notifications.show(it) }
+                }
+            }
+            "chat.read" -> setUnread(e.optString("contact"), e.optInt("unread"))
+            "chat.deleted" -> {
+                val short = e.optString("contact")
+                val id = e.optString("id")
+                setUnread(short, e.optInt("unread"))
+                // A copy of a file that was sent goes with its item; a received file stays.
+                _state.value.history[short]?.find { it.id == id && it.outgoing }?.file?.let { Media.deleteSent(context, it.path) }
+                _state.update { s -> s.copy(history = s.history + (short to s.history[short].orEmpty().filterNot { it.id == id })) }
+            }
+            "chat.sent", "chat.state" -> upsert(Message.from(e.getJSONObject("message")))
+            "file.offer" -> {
+                val o = Offer(e.optString("transfer"), e.optString("contact"), clean(e.optString("from")), clean(e.optString("name")), e.optLong("size"))
+                _state.update { s -> s.copy(offers = s.offers + o) }
+                NoticeRules.offer(background.prefs.value, visible, o.contact, o.from)?.let { notifications.show(it) }
+            }
+            "file.progress" -> {
+                val t = e.optString("transfer")
+                val p = Progress(e.optLong("done"), e.optLong("total"))
+                // One update per percent: a 100 MiB file sends ~1700 progress events.
+                if (_state.value.progress[t]?.percent != p.percent) _state.update { s -> s.copy(progress = s.progress + (t to p)) }
+            }
+            "file.done" -> _state.update { s -> s.copy(progress = s.progress - e.optString("transfer")) }
+            "file.failed" -> {
+                _state.update { s -> s.copy(progress = s.progress - e.optString("transfer")) }
+                // Outgoing failures show on their file item; an incoming one has no item to show it.
+                if (e.optString("direction") == "in" && !declined.remove(e.optString("transfer"))) notice("A file from a contact did not arrive.")
+            }
+        }
+    }
+}

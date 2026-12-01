@@ -14,10 +14,11 @@ import (
 // Presence is what this node knows about its own link to a contact: online while a libp2p connection to it is
 // open, direct or relayed. Nothing is announced to anyone (spec/local-api.md, contact.presence).
 
-// View is the API view of a contact: store.Contact.Public plus "online".
+// View is the API view of a contact: store.Contact.Public plus "online" and "unread".
 func (n *Node) View(c store.Contact) map[string]any {
 	v := c.Public()
 	v["online"] = n.online(c.Pub)
+	v["unread"] = n.unread(c.Pub)
 	return v
 }
 
@@ -45,14 +46,19 @@ func (p *presence) update(pid peer.ID) {
 	if !ok {
 		return
 	}
-	now := p.n.host.Network().Connectedness(pid) == network.Connected
+	p.record(pid, c.Short(), func() bool { return p.n.host.Network().Connectedness(pid) == network.Connected })
+}
+
+// record asks for the state and announces a change under one lock: updates run beside each other, and an older answer
+// must not be recorded, or announced, after a newer one.
+func (p *presence) record(pid peer.ID, short string, connected func() bool) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := connected()
 	prev, known := p.last[pid] // a contact is usually added over an open connection: the first sighting counts
-	changed := !known || prev != now
 	p.last[pid] = now
-	p.mu.Unlock()
-	if changed {
-		p.n.events.emit("contact.presence", Event{"contact": c.Short(), "online": now})
+	if !known || prev != now {
+		p.n.events.emit("contact.presence", Event{"contact": short, "online": now})
 	}
 }
 

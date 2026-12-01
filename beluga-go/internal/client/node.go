@@ -23,7 +23,17 @@ type NodeOptions struct {
 	Belugad string        // the belugad binary; "" looks next to the running program, then on $PATH
 	Args    []string      // extra belugad flags
 	Wait    time.Duration // how long to wait for the socket (default 30 s: a first start creates the identity)
+	// Passphrase opens a protected data directory whose key isn't in the keyring (ErrKey). It goes to the child's
+	// environment, never to its command line.
+	Passphrase string
 }
+
+// ExitKey is belugad's exit code when it can't open the data directory: the key that protects it is missing or wrong.
+const ExitKey = 3
+
+// ErrKey means belugad stopped with ExitKey. An app can ask for the passphrase (NodeOptions.Passphrase), or explain
+// how to restore from a backup. Nothing was changed.
+var ErrKey = errors.New("belugad can't open your data: the key is missing from the keyring, or the passphrase is wrong")
 
 // Node is a node an app uses. Started says the app launched it, so it should stop it on exit.
 type Node struct {
@@ -60,6 +70,9 @@ func EnsureNode(ctx context.Context, opt NodeOptions) (*Node, error) {
 	args := append([]string{"--data", opt.DataDir}, opt.Args...)
 	// The child outlives ctx (which only bounds the wait below); Stop ends it.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, args...) //nolint:gosec // our own binary, flags built here
+	if opt.Passphrase != "" {
+		cmd.Env = append(os.Environ(), "BELUGA_PASSPHRASE="+opt.Passphrase)
+	}
 	tail := &tailBuffer{max: 4096}
 	cmd.Stderr = tail
 	cmd.SysProcAttr = childAttr()
@@ -80,6 +93,9 @@ func EnsureNode(ctx context.Context, opt NodeOptions) (*Node, error) {
 	for {
 		select {
 		case <-n.done:
+			if cmd.ProcessState.ExitCode() == ExitKey {
+				return nil, fmt.Errorf("%w (%s)", ErrKey, n.lastError())
+			}
 			return nil, fmt.Errorf("belugad stopped: %s", n.lastError())
 		case <-ctx.Done():
 			n.Stop()

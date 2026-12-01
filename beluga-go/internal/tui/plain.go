@@ -252,7 +252,7 @@ func (p *plain) history() {
 	var r struct {
 		Messages []Message `json:"messages"`
 	}
-	if err := p.api.Call("chat.history", map[string]any{"contact": cur.Short}, &r); err != nil {
+	if err := p.api.Call("chat.history", map[string]any{"contact": cur.Short, "limit": 20}, &r); err != nil {
 		p.say("error: %v", err)
 		return
 	}
@@ -265,11 +265,7 @@ func (p *plain) history() {
 		if m.Outgoing {
 			who = "me"
 		}
-		state := ""
-		if m.Outgoing && m.State == "pending" {
-			state = " (waiting)"
-		}
-		p.say("[%s] %s: %s%s", time.UnixMilli(m.SentAtMS).Format("Jan 2 15:04"), who, clean(m.Text, false), state)
+		p.say("[%s] %s: %s%s", time.UnixMilli(m.SentAtMS).Format("Jan 2 15:04"), who, clean(m.Body(), false), m.StateNote())
 	}
 }
 
@@ -314,8 +310,15 @@ func (p *plain) file(arg string) {
 	name, to := filepath.Base(abs), cur
 	p.say("Sending %s to %s…", name, clean(to.Name, false))
 	go func() { // file.send waits for the transfer; the prompt stays usable meanwhile
-		if err := longCall(p.api, "file.send", map[string]any{"contact": to.Short, "path": abs}, nil); err != nil {
+		var r struct {
+			State string `json:"state"`
+		}
+		if err := longCall(p.api, "file.send", map[string]any{"contact": to.Short, "path": abs}, &r); err != nil {
 			p.say("Couldn't send %s: %v", name, err)
+			return
+		}
+		if r.State == "waiting" {
+			p.say("%s is offline. %s will go when they're back.", clean(to.Name, false), name)
 			return
 		}
 		p.say("Sent %s to %s.", name, clean(to.Name, false))

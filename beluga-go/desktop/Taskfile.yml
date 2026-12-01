@@ -1,6 +1,6 @@
 version: '3'
 
-# Beluga desktop app (Wails v3). `wails3 task <name>`; plan: localspace/plans/gui-research-and-plan.md.
+# Beluga desktop app (Wails v3). `wails3 task <name>`.
 # Linux, Windows and macOS (Android: phase D, a native app). Icons are generated from build/appicon.png.
 vars:
   APP_NAME: "beluga-desktop"

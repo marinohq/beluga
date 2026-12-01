@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/chacha20poly1305"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, registered as "sqlite"
@@ -24,7 +25,8 @@ var ErrWrongKey = errors.New("store: the database does not belong to this identi
 
 // Every row is sealed with ChaCha20-Poly1305 (no custom crypto). Lookup columns are HMAC-SHA256 values, so the file
 // shows no public keys, message IDs or invite secrets. What it does show: how many contacts, invites and messages
-// there are, their order, and which messages are still pending (docs/threat-model.md).
+// there are, their order, which messages are still pending, how many were deleted, and of how many received files the sender may
+// not know (docs/threat-model.md).
 const schema = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS contacts (id BLOB PRIMARY KEY, sealed BLOB NOT NULL);
@@ -38,6 +40,20 @@ CREATE TABLE IF NOT EXISTS messages (
 	sealed BLOB NOT NULL,
 	UNIQUE (conv, mid)
 );
+CREATE TABLE IF NOT EXISTS deleted (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	conv BLOB NOT NULL,
+	mid BLOB NOT NULL,
+	UNIQUE (conv, mid)
+);
+CREATE TABLE IF NOT EXISTS unheard (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	conv BLOB NOT NULL,
+	fid BLOB NOT NULL,
+	sealed BLOB NOT NULL,
+	UNIQUE (conv, fid)
+);
+CREATE INDEX IF NOT EXISTS deleted_conv ON deleted (conv, seq);
 CREATE INDEX IF NOT EXISTS messages_conv ON messages (conv, seq);
 CREATE INDEX IF NOT EXISTS messages_pending ON messages (pending) WHERE pending = 1;
 `
@@ -120,7 +136,9 @@ func openDB(ctx context.Context, dir string, k keys) (*sql.DB, error) {
 	// last commits but never corrupts the file; a lost outgoing message is still pending at its sender, and a resent
 	// one is deduplicated (ADR 0013). secure_delete overwrites deleted rows in the database; until a checkpoint the WAL
 	// may still hold them, sealed like every row. SQLite gives -wal and -shm the database file's mode (0600).
-	db, err := sql.Open("sqlite", "file:"+path+
+	// The path is part of a URI: these three would end it or be decoded, and SQLite would open another file.
+	uri := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
+	db, err := sql.Open("sqlite", "file:"+uri+
 		"?_pragma=busy_timeout(5000)&_pragma=secure_delete(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)

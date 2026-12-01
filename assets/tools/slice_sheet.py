@@ -5,7 +5,7 @@
 """Slice the Beluga brand sheet into emotes, icons, wordmark and glyphs.
 
 Usage (from beluga/):
-    uv run --script assets/tools/slice_sheet.py localspace/brand-source/beluga-emotes-sheet.jpg assets
+    uv run --script assets/tools/slice_sheet.py <sheet.jpg> assets
 
 Outputs (under <out>/):
     emotes/belu-*.png          transparent PNGs (color, de-fringed)

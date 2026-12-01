@@ -6,8 +6,201 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **A Balu for each contact** (desktop and Android): one of eight poses on one of seven colours, from the contact's short
+  ID, so it stays after a rename and is the same in both apps. Offline is paler with a hollow dot, beside the same words
+  as before. It is not proof of identity, and the verification screen doesn't show it.
+- **An app icon** (desktop and Android): Balu and his signal, drawn from our own emote, in place of the framework's
+  placeholder; also in notifications on Linux.
+- **One notification per contact on the desktop**, counting what arrived since you last read it ("3 new messages from
+  Bob") and changing at most every two seconds, instead of one per message.
+- **A picture on the desktop's locked screen**: Balu under water guarding the lock, with the key while it opens, in the
+  theme's colours and static.
+- **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
+  roles, `#rrggbb` values only, unknown keys refused, and a contrast gate (WCAG AA for text) every theme must pass.
+  31 themes: twelve new Beluga ones (below), Beluga light and dark, High contrast, Catppuccin, Nord, Gruvbox, Dracula, Tokyo Night,
+  Rosé Pine, Solarized, Everforest, Kanagawa and One Dark. The terminal app now draws from the same files.
+- **Theme picker on the desktop** (Settings > Appearance): one theme for light and one for dark, following the desktop
+  or fixed, with a preview, and the partner theme offered (Catppuccin Latte with Mocha). A change applies at once, as
+  CSS variables. New "Reduce motion" switch; "Compact layout" now tightens the conversation too.
+- **Desktop conversation:** day separators, one time per run of messages, short chats sit above the composer, a "new
+  messages" pill instead of a forced scroll, Rename and Remove in a menu, an error banner you can dismiss, hand-drawn
+  icons, a field that grows with its text. Short motion (message arrival, dialogs, menus, pictures), opacity and
+  transform only, off under reduced motion.
+- **Android conversation and accessibility:** the same layout rules as the desktop (day separators, runs, newest at the
+  bottom, "new messages" pill), icons with spoken names and 48 dp targets, announced errors and notices, notices that
+  don't block the screen, short motion that follows "remove animations".
+- **Twelve more Beluga themes**, six light and dark pairs (Blueprint, Woodcut, Linocut with Watercolour, Ink, Dusk and
+  Dawn, Lagoon), and **chat wallpapers** on the desktop and Android: six drawings of our own in the theme's colours,
+  Bubbles unless another or none is chosen (a saved "None" stays), static, with every text on its own plate. Message bubbles can be round, very round or square.
+- **Desktop settings in sections** (Appearance, You, Nearby, About), with the preview in view while choosing, usable
+  with the keyboard and down to 360 px. Bubbles, the selected row and lines now have a measured least difference from
+  what is behind them, in every theme. Messages push the conversation up as they arrive, and Balu says hello once, to
+  your first contact.
+- **Desktop at any size:** long names keep their place, the window works without sideways scrolling down to 320 px and
+  with 200 % text (the contact list becomes a rail), text runs in its own direction, the conversation scrolls from the
+  keyboard and keeps following new messages, and the keyboard never loses its place. Reduced motion now really means
+  none; a browser test checks it.
+- **Make your own theme** (desktop, Settings > Appearance): start from any theme and pick four colours; the rest
+  follows, with every colour open to change. What can't be read is said in plain words with a "Fix it", and isn't saved
+  until it can. Themes are files in the app's settings folder, checked on every load; a damaged or deleted one falls
+  back to Beluga's colours.
+- **Protecting this computer, in plain words** (desktop, on a Go node): what is locked and what is not
+  (files you send or receive are not), a recovery file that says it brings things back "up to when you saved it", and
+  a one-time code that stays on screen until "I wrote it down". Closing Settings or changing tabs loses neither the
+  work, a typed passphrase nor the code; if the window closes first, the next start says to save a new file. Only that
+  flag is stored, never the code. A first run on an unprotected computer offers it once. If the key can't be had at
+  start, the window says so and offers "Try again", a passphrase and the way back in, instead of an error.
+- **Older messages on the desktop and Android**: the next page comes by itself near the top and
+  what you are reading stays in place; "Show older messages" does the same from the keyboard.
+- **Long conversations open at once on the desktop:** the last 200 messages are drawn first, the rest as you reach it
+  (longest frame with 1000 messages in Chromium: opening 133 → 33 ms, switching 100 → 17 ms). No recovery file is made
+  when Beluga couldn't remind you of its code, a settings error says what is wrong instead of naming a folder, and a
+  name nobody could see (only accents or invisible characters) shows as the contact's ID.
+- **Theme picker on Android** (Settings > Appearance): the same themes and choices; dialogs, menus and the status-bar
+  icons follow the theme too.
+- **Files are part of the conversation** (local API, both nodes): every file sent or received becomes a *file item*
+  in the chat history (`Message.file`: name, size, media type, local path), in order with the messages, kept across
+  restarts in the Go store (and in backups). Outgoing files go `sending` → `delivered`; a file whose contact is
+  offline, or whose transfer broke, is `waiting` and **goes by itself when the contact shows up**, like a pending
+  message (`file.send` answers `state: "waiting"` instead of an error). Only a declined file, a file that is gone or
+  one that broke 5 times ends `failed`; the new `file.retry` sends a waiting or failed one now, as the same item. Before this, a sent picture left no trace in the chat on
+  either side: the phone showed a pop-up with a folder path users can't open, the desktop a transfer row.
+- **Pictures inline** on the desktop and on Android, with a full-window viewer (pinch-zoom on Android), progress
+  inside the bubble, Retry on a failed send, "Show in folder" (desktop) and Open/Share (Android). The desktop serves
+  pictures to its webview from a checked route: only files it was told about, only when the bytes are JPEG, PNG,
+  GIF or WebP (never SVG), and the page never learns a path.
+- **Android sends photos without their metadata:** JPEG, PNG, WebP and (Android 9+) HEIC are resized to 2048 px on the long edge
+  and re-encoded, which drops EXIF (location, camera, time). Picking a file no longer copies it on the main thread,
+  and leaving the chat no longer stops a send.
+- **Android runs in the background and notifies:** a foreground service (type `specialUse`, on by default, Settings can
+  turn it off) keeps the one node running with the window closed; notifications say who wrote, never what (on a locked
+  screen not even who, if the phone hides sensitive notifications there); the switches are in Settings, which says so when
+  the phone blocks notifications; unread counts survive a restart; starting with the phone is opt-in. Not measured on a phone yet.
+- **Unread counts, deleting and search** (local API, both nodes; nothing on the wire): `Contact.unread` and `chat.read` keep
+  what the user has seen in the node, so counts survive a restart and agree between apps; `chat.delete` removes a message
+  from this device only; `chat.search` finds text and file names without an index in plain text. Events `chat.read` and
+  `chat.deleted`. The terminal app uses the counts.
+
+### Security
+
+- **New installs are encrypted by default** (Go; ADR 0017): belugad makes a random key on first start, keeps it in the
+  system keyring and encrypts the identity, contacts and history with it, without a question. The key goes only
+  where it is known to survive a logout: the Keychain, the Credential Manager, or an unlocked login or default collection
+  of GNOME Keyring, KWallet or KeePassXC, and nothing asks to unlock one just because Beluga starts. Without such a keyring
+  it starts as before and says so (`node.info`: `protection`, `keyring_available`, `backup_made`). Existing installs
+  change only on request: `beluga protect` or `identity.protect`, crash-safe, with a keyring key or a passphrase. A lost
+  key is a plain error (belugad exits with 3), never a new identity; so is a missing identity file next to a store.
+  The desktop app gets the calls for it (protect, recovery file, unlock) and starts even when the key is missing, to say
+  so; the screens follow. `BELUGA_KEYRING=off` keeps tests and containers away from the keyring.
+
+- **Go 1.26.11** in every module, the CI, the dev container and the release image: closes 24 known vulnerabilities in
+  code the node calls (standard library, 27 → 3). CI now fails on any new one (`make vulncheck`); the three left come with
+  go-libp2p's dependencies and are listed with the reason in `beluga-go/vulncheck.sh`.
+
+### Fixed
+
+- **Python: a waiting message could go 30 seconds late** when its contact came back just as an attempt at the old address
+  failed.
+- **Python hole punching could miss a connection that came early**: the side that says when to start wasn't watching for
+  it yet, so the punch failed and the file went through the relay.
+- **A data folder with `#`, `?` or `%` in its path** (Go node): the database was opened at another path, possibly outside
+  the folder, and two such folders could share one. A node kept in such a folder starts with an empty database now; the
+  old file is where the path was cut off.
+- **A contact who went offline could stay shown as online** when a connection opened and closed at once (Go node): the
+  later of two updates was not always the one kept.
+- **Desktop: unread counts are the node's and survive a restart**, and a message counts as read only in an open, loaded
+  conversation while someone looks at the window; one that arrives in a hidden window or behind another one stays unread.
+- **Desktop: Accept can't be hit by accident.** For half a second after the list of files moves for any reason but your
+  own answer, a click on Accept does nothing: a new offer, or an older one that it pushes up, can't land under the pointer.
+- **Desktop: programs are pointed out** in an offer ("Only accept files you expect."): also scripts, shortcuts, disk images
+  and documents with macros, and names that hide their ending behind dots, spaces or invisible characters.
+- **Desktop on a Python node claims no protection:** that node encrypts only its identity file and exports no backup, so
+  the Protection card, the first-run line and the recovery reminder stay hidden there.
+- **Desktop:** a failed transfer can be dismissed; a message waiting for someone who is online says "Waiting to be sent";
+  no crash without a notification service; the log keeps following when several offers come at once; the window opens in
+  the colour of the chosen theme.
+- **Android:** turning "Keep running in the background" off also stops the start with the phone.
+- **Python: a path that can't be one no longer cuts the local connection** (`share.set`, `file.send`: NUL, half a
+  surrogate pair, an unknown `~user`), and a file whose name isn't UTF-8 is refused instead of waiting forever.
+- **Desktop: a locked keyring that nobody answers no longer keeps the window from opening** (Go). belugad asked twice and
+  took 40 s, longer than the app waits; now it asks once, gives up after 20 s, and the app offers the passphrase. Ending
+  belugad meanwhile works at once. Also: a key left behind by an interrupted protect no longer shuts out a passphrase that
+  was set and remembered later, and `node.info` answers while `identity.protect` waits for the keyring.
+- **Desktop: the keyboard keeps its place** when what was used goes away (an answered offer, a dismissed message, a
+  dialog that is done), and opening a chat is ready to write.
+- **Desktop: messages stay in the order they arrived.** The list followed the sender's clock, so one message dated 2100
+  stayed below everything, and later ones landed out of view above it.
+- **Desktop: a settings file with values of the wrong type** made every later save fail. It is now kept aside as
+  `desktop.toml.broken`, and a file from a newer Beluga is left alone whatever it holds.
+- **Desktop: the smallest window with 200 % text** no longer squeezes the conversation away or pushes the send button
+  out of view; every control can be reached there and down to 320 px.
+- **Desktop: a draft stays with its contact.** Text typed to one contact stayed in the field when another conversation
+  was opened, and Enter sent it there.
+- **Desktop: labels that vanished.** "Accept" on a file offer and "Fix all" in the theme editor were drawn in the colour
+  of their own background in every theme, and "Remove" lost its label under the pointer. A browser test now measures
+  every text and icon on screen against the pixels behind it, in all 31 themes, plain and over each wallpaper, at rest
+  and under the pointer.
+- **Go: a message the receiver couldn't store is no longer acknowledged.** The node ACKed a chat message even when
+  writing it to the store failed (disk full, database error), so the sender showed "Delivered" for a message that
+  was lost. Now there is no ACK, and the sender keeps it pending and sends it again.
+- **Go: sending to a contact no longer hangs while older messages to them are still going out.** `chat.send` waited
+  for the whole running retry (up to a minute) instead of answering "pending" within its 10 s; the running retry now
+  also takes the new message along.
+- **A message can no longer fall off the retry schedule** (Go) when its sender gave up waiting just as the running
+  retry ended; a long retry round now ends on time, and waiting files go even if an ACK could not be recorded.
+- **A file is no longer sent twice** (both nodes) when "try now" delivers it while a round of automatic retries still
+  holds it as waiting. Python: a cancelled send leaves the file waiting instead of "sending" forever.
+- **Terminal app:** an incoming file is announced once, as "X sent a file", instead of also as a message without words.
+- **A contact could hang the receiving node with a long file name** (both nodes): a second file whose name left no room
+  for " (1)" kept a processor busy until restart. Names are now cut on a character, and the search for a free one ends.
+- **Files with the same name arriving together no longer overwrite each other** (both nodes), and saving works on
+  Windows, where the finished file was renamed while still open.
+- **"Delivered" now means saved, for files too** (both nodes): the receiver confirmed a file before writing it under its
+  name and recording it, so a full disk or a vanished folder lost a file its sender saw as delivered. Now nothing is
+  confirmed and nothing stays behind, and the sender sends it again. A resend after a lost confirmation makes no copy,
+  also across a restart of the receiver: files whose sender didn't end the stream in good order are remembered for 7 days
+  (Go: in the encrypted store). Sending the same file again after a clean end still makes a second one. A copy is
+  still possible in two short moments (a program killed right then), which spec §5.3 names.
+- **One message can no longer shut a conversation for good** (both nodes, apps): a contact can send any number as a
+  message's time, and one far in the future, or above 2^63, could not be read or shown by the apps. Times are now bounded
+  to the year 9999 when they arrive and when older messages are read, and so are the numbers in shared folder listings.
+- **A long conversation can be opened again** (both nodes and all socket clients): an answer above 1 MiB (64 messages of
+  16 KB, or 12 hostile ones) could not be read and left the app's connection out of step, so later sends reported errors.
+  `chat.history` now answers in pages of at most 900 KiB (`before`, `limit`, `more`), a node never sends a line above
+  the limit, and clients skip an oversize answer and reconnect after a broken one.
+- **Android:** an error without a message bubble is shown instead of lost; a missing file is recognised by error code; camera
+  names (which carry the capture time) are replaced on re-encoded photos; names are cut without breaking characters; a
+  picked file can no longer fill the phone; removing a contact deletes the copies of files sent to them; received files
+  go to the app's internal storage (Android 8–10 let other apps read the old place); message text loses direction
+  overrides; turning the phone no longer opens an invite link again. First JVM unit tests.
+- **Go: strangers no longer learn local addresses or the build.** Anyone who connected could read the node's Wi-Fi, Tailscale
+  and virtual-machine addresses and its exact build (libp2p identify). It now announces public addresses and the name
+  `beluga`; contacts get the local addresses as before, and a connected contact is told them at once (HINTS), so a
+  friend whose address on the LAN changed is still found.
+- **Names in addresses are never looked up** (both nodes): an invite or a contact could make your node ask a DNS server
+  of their choice. Hints are IP addresses; the hidden `--advertise` option takes `IP:PORT`.
+- **Desktop:** a dark window no longer flashes white before the page draws.
+- **Unanswered large files no longer hold up other files** (both nodes): two offers waiting for an answer took both of a
+  contact's transfer slots, so even a one-byte file was refused as "declined". Offers now wait without a slot, and busy
+  or short of disk space means "later" instead of "declined": the file waits and goes by itself.
+- **A contact can't fill the disk with messages** (both nodes): a budget per contact and a disk reserve; messages above
+  it wait on the sender's side.
+- **One node per data folder** (both nodes): a second one used to take the first one's socket away. It now stops with an
+  error. Parts of interrupted transfers are removed at the next start.
+- **A removed contact stays removed** (both nodes): transfers and messages that were on their way no longer put it back on
+  the retry schedule or leave a row in the store.
+- **A declined file is no longer mistaken for a broken transfer:** the receiver used to reset the stream right after
+  declining, which could overtake the answer; it now closes it, so the sender reads "declined".
+- **Android:** failed messages no longer read "Delivered"; the system Back gesture from a chat no longer breaks its
+  unread count; two picked files with the same name no longer overwrite each other.
+
 ### Changed
 
+- **A file's media type is the same on every system** (both nodes): `File.mime` comes from one small table in
+  `spec/local-api.md` instead of the platform's MIME database, where Go and Python (and Linux and Windows) disagreed
+  on `.heic`, `.gz` and others. Local API only.
 - **Shell scripts are POSIX sh** outside the testbed (the desktop e2e runner, the AppImage builder, the package hooks),
   with `#!/usr/bin/env bash` shebangs, or `#!/bin/sh` where bash may be missing; CI enforces it with
   `shellcheck --shell=sh` plus a shebang check. The testbed evaluation scripts stay Bash for now.
@@ -47,6 +240,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Android app (`beluga-android/`, first version):** a Jetpack Compose app with the Go node inside, built with
+  gomobile from `beluga-go/mobile`. It calls the local API's methods in-process (`api.Dispatch`). Screens: welcome,
+  contacts with presence, chat, invite (QR + share), add (also from a tapped `beluga://invite/` link), verify, rename,
+  remove, files. The identity passphrase is random and sealed by the Android Keystore; no cloud backup. Not yet:
+  background service, notifications, QR scanning, Bluetooth.
+- **Design system** (`assets/brand/system.css`, `system.json`, `design-system.md`): font roles (Belu Hand only for
+  text the app writes), a type scale, spacing and radii, shared by the desktop app, the docs site and the Android app.
+- **Desktop app, first run and Settings (G4):** a fresh install opens on two welcome screens (your name, then
+  a first invite or link; both can be skipped). A Settings dialog sets your name, the **Nearby** switch and the
+  appearance (light/dark/system, two brand accents, three text sizes, a compact contact list; kept in
+  `desktop.toml` next to `tui.toml`). A contact can be renamed (only you see the name). The empty screens show Balu.
+- **Local API (both nodes):** `contact.rename` gives a contact a local name. `nearby.get` and `nearby.set` turn
+  Bluetooth nearby mode on or off while the node runs, and the node remembers the choice (`--nearby` still turns it
+  on at start).
 - **Desktop app `beluga-desktop`** (Wails v3 + Svelte 5, `beluga-go/desktop/`; milestones G1–G2 of the GUI plan): a
   local-API client like the TUI, on the Go or the Python node. It attaches to the node running for the data directory
   or starts `belugad` itself and stops it on exit (also on SIGTERM; on Linux the kernel stops it if the app dies).
@@ -87,7 +294,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (one address: 255 characters, about 40 rows), and falls back to quarter blocks in narrow windows.
 - **TUI dialogs never trap you:** clicking outside a dialog closes it and does what was clicked; F1–F5 switch straight
   to another dialog. A previewed theme stays for the session; a file offer you click away from keeps waiting.
-- **Terminal app `beluga-tui`** (Go, Bubble Tea v2; milestone 1 of `localspace/plans/tui-research-and-plan.md`): a
+- **Terminal app `beluga-tui`** (Go, Bubble Tea v2): a
   client of the local API, so it drives the Go and the Python node. Contacts with unread counts and verified marks,
   conversations with day separators and "(waiting)" for pending messages, a composer (Enter sends, Alt+Enter or
   Shift+Enter for a new line), live updates from the event stream. Text from contacts is stripped of escape
@@ -209,6 +416,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The website builds from a fresh checkout:** ten Balu drawings its pages use were in no commit, and the sync script
+  copied into a folder that only exists after a first build.
 - The desktop AppImage builder quoted the glob in its final rename, so the AppImage was never renamed.
 - Three lines in `beluga-py/scripts/gen_vectors.py` broke ruff's line limit (the Python CI job would fail); the
   vectors are unchanged.

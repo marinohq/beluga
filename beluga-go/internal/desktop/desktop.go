@@ -1,8 +1,8 @@
 // Package desktop is the logic of the Beluga desktop app (beluga-go/desktop, Wails): the few actions its screens
 // need, each checking its arguments, and the node's events turned into UI events. It does not import Wails, so it is
-// tested here with a fake node; the Wails module only binds these methods. Plan: localspace/plans/gui-research-and-plan.md.
+// tested here with a fake node; the Wails module only binds these methods.
 //
-// Security (plan §4): the frontend gets no generic "call any API method"; every string a contact controls is cleaned
+// Security: the frontend gets no generic "call any API method"; every string a contact controls is cleaned
 // (client.Clean) before it reaches the webview, which renders it as text only.
 package desktop
 
@@ -10,9 +10,12 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
@@ -27,12 +30,20 @@ const (
 	Stopped   = "node.stopped"
 )
 
+// goNode is node.info "impl" of the Go node.
+const goNode = "beluga-go"
+
 var shortRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // Info is this node, for the window title and the "you" label.
 type Info struct {
 	Name  string `json:"name"`
 	Short string `json:"short"`
+	Impl  string `json:"impl"`
+	// What encrypts the node's data (local-api.md "Protection"): "keyring", "passphrase", "none", or KeyMissing.
+	Protection       string `json:"protection"`
+	KeyringAvailable bool   `json:"keyring_available"`
+	BackupMade       bool   `json:"backup_made"`
 }
 
 // Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
@@ -42,6 +53,8 @@ type Event struct {
 	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
 	Online  bool            `json:"online,omitempty"`
 	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
+	ID      string          `json:"id,omitempty"`      // chat.deleted
+	Unread  int             `json:"unread"`            // chat.message, chat.read, chat.deleted: the contact's count now
 	Name    string          `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
 	Error   string          `json:"error,omitempty"`   // node.stopped, file.error
 
@@ -60,20 +73,32 @@ type Event struct {
 type Service struct {
 	API        client.API
 	Emit       func(name string, data any)
-	Notify     func(title, body string)
+	Notify     func(id, title, body string) // the same id again replaces it
 	Focused    func() bool
 	OpenFolder func(path string) error
+	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
+	SettingsPath string
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
+	files     files
+	notes     notes
 }
 
 func (s *Service) Info() (Info, error) {
 	var r Info
 	if err := s.API.Call("node.info", nil, &r); err != nil {
+		if errors.Is(err, client.ErrKey) {
+			return Info{Protection: KeyMissing}, nil
+		}
 		return Info{}, err
 	}
 	r.Name = client.Clean(r.Name, false)
+	// The app's words say that messages are locked and a recovery file brings them back. That is the Go node: the Python
+	// one encrypts only its identity file and exports no backup, so the app claims and offers nothing.
+	if r.Impl != goNode {
+		r.Protection, r.KeyringAvailable, r.BackupMade = "", false, false
+	}
 	return r, nil
 }
 
@@ -97,19 +122,14 @@ func (s *Service) History(short string) ([]client.Message, error) {
 	if !shortRe.MatchString(short) {
 		return nil, errors.New("not a contact ID")
 	}
-	var r struct {
-		Messages []client.Message `json:"messages"`
-	}
-	if err := s.API.Call("chat.history", map[string]any{"contact": short}, &r); err != nil {
+	ms, err := client.History(s.API, short)
+	if err != nil {
 		return nil, err
 	}
-	for i := range r.Messages {
-		r.Messages[i].Text = client.Clean(r.Messages[i].Text, true)
+	for i := range ms {
+		s.track(&ms[i])
 	}
-	if r.Messages == nil {
-		r.Messages = []client.Message{}
-	}
-	return r.Messages, nil
+	return ms, nil
 }
 
 // Send sends a message. A contact who is offline is not an error: the message stays pending (spec/local-api.md).
@@ -130,7 +150,7 @@ func (s *Service) Send(short, text string) (client.Message, error) {
 	if err := s.API.Call("chat.send", map[string]any{"contact": short, "text": text}, &m); err != nil {
 		return client.Message{}, err
 	}
-	m.Text = client.Clean(m.Text, true)
+	s.track(&m)
 	return m, nil
 }
 
@@ -146,6 +166,13 @@ func (s *Service) Forward(ev client.Events) {
 		e, ok := convert(raw)
 		if !ok {
 			continue
+		}
+		if e.Message != nil {
+			s.track(e.Message)
+		}
+		if e.Type == "contact.removed" && e.Contact != nil {
+			s.files.drop(e.Contact.Short)
+			s.notes.read(e.Contact.Short)
 		}
 		if e.Type == "file.done" && e.Direction == "in" {
 			if p, _ := raw["path"].(string); p != "" {
@@ -168,6 +195,9 @@ func convert(raw map[string]any) (Event, bool) {
 		if !decode(raw["contact"], &c) {
 			return e, false
 		}
+		if !shortRe.MatchString(c.Short) {
+			return e, false
+		}
 		cleanContact(&c)
 		e.Contact = &c
 	case "contact.presence":
@@ -178,13 +208,20 @@ func convert(raw map[string]any) (Event, bool) {
 		}
 	case "chat.message", "chat.sent", "chat.state":
 		var m client.Message
-		if !decode(raw["message"], &m) {
+		if !decode(raw["message"], &m) || !shortRe.MatchString(m.Contact) {
 			return e, false
 		}
-		m.Text = client.Clean(m.Text, true)
-		e.Message = &m
+		e.Message = &m // Forward cleans it (track)
 		name, _ := raw["name"].(string)
-		e.Name = client.Clean(name, false)
+		e.Name = cleanName(name)
+		e.Unread = int(num(raw["unread"]))
+	case "chat.read", "chat.deleted":
+		e.Short, _ = raw["contact"].(string)
+		e.ID, _ = raw["id"].(string)
+		e.Unread = int(num(raw["unread"]))
+		if !shortRe.MatchString(e.Short) || (t == "chat.deleted" && !idRe.MatchString(e.ID)) {
+			return e, false
+		}
 	case "file.offer", "file.started", "file.progress", "file.done", "file.failed":
 		e.Transfer, _ = raw["transfer"].(string)
 		if !transferRe.MatchString(e.Transfer) {
@@ -195,9 +232,12 @@ func convert(raw map[string]any) (Event, bool) {
 			e.Direction = "in"
 		}
 		e.Short, _ = raw["contact"].(string)
+		if e.Short != "" && !shortRe.MatchString(e.Short) { // a small file names its sender only when it is done
+			return e, false
+		}
 		name, _ := raw["name"].(string)
 		from, _ := raw["from"].(string)
-		e.Name, e.From = client.Clean(name, false), client.Clean(from, false)
+		e.Name, e.From = client.Clean(name, false), cleanName(from)
 		e.Size, e.Done, e.Total = num(raw["size"]), num(raw["done"]), num(raw["total"])
 	default:
 		return e, false
@@ -206,17 +246,94 @@ func convert(raw map[string]any) (Event, bool) {
 }
 
 // notify shows a system notification for a new message or a file offer while the window is in the background.
-// Like the TUI's default it names the contact, never the text (plan §6): notifications show on the lock screen.
+// Like the TUI's default it names the contact, never the text: notifications show on the lock screen. A contact
+// has one notification for what arrived since it was last read, at most one change every noteEvery.
 func (s *Service) notify(e Event) {
 	if s.Notify == nil || (s.Focused != nil && s.Focused()) {
 		return
 	}
 	switch e.Type {
 	case "chat.message":
-		s.Notify("New message from "+cmp.Or(e.Name, "a contact"), "")
+		s.notes.add(s.Notify, e)
 	case "file.offer":
-		s.Notify(cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
+		s.Notify("offer-"+e.Transfer, cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
 	}
+}
+
+const noteEvery = 2 * time.Second
+
+// notes are the open notifications about messages, by contact.
+type notes struct {
+	mu sync.Mutex
+	by map[string]*note // guarded by mu
+}
+
+type note struct {
+	name            string
+	messages, files int
+	last            time.Time
+	waiting         bool // a change will be shown later
+}
+
+func (n *note) title() string {
+	name := cmp.Or(n.name, "a contact")
+	switch {
+	case n.messages == 0 && n.files == 1:
+		return cmp.Or(n.name, "A contact") + " sent you a file"
+	case n.messages == 0:
+		return fmt.Sprintf("%d files from %s", n.files, name)
+	case n.messages+n.files == 1:
+		return "New message from " + name
+	}
+	return fmt.Sprintf("%d new messages from %s", n.messages+n.files, name)
+}
+
+func (ns *notes) add(show func(id, title, body string), e Event) {
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	if ns.by == nil {
+		ns.by = map[string]*note{}
+	}
+	key := ""
+	if e.Message != nil {
+		key = e.Message.Contact
+	}
+	n := ns.by[key]
+	if n == nil {
+		n = &note{}
+		ns.by[key] = n
+	}
+	n.name = e.Name
+	if e.Message != nil && e.Message.File != nil {
+		n.files++
+	} else {
+		n.messages++
+	}
+	if n.waiting {
+		return
+	}
+	if wait := noteEvery - time.Since(n.last); wait > 0 {
+		n.waiting = true
+		time.AfterFunc(wait, func() {
+			ns.mu.Lock()
+			defer ns.mu.Unlock()
+			n.waiting = false
+			if ns.by[key] == n { // not read meanwhile
+				n.last = time.Now()
+				show("chat-"+key, n.title(), "")
+			}
+		})
+		return
+	}
+	n.last = time.Now()
+	show("chat-"+key, n.title(), "")
+}
+
+// read forgets what a contact's notification counted.
+func (ns *notes) read(contact string) {
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	delete(ns.by, contact)
 }
 
 // num reads a JSON number (float64 after decoding) as an int64; anything else is 0.
@@ -228,7 +345,19 @@ func num(v any) int64 {
 	return int64(f)
 }
 
-func cleanContact(c *client.Contact) { c.Name = client.Clean(c.Name, false) }
+func cleanContact(c *client.Contact) { c.Name = cleanName(c.Name) }
+
+// cleanName is a contact's name as it may be shown: "" for one that draws nothing (only spaces, accents that sit on no
+// letter, invisible characters), so the window and the notifications say something that can be seen instead.
+func cleanName(s string) string {
+	s = client.Clean(s, false)
+	for _, r := range s {
+		if !unicode.In(r, unicode.M, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point) && r != 0x2800 && r != 0xFFFC && r != 0xFFFD {
+			return s
+		}
+	}
+	return ""
+}
 
 // decode turns an event's JSON object (already a map) into a typed value.
 func decode(v any, out any) bool {

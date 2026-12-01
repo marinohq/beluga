@@ -9,9 +9,11 @@ name: beluga-testbed
 
 # Every node pins the options it is measured with, so the 2026-11-20 results stay reproducible after the defaults
 # pass turned the DHT, relaying for contacts and Python's attaching on (ADR 0011). Profiles that need them say so.
+# BELUGA_KEYRING=off: a test never touches a keyring, so these nodes are unprotected, as before.
 # The LAN pairs accept files up to 256 MiB unasked: bench.sh sends 64 MiB ones with nobody there to say yes (§5.3).
 x-go: &go
   image: localhost/beluga-go:testbed
+  environment: { BELUGA_KEYRING: "off" }
   command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "off", "--auto-accept", "268435456"]
   networks: [lan_a]
 
@@ -65,6 +67,7 @@ services:
       home_c: { ipv4_address: 10.89.10.10 }
   go-c: # not merged from x-go: network_mode can't be combined with the shared networks list
     image: localhost/beluga-go:testbed
+    environment: { BELUGA_KEYRING: "off" }
     command: ["--data", "/tmp/beluga", "--dht=false", "--lan=false", "--relay", "off"]
     container_name: go-c
     profiles: [nat]
@@ -112,6 +115,7 @@ services:
     networks: { wan: { ipv4_address: 11.89.20.22 } }
   go-x:
     image: localhost/beluga-go:testbed
+    environment: { BELUGA_KEYRING: "off" }
     container_name: go-x
     profiles: [p3]
     pull_policy: never
@@ -210,7 +214,7 @@ services:
     profiles: [nat2]
     pull_policy: never
     command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--listen", "/ip4/0.0.0.0/tcp/7411", "--listen", "/ip4/0.0.0.0/udp/7411/quic-v1"]
-    environment: { GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
+    environment: { BELUGA_KEYRING: "off", GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
     network_mode: "service:home-c"
     depends_on: [home-c]
   go-p2: &behind_d
@@ -219,7 +223,7 @@ services:
     profiles: [nat2]
     pull_policy: never
     command: ["--data", "/tmp/beluga", "--behind-nat", "--dht=false", "--lan=false", "--relay", "off", "--upnp=false", "--listen", "/ip4/0.0.0.0/tcp/7411", "--listen", "/ip4/0.0.0.0/udp/7411/quic-v1"]
-    environment: { GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
+    environment: { BELUGA_KEYRING: "off", GOLOG_LOG_LEVEL: "${GOLOG:-error}" }  # e.g. GOLOG=p2p-holepunch=debug
     network_mode: "service:home-d"
     depends_on: [home-d]
   go-q1:

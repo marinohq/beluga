@@ -14,3 +14,4 @@ build/darwin/Assets.car
 build/windows/icon.ico
 build/windows/*.syso
 build/darwin/dmg-*
+/desktop

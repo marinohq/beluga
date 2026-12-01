@@ -43,6 +43,7 @@ func circuitHint(t *testing.T, c, r *Node) string {
 // onlyThrough makes a know c solely by hint, and drops any direct connection between them.
 func onlyThrough(t *testing.T, a, c *Node, hint string) {
 	t.Helper()
+	disconnect(t, a, c) // first: a connected contact may still send its HINTS
 	rec, ok := a.store.Get(c.id.PublicKey())
 	if !ok {
 		t.Fatal("c is not a's contact")
@@ -52,7 +53,6 @@ func onlyThrough(t *testing.T, a, c *Node, hint string) {
 		t.Fatal(err)
 	}
 	cpid, _ := p2p.PeerIDFromPub(c.id.PublicKey())
-	_ = a.host.Network().ClosePeer(cpid)
 	a.host.Peerstore().ClearAddrs(cpid)
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/filex"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
@@ -19,6 +20,14 @@ type Entry struct {
 	Dir   bool   `json:"dir"`
 	Size  uint64 `json:"size"`
 	MTime uint64 `json:"mtime"`
+}
+
+// maxJSONInt is the largest number that every JSON reader gets right.
+const maxJSONInt = 1<<53 - 1
+
+// entry bounds the numbers that a contact sent to what an app can read and show.
+func entry(name string, dir bool, size, mtime uint64) Entry {
+	return Entry{Name: name, Dir: dir, Size: min(size, maxJSONInt), MTime: min(mtime, store.MaxSentAtMS/1000)}
 }
 
 // ShareSet shares dir read-only (spec/app-protocol.md §5.4), or stops sharing when dir is nil.
@@ -100,7 +109,7 @@ func (n *Node) ShareStat(ctx context.Context, ref, path string) (Entry, error) {
 	if err != nil {
 		return Entry{}, shareErr(err)
 	}
-	return Entry{Name: st.Name, Dir: st.Dir, Size: st.Size, MTime: st.MTime}, nil
+	return entry(st.Name, st.Dir, st.Size, st.MTime), nil
 }
 
 // ShareList lists up to 64 entries of a directory in a contact's shared folder.
@@ -116,7 +125,7 @@ func (n *Node) ShareList(ctx context.Context, ref, path string, offset uint64) (
 	}
 	entries := make([]Entry, len(page.Entries))
 	for i, e := range page.Entries {
-		entries[i] = Entry{Name: e.Name, Dir: e.Dir, Size: e.Size, MTime: e.MTime}
+		entries[i] = entry(e.Name, e.Dir, e.Size, e.MTime)
 	}
 	return map[string]any{"entries": entries, "more": page.More}, nil
 }
@@ -135,7 +144,7 @@ func (n *Node) ShareGet(ctx context.Context, ref, path string) (map[string]any, 
 	saved, offer, err := filex.GetRemote(s, path, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) { // saved is what counts here
 		if _, ok := errors.AsType[*filex.ShareFailed](err); !ok {
 			n.events.emit("file.failed", Event{"transfer": tid, "direction": "in"})
 		}

@@ -8,6 +8,9 @@
 "area: desktop":
   - changed-files:
       - any-glob-to-any-file: ["beluga-go/desktop/**", "beluga-go/internal/desktop/**", "beluga-go/internal/client/**"]
+"area: android":
+  - changed-files:
+      - any-glob-to-any-file: ["beluga-android/**", "beluga-go/mobile/**"]
 "area: tui":
   - changed-files:
       - any-glob-to-any-file: ["beluga-go/internal/tui/**", "beluga-go/cmd/beluga-tui/**"]

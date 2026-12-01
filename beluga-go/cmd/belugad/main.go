@@ -10,14 +10,15 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
-	"github.com/zalando/go-keyring"
-
 	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/keyring"
+	"github.com/marinohq/beluga/beluga-go/internal/keyring/system"
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
@@ -34,8 +35,16 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		slog.Error("belugad exited", "err", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+// exitCode tells a client that started belugad why it stopped: client.ExitKey when the data can't be opened.
+func exitCode(err error) int {
+	if errors.Is(err, keyring.ErrKeyMissing) || errors.Is(err, identity.ErrPassphrase) {
+		return client.ExitKey
+	}
+	return 1
 }
 
 func run(ctx context.Context, args []string) error {
@@ -79,31 +88,52 @@ func run(ctx context.Context, args []string) error {
 	if len(listen) == 0 {
 		listen = p2p.DefaultListen
 	}
-	var near nearby.Transport
+	if *btChannel < 1 || *btChannel > 30 {
+		return errors.New("--bt-channel must be 1-30")
+	}
+	// newNearby builds the transport when the user turns nearby mode on (flag at start, nearby.set later).
+	var newNearby func() nearby.Transport
 	switch {
 	case *nearbyTCP != "":
-		near = &nearby.TCP{Addr: *nearbyTCP, Advertise: *nearbyAdv}
-	case *useNearby:
-		if *btChannel < 1 || *btChannel > 30 {
-			return errors.New("--bt-channel must be 1-30")
-		}
-		near = &nearby.RFCOMM{Channel: uint8(*btChannel)} //nolint:gosec // checked above
+		newNearby = func() nearby.Transport { return &nearby.TCP{Addr: *nearbyTCP, Advertise: *nearbyAdv} }
+	case nearby.Supported:
+		newNearby = func() nearby.Transport { return &nearby.RFCOMM{Channel: uint8(*btChannel)} } //nolint:gosec // checked above
+	}
+	var near nearby.Transport
+	if (*useNearby || *nearbyTCP != "") && newNearby != nil {
+		near = newNearby()
+	} else if *useNearby {
+		return nearby.ErrUnsupported
 	}
 	pass, err := passphrase(*passFile)
 	if err != nil {
 		return err
 	}
-	if pass, err = keyringPassphrase(*data, pass, *remember, *forget); err != nil {
+	// First of all: two nodes starting at once must not both make a key here, and the second must not touch the socket.
+	lock, err := node.LockDataDir(*data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	kr := osKeyring()
+	key, err := resolveKey(ctx, kr, *data, pass, *remember, *forget)
+	if ctx.Err() != nil {
+		return nil // told to stop while the keyring was asking the user
+	}
+	if err != nil {
 		return err
 	}
 	if *restore != "" {
-		if err := restoreBackup(ctx, *data, *restore, pass); err != nil {
+		if err := restoreBackup(ctx, *data, *restore, key.Passphrase); err != nil {
 			return err
 		}
 	}
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
-		DataDir: *data, Listen: listen, Downloads: *downloads, Passphrase: pass, LAN: *lan, DHT: *useDHT,
+		DataDir: *data, Listen: listen, Downloads: *downloads, Passphrase: key.Passphrase, LAN: *lan, DHT: *useDHT,
 		PortMap: *upnp, RelayService: *relay, BehindNAT: *behindNAT, NoHolePunch: !*holePunch, Nearby: near,
+		NewNearby:  newNearby,
+		Lock:       lock,
+		Protection: key.Source, Keyring: kr, KeyringAvailable: key.Available,
 		AutoAccept: *autoAccept,
 	})
 	if err != nil {
@@ -132,45 +162,40 @@ func usage(fs *flag.FlagSet) {
 	})
 }
 
-// keyringService names Beluga's entries in the OS keyring (Secret Service, macOS Keychain); the account is the data
-// directory, so several nodes on one machine keep separate passphrases.
-const keyringService = "beluga"
-
-// keyringPassphrase applies --remember-passphrase and --forget-passphrase, and without a passphrase from the file or
-// the environment looks for one in the keyring. A missing or unavailable keyring is not an error: the node then
-// starts without a passphrase, as before.
-func keyringPassphrase(data string, pass []byte, remember, forget bool) ([]byte, error) {
-	account, err := filepath.Abs(data)
-	if err != nil {
-		return nil, err
-	}
+// resolveKey applies --remember-passphrase and --forget-passphrase and finds the key for the data directory. A new
+// install gets a random key in the OS keyring; a missing keyring is not an error then (keyring.Resolve).
+func resolveKey(ctx context.Context, kr keyring.Keyring, data string, pass []byte, remember, forget bool) (keyring.Key, error) {
+	ctx, cancel := keyring.Budget(ctx) // for all of it: the app that started belugad doesn't wait for ever
+	defer cancel()
 	if forget {
-		if err := keyring.Delete(keyringService, account); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return nil, fmt.Errorf("keyring: %w", err)
+		if err := keyring.Forget(ctx, kr, data); err != nil {
+			return keyring.Key{}, err
 		}
 		slog.Info("passphrase removed from the OS keyring")
 	}
-	if len(pass) > 0 {
-		if remember {
-			if err := keyring.Set(keyringService, account, string(pass)); err != nil {
-				return nil, fmt.Errorf("keyring: %w", err)
-			}
-			slog.Info("passphrase saved in the OS keyring")
-		}
-		return pass, nil
-	}
 	if remember {
-		return nil, errors.New("--remember-passphrase needs a passphrase (--passphrase-file or BELUGA_PASSPHRASE)")
+		if len(pass) == 0 {
+			return keyring.Key{}, errors.New("--remember-passphrase needs a passphrase (--passphrase-file or BELUGA_PASSPHRASE)")
+		}
+		if err := keyring.Remember(ctx, kr, data, pass); err != nil {
+			return keyring.Key{}, fmt.Errorf("keyring: %w", err)
+		}
+		slog.Info("passphrase saved in the OS keyring")
 	}
-	if forget {
-		return nil, nil
+	key, err := keyring.Resolve(ctx, kr, data, pass)
+	if err == nil && key.Source == keyring.None {
+		slog.Warn("the identity, contacts and history are not encrypted (beluga protect encrypts them)", "keyring", key.Available)
 	}
-	v, err := keyring.Get(keyringService, account)
-	if err != nil {
-		slog.Debug("no passphrase in the OS keyring", "err", err)
-		return nil, nil
+	return key, err
+}
+
+// osKeyring is the keyring to use: none with BELUGA_KEYRING=off (tests and containers that must not touch the
+// user's).
+func osKeyring() keyring.Keyring {
+	if os.Getenv("BELUGA_KEYRING") == "off" {
+		return nil
 	}
-	return []byte(v), nil
+	return system.Keyring{}
 }
 
 // passphrase returns the identity passphrase: the first line of a file wins over $BELUGA_PASSPHRASE. Never logged.

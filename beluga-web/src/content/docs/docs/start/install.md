@@ -8,7 +8,7 @@ There are no packaged releases yet. Build from source.
 
 ## Go node
 
-Needs [Go](https://go.dev/dl/) 1.26 or newer and `make`.
+Needs [Go](https://go.dev/dl/) 1.26.11 or newer and `make`.
 
 ```sh
 git clone <repository-url> beluga

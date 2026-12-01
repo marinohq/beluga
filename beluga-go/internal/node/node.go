@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -28,6 +29,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/lan"
 	"github.com/marinohq/beluga/beluga-go/internal/filex"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
@@ -36,6 +38,12 @@ import (
 
 // ErrUser marks failures whose message is safe to show to the user (no keys, secrets or addresses).
 var ErrUser = errors.New("node")
+
+// ErrFileGone is an ErrUser: the file of a file item is no longer on disk.
+var ErrFileGone = userErr("the file is no longer there")
+
+// ErrNoKeyring is an ErrUser: Protect can't keep a key here.
+var ErrNoKeyring = userErr("this computer has no keyring that Beluga can use (it may be locked); set a passphrase instead")
 
 const (
 	streamTimeout = 30 * time.Second
@@ -57,6 +65,13 @@ type Config struct {
 	AutoAccept uint64
 	// Passphrase encrypts the identity at rest (file version 2). Never logged.
 	Passphrase []byte
+	// Protection says where Passphrase came from (node.info). Empty: "passphrase" if there is one, else "none".
+	Protection keyring.Source
+	// Keyring is where identity.protect keeps a new key (nil: it can't), and KeyringAvailable whether it answered.
+	Keyring          keyring.Keyring
+	KeyringAvailable bool
+	// Lock is the data folder's lock if the caller has it (LockDataDir); nil takes it. The node releases it.
+	Lock io.Closer
 	// LAN sends blinded beacons that only contacts recognise and refreshes contacts' addresses from theirs
 	// (spec §7).
 	LAN bool
@@ -72,6 +87,9 @@ type Config struct {
 	NoHolePunch bool
 	// Nearby is the Bluetooth nearby channel (nearby.RFCOMM), or its TCP emulation for tests; nil is off.
 	Nearby nearby.Transport
+	// NewNearby makes a nearby transport when the user turns nearby mode on at runtime (nearby.set); nil means this
+	// node can't (no Bluetooth support on this system).
+	NewNearby func() nearby.Transport
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -80,10 +98,21 @@ type Message struct{ store.Message }
 // Public is the API view of a message (spec/local-api.md).
 func (m Message) Public() map[string]any {
 	id, _ := identity.NodeIDOf(m.Contact) //nolint:errcheck // keys are validated before messages exist
-	return map[string]any{
+	out := map[string]any{
 		"id": hex.EncodeToString(m.ID), "contact": identity.Short(id), "outgoing": m.Outgoing,
 		"text": m.Text, "sent_at_ms": m.SentAtMS, "state": m.State,
 	}
+	if f := m.File; f != nil {
+		file := map[string]any{"name": f.Name, "size": f.Size, "mime": mimeOf(f.Name)}
+		if f.Path != "" {
+			file["path"] = f.Path
+		}
+		if f.Transfer != "" {
+			file["transfer"] = f.Transfer
+		}
+		out["file"] = file
+	}
+	return out
 }
 
 // Node is a running Beluga peer.
@@ -94,14 +123,31 @@ type Node struct {
 	store  *store.Store
 	share  *filex.ShareConfig
 	events broker
+	lock   io.Closer // holds the data folder; released by Close
 
-	mu            sync.Mutex
-	out           outbox               // guarded by mu (its channel needs no lock)
-	incoming      map[string]int       // guarded by mu; open incoming transfers per contact
-	incomingTotal int                  // guarded by mu
-	offers        map[string]chan bool // guarded by mu; incoming files waiting for the user, by transfer ID
-	pairSecrets   map[string][]byte    // guarded by mu; per contact (hex public key), for LAN beacons
-	relays        relays               // guarded by mu
+	mu              sync.Mutex
+	out             outbox                // guarded by mu (its channel needs no lock)
+	incoming        map[string]int        // guarded by mu; open incoming transfers per contact
+	incomingTotal   int                   // guarded by mu
+	openOffers      map[string]int        // guarded by mu; offers waiting for the user, per contact
+	openOffersTotal int                   // guarded by mu
+	offers          map[string]chan bool  // guarded by mu; incoming files waiting for the user, by transfer ID
+	sendingItems    map[string]bool       // guarded by mu; outgoing file items with a transfer running, by hex ID
+	pairSecrets     map[string][]byte     // guarded by mu; per contact (hex public key), for LAN beacons
+	relays          relays                // guarded by mu
+	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
+
+	protecting sync.Mutex // held during Protect
+	protectMu  sync.Mutex
+	protection keyring.Source // guarded by protectMu
+
+	nearMu sync.Mutex
+	near   nearby.Transport // guarded by nearMu; nil while nearby mode is off
+
+	goodbyes goodbyes
+
+	chatBudgets chatBudgets
+	freeSpace   func(dir string) (bytes uint64, known bool) // filex.FreeSpace; tests replace it
 
 	strangers *bucket // contact-protocol streams from non-contacts
 
@@ -115,21 +161,39 @@ type Node struct {
 
 // New loads (or creates) the identity and store in cfg.DataDir, starts the libp2p host and
 // mounts the protocol handlers.
-func New(cfg Config) (*Node, error) {
+func New(cfg Config) (n *Node, err error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("node: data dir: %w", err)
 	}
 	if err := os.Chmod(cfg.DataDir, 0o700); err != nil { //nolint:gosec // a directory needs the x bit; 0700 is owner-only
 		return nil, fmt.Errorf("node: data dir: %w", err)
 	}
+	lock := cfg.Lock
+	if lock == nil {
+		if lock, err = LockDataDir(cfg.DataDir); err != nil {
+			return nil, err
+		}
+	}
+	defer func() {
+		if n == nil {
+			_ = lock.Close()
+		}
+	}()
 	if cfg.Downloads == "" {
 		cfg.Downloads = filepath.Join(cfg.DataDir, "downloads")
 	}
+	sweepParts(cfg.Downloads, filepath.Dir(cfg.Downloads) == filepath.Clean(cfg.DataDir))
 	if cfg.MaxFileSize == 0 {
 		cfg.MaxFileSize = filex.DefaultMaxSize
 	}
 	if cfg.AutoAccept == 0 {
 		cfg.AutoAccept = DefaultAutoAccept
+	}
+	if cfg.Protection == "" || len(cfg.Passphrase) == 0 {
+		cfg.Protection = keyring.None
+		if len(cfg.Passphrase) > 0 {
+			cfg.Protection = keyring.FromPassphrase
+		}
 	}
 	id, err := LoadIdentity(cfg.DataDir, cfg.Passphrase)
 	if err != nil {
@@ -142,6 +206,12 @@ func New(cfg Config) (*Node, error) {
 	life, stop := context.WithCancel(context.Background()) //nolint:contextcheck // node lifetime, ended by Close
 	st, err := store.Open(life, cfg.DataDir, key)
 	if err != nil {
+		stop()
+		return nil, err
+	}
+	// A transfer doesn't outlive the node: files still "sending" from the last run wait to be sent again.
+	if _, err := st.ResumeSending(life); err != nil {
+		_ = st.Close()
 		stop()
 		return nil, err
 	}
@@ -161,11 +231,12 @@ func New(cfg Config) (*Node, error) {
 		_ = st.Close()
 		return nil, err
 	}
-	n := &Node{
-		cfg: cfg, id: id, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, offers: map[string]chan bool{}, pairSecrets: map[string][]byte{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+	n = &Node{
+		cfg: cfg, lock: lock, id: id, protection: cfg.Protection, host: h, store: st, share: sh, out: newOutbox(),
+		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
+	n.chatBudgets.set(chatBurst, chatRate)
 	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})
 	h.SetStreamHandler(p2p.ProtoContact, n.guard(n.serveContact))
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
@@ -248,6 +319,9 @@ func LoadIdentity(dir string, passphrase []byte) (*identity.Identity, error) {
 	path := filepath.Join(dir, "identity.cbor")
 	data, err := os.ReadFile(path) //nolint:gosec // path is inside the node's own data directory
 	if errors.Is(err, os.ErrNotExist) {
+		if keyring.HasData(dir) {
+			return nil, keyring.ErrIdentityMissing // never a new identity over someone's data
+		}
 		id, err := identity.Generate()
 		if err != nil {
 			return nil, err
@@ -282,8 +356,8 @@ func (n *Node) Close() error {
 	if n.stop != nil {
 		n.stop()
 	}
-	if n.cfg.Nearby != nil {
-		_ = n.cfg.Nearby.Close()
+	if t := n.nearbyT(); t != nil {
+		_ = t.Close()
 	}
 	if n.lan != nil {
 		_ = n.lan.Close()
@@ -291,8 +365,9 @@ func (n *Node) Close() error {
 	if n.dht != nil {
 		_ = n.dht.Close()
 	}
-	err := n.host.Close()
-	return errors.Join(err, n.store.Close())
+	err := errors.Join(n.host.Close(), n.store.Close())
+	_ = n.lock.Close() // last: another node may start here now
+	return err
 }
 
 // Identity returns the node's identity.
@@ -304,8 +379,8 @@ func (n *Node) Store() *store.Store { return n.store }
 // Hints are this node's addresses for invites.
 func (n *Node) Hints() []string {
 	out := p2p.Hints(n.host, wire.MaxHints, wire.MaxHintLen)
-	if n.cfg.Nearby != nil {
-		if h := n.cfg.Nearby.Hint(); h != "" && len(out) < wire.MaxHints {
+	if t := n.nearbyT(); t != nil {
+		if h := t.Hint(); h != "" && len(out) < wire.MaxHints {
 			out = append(out, h)
 		}
 	}
@@ -323,9 +398,18 @@ func (n *Node) Info() map[string]any {
 	return map[string]any{
 		"impl": "beluga-go", "node_id": hex.EncodeToString(nid[:]), "short": identity.Short(nid),
 		"public_key": hex.EncodeToString(n.id.PublicKey()), "listen": n.Hints(), "name": n.store.ProfileName(),
-		"contacts": len(n.store.Contacts()),
-		"links":    n.links(),
+		"contacts":   len(n.store.Contacts()),
+		"links":      n.links(),
+		"protection": string(n.Protection()), "keyring_available": n.cfg.KeyringAvailable,
+		"backup_made": n.store.Settings().BackupAtMS != 0,
 	}
+}
+
+// Protection says what encrypts this node's identity and store at rest.
+func (n *Node) Protection() keyring.Source {
+	n.protectMu.Lock()
+	defer n.protectMu.Unlock()
+	return n.protection
 }
 
 // links reports, per connected contact, whether its connections are direct or relayed (spec/local-api.md). The
@@ -413,11 +497,12 @@ func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.
 
 // nearbyHint reports whether the nearby transport can dial one of the hints.
 func (n *Node) nearbyHint(hints []string) bool {
-	if n.cfg.Nearby == nil {
+	t := n.nearbyT()
+	if t == nil {
 		return false
 	}
 	for _, h := range hints {
-		if n.cfg.Nearby.Handles(h) {
+		if t.Handles(h) {
 			return true
 		}
 	}
@@ -573,7 +658,8 @@ func (n *Node) find(ref string) (store.Contact, error) {
 	return c, nil
 }
 
-// SendFile sends one file to a contact.
+// SendFile sends one file to a contact. The file becomes an item of the conversation first (state "sending"), so
+// the apps show it at once; it ends delivered, or failed when the contact can't be reached or the transfer breaks.
 func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
 	c, err := n.find(ref)
 	if err != nil {
@@ -583,27 +669,163 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil, userErr("not a regular file")
 	}
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	item := store.Message{
+		ID: id, Contact: c.Pub, Outgoing: true, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateSending, //nolint:gosec // wall clock is after 1970
+		File: &store.File{Name: filepath.Base(path), Size: uint64(fi.Size()), Path: path, Transfer: randHex(8)}, //nolint:gosec // a regular file's size is not negative
+	}
+	if _, err := n.store.AddContactMessage(ctx, item); err != nil {
+		return nil, err
+	}
+	n.events.emit("chat.sent", Event{"message": Message{item}.Public()})
+	return n.sendItem(ctx, c, item)
+}
+
+// RetryFile sends a waiting or failed outgoing file item again now, as the same item. The outbox does this by itself
+// for waiting items when the contact shows up; this is the user's "try now".
+func (n *Node) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
+	c, err := n.find(ref)
 	if err != nil {
 		return nil, err
 	}
+	mid, err := hex.DecodeString(id)
+	if err != nil {
+		return nil, userErr("no such file")
+	}
+	m, err := n.store.GetMessage(ctx, c.Pub, mid)
+	if err != nil || m.File == nil || !m.Outgoing || m.File.Path == "" {
+		return nil, userErr("no such file")
+	}
+	return n.resend(ctx, c, m)
+}
+
+// resend claims a waiting or failed item (one transfer per item at a time), marks it sending and runs it.
+func (n *Node) resend(ctx context.Context, c store.Contact, m store.Message) (map[string]any, error) {
+	if !n.claimItem(m.ID) {
+		return nil, userErr("that file is being sent right now")
+	}
+	// The caller's copy may be old (a transfer of the same item just ended): only the claimed item's state counts.
+	if cur, err := n.store.GetMessage(ctx, c.Pub, m.ID); err != nil || cur.File == nil ||
+		(cur.State != store.StateFailed && cur.State != store.StateWaiting) {
+		n.releaseItem(m.ID)
+		return nil, userErr("only a file that wasn't sent can be sent again")
+	}
+	if fi, err := os.Stat(m.File.Path); err != nil || !fi.Mode().IsRegular() {
+		n.releaseItem(m.ID)
+		_ = n.setItemState(c.Pub, m.ID, store.StateFailed)
+		return nil, ErrFileGone
+	}
+	id := m.ID
+	m, err := n.store.Update(ctx, c.Pub, id, func(m *store.Message) {
+		m.State = store.StateSending
+		m.File.Transfer = randHex(8)
+	})
+	if err != nil {
+		n.releaseItem(id)
+		return nil, err
+	}
+	n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+	return n.sendClaimed(ctx, c, m)
+}
+
+func (n *Node) claimItem(id []byte) bool {
+	k := hex.EncodeToString(id)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.sendingItems[k] {
+		return false
+	}
+	n.sendingItems[k] = true
+	return true
+}
+
+func (n *Node) releaseItem(id []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.sendingItems, hex.EncodeToString(id))
+}
+
+// maxFileAttempts is how many broken transfers of one item the outbox retries before it gives up (failed).
+const maxFileAttempts = 5
+
+// sendItem runs the transfer of a new outgoing file item.
+func (n *Node) sendItem(ctx context.Context, c store.Contact, item store.Message) (map[string]any, error) {
+	if !n.claimItem(item.ID) {
+		return nil, userErr("that file is being sent right now")
+	}
+	return n.sendClaimed(ctx, c, item)
+}
+
+// sendClaimed runs the transfer of a claimed item that is "sending". It ends delivered; waiting when the contact
+// can't be reached or the transfer broke (the outbox tries again when the contact shows up); or failed when the
+// contact declined or the transfer broke too often.
+func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Message) (map[string]any, error) {
+	defer n.releaseItem(item.ID)
+	tid, id, path := item.File.Transfer, hex.EncodeToString(item.ID), item.File.Path
+	who := cmp.Or(c.Name, "your contact")
+	fail := func(state, msg string, broke bool) (map[string]any, error) {
+		n.events.emit("file.failed", Event{"transfer": tid, "direction": "out", "id": id})
+		m, err := n.store.Update(n.life, c.Pub, item.ID, func(m *store.Message) {
+			if broke {
+				m.File.Attempts++
+				if m.File.Attempts >= maxFileAttempts {
+					state = store.StateFailed
+				}
+			}
+			m.State = state
+		})
+		if err == nil {
+			n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+		}
+		if state == store.StateWaiting {
+			// Waiting is normal (design rule 4), like a pending message: not an error.
+			n.wait(c.Pub)
+			slog.Debug("file waits for its contact", "why", msg)
+			return map[string]any{
+				"transfer": tid, "name": item.File.Name, "size": item.File.Size, "contact": c.Short(), "id": id,
+				"state": store.StateWaiting,
+			}, nil
+		}
+		return nil, userErr(msg)
+	}
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	if err != nil {
+		return fail(store.StateWaiting, who+" can't be reached right now; the file goes when they're back", false)
+	}
 	defer func() { _ = s.Close() }()
-	tid := randHex(8)
 	// file.started names the transfer before its progress events, so apps can label them (local-api.md).
 	n.events.emit("file.started", Event{
-		"transfer": tid, "direction": "out", "contact": c.Short(), "name": filepath.Base(path), "size": fi.Size(),
+		"transfer": tid, "direction": "out", "contact": c.Short(), "name": item.File.Name,
+		"size": int64(item.File.Size), "id": id, //nolint:gosec // a file size fits
 	})
 	offer, err := filex.SendFile(s, path, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
-		n.events.emit("file.failed", Event{"transfer": tid, "direction": "out"})
-		if errors.Is(err, filex.ErrDeclined) {
-			return nil, userErr("transfer failed: peer declined the file")
+		if !errors.Is(err, filex.ErrDeclined) {
+			giveUp(s)
 		}
-		return nil, userErr("transfer failed")
+		if errors.Is(err, filex.ErrNotAccepted) {
+			return fail(store.StateWaiting, who+" can't take it right now; the file goes later", false)
+		}
+		if errors.Is(err, filex.ErrDeclined) {
+			return fail(store.StateFailed, "transfer failed: peer declined the file", false)
+		}
+		return fail(store.StateWaiting, "transfer failed; it goes again when "+who+" is back", true)
 	}
-	out := map[string]any{"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short()}
+	if err := n.setItemState(c.Pub, item.ID, store.StateDelivered); err != nil && !errors.Is(err, store.ErrNoMessage) {
+		giveUp(s) // it isn't recorded, so the file goes again
+	}
+	out := map[string]any{
+		"transfer": tid, "name": offer.Name, "size": offer.Size, "contact": c.Short(), "id": id,
+		"state": store.StateDelivered,
+	}
 	ev := Event{"direction": "out"}
 	for k, v := range out {
 		ev[k] = v
@@ -612,21 +834,53 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	return out, nil
 }
 
+// giveUp ends a sender's stream with a reset, if it has one: closing it would look to the receiver as if its FILE_DONE had
+// been heard.
+func giveUp(s stream) {
+	if r, ok := s.(interface{ Reset() error }); ok {
+		_ = r.Reset()
+	}
+}
+
+// setItemState records a file item's new state and tells the apps (chat.state).
+func (n *Node) setItemState(pub, id []byte, state string) error {
+	m, err := n.store.Update(n.life, pub, id, func(m *store.Message) { m.State = state })
+	if err != nil {
+		slog.Debug("file item state", "err", err)
+		return err
+	}
+	n.events.emit("chat.state", Event{"message": Message{m}.Public()})
+	return nil
+}
+
 // History returns the last historyLimit messages with a contact, oldest first.
 func (n *Node) History(ref string) ([]Message, error) {
+	ms, _, err := n.HistoryPage(ref, nil, historyLimit, nil)
+	return ms, err
+}
+
+// HistoryPage returns one page of a conversation (store.HistoryPage).
+func (n *Node) HistoryPage(ref string, before []byte, limit int, fits func(Message) bool) ([]Message, bool, error) {
 	c, err := n.find(ref)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ms, err := n.store.History(n.life, c.Pub, historyLimit)
+	var f func(store.Message) bool
+	if fits != nil {
+		f = func(m store.Message) bool { return fits(Message{m}) }
+	}
+	ms, more, err := n.store.HistoryPage(n.life, c.Pub, before, limit, f)
+	if errors.Is(err, store.ErrNoMessage) {
+		return nil, false, userErr("no such message")
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]Message, len(ms))
 	for i, m := range ms {
 		out[i] = Message{m}
 	}
-	return out, nil
+	return out, more, nil
 }
 
 func randHex(nb int) string {
@@ -651,7 +905,7 @@ func (n *Node) guard(serve func(s stream, pub []byte) error) network.StreamHandl
 			return
 		}
 		s.ExtendDeadline()
-		if err := serve(s, pub); err != nil {
+		if err := serve(s, pub); err != nil && !errors.Is(err, filex.ErrWeDeclined) {
 			slog.Debug("stream ended", "proto", raw.Protocol(), "peer", pid.ShortString(), "err", err)
 			_ = raw.Reset()
 			return
@@ -698,23 +952,41 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 
 func (n *Node) serveChat(s stream, pub []byte) error {
 	n.showedUp(pub) // the contact is online and reached us: our pending messages for it can go now
-	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) {
+	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) error {
 		s.ExtendDeadline()
-		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: msg.SentAtMS, State: store.StateReceived}}
-		if added, err := n.store.AddMessage(n.life, m.Message); err != nil || !added {
-			return // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
+		if !n.chatBudgets.allow(pub, len(msg.Text), time.Now()) {
+			return errors.New("node: above the contact's chat budget")
+		}
+		if free, known := n.freeSpace(n.cfg.DataDir); known && free < chatDiskReserve {
+			return errors.New("node: not enough disk space for messages")
+		}
+		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: min(msg.SentAtMS, store.MaxSentAtMS), State: store.StateReceived}}
+		added, err := n.store.AddContactMessage(n.life, m.Message)
+		if err != nil {
+			slog.Warn("could not record a received message; not acknowledging it", "err", err)
+			return err // no ACK: the sender keeps it pending and sends it again
+		}
+		if !added {
+			return nil // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
 		}
 		name := ""
 		if c, ok := n.store.Get(pub); ok {
 			name = c.Name
 		}
-		n.events.emit("chat.message", Event{"message": m.Public(), "name": name})
+		n.events.emit("chat.message", Event{"message": m.Public(), "name": name, "unread": n.unread(pub)})
+		return nil
 	}, func(hints []string) {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
 		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {
 			slog.Debug("contact addresses updated", "count", len(hints)) // never the addresses
 		}
 	})
+}
+
+// hasRoom reports whether the downloads volume keeps its reserve after size more bytes.
+func (n *Node) hasRoom(size uint64) bool {
+	free, known := n.freeSpace(n.cfg.Downloads)
+	return !known || (free >= diskReserve && free-diskReserve >= size)
 }
 
 func (n *Node) serveFilex(s stream, pub []byte) error {
@@ -732,33 +1004,87 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if err := os.MkdirAll(n.cfg.Downloads, 0o700); err != nil {
 		return err
 	}
-	release, ok := n.admitTransfer(pub)
-	if !ok {
-		return filex.Decline(s, offer, "too many transfers at once")
-	}
-	defer release()
-	if free, known := filex.FreeSpace(n.cfg.Downloads); known && (free < diskReserve || free-diskReserve < offer.Size) {
-		return filex.Decline(s, offer, "not enough disk space")
+	if done, err := n.alreadyHere(s, pub, offer); done || err != nil {
+		return err
 	}
 	tid := randHex(8)
 	nid, _ := identity.NodeIDOf(pub) //nolint:errcheck // pub came from a verified peer ID
 	who := identity.Short(nid)
-	if offer.Size > n.cfg.AutoAccept && offer.Size <= n.cfg.MaxFileSize && !n.askUser(s, tid, pub, offer) {
-		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
-		return filex.Decline(s, offer, "the user declined or did not answer")
+	wait := slotWait
+	if offer.Size > n.cfg.AutoAccept && offer.Size <= n.cfg.MaxFileSize {
+		if !n.hasRoom(offer.Size) { // before asking the user for nothing
+			return fmt.Errorf("%w: not enough disk space", filex.ErrBusy)
+		}
+		done, ok := n.admitOffer(pub)
+		if !ok {
+			return fmt.Errorf("%w: too many offers wait for the user", filex.ErrBusy)
+		}
+		accepted := n.askUser(s, tid, pub, offer)
+		done()
+		if !accepted {
+			n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
+			return filex.Decline(s, offer, "the user declined or did not answer")
+		}
+		wait = acceptedWait
+		s.WaitDeadline(acceptedWait + streamTimeout)
+	}
+	// Busy or short of disk space is not "declined": the stream ends without an answer, and the sender tries later.
+	release, ok := n.admitWithin(pub, wait)
+	if !ok {
+		return fmt.Errorf("%w: too many transfers at once", filex.ErrBusy)
+	}
+	defer release()
+	if !n.hasRoom(offer.Size) {
+		return fmt.Errorf("%w: not enough disk space", filex.ErrBusy)
+	}
+	s.ExtendDeadline()
+	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
+	// is done: "delivered" means recorded.
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return err
+	}
+	var item store.Message
+	var got store.ReceivedFile
+	var bye *filex.Goodbye
+	heard := func() {} // ends the wait below for this file
+	defer func() { heard() }()
+	keep := func(path string) error {
+		item = store.Message{
+			ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
+			File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
+		}
+		bye = filex.ListenForClose(s)
+		var err error
+		if got, err = n.store.AddReceivedFile(n.life, item, offered(offer), time.Now()); err != nil {
+			slog.Warn("could not record a received file; not confirming it", "err", err)
+			return err
+		}
+		heard = n.goodbyes.begin(goodbyeKey(pub, offer))
+		bye.Mark()
+		return nil
 	}
 	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
-	})
-	if err != nil {
+	}, keep)
+	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) {
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return err
 	}
 	n.events.emit("file.done", Event{
 		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
-		"size": offer.Size, "path": path,
+		"size": offer.Size, "path": path, "id": hex.EncodeToString(id),
 	})
-	return nil
+	name := ""
+	if c, ok := n.store.Get(pub); ok {
+		name = c.Name
+	}
+	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
+	release() // the contact's next file needn't wait for this one's end
+	if err == nil {
+		n.goodbye(s, bye, got)
+	}
+	return err
 }
 
 // PeerID is the node's libp2p peer ID (for tests and diagnostics).

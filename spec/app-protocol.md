@@ -100,7 +100,7 @@ beluga://invite/<base32>
 |-----|------|------|
 | 0 | version | uint, `1` |
 | 1 | pub | bytes(32), inviter's Ed25519 public key |
-| 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty |
+| 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty. Hosts are IP addresses: a hint with a name (`/dns…`, `name:port`) is skipped, never looked up |
 | 3 | secret | bytes(16), one-time secret, proves the invite on first contact |
 | 4 | exp | uint, expiry as Unix seconds |
 
@@ -172,7 +172,8 @@ Only this protocol accepts peers that are not contacts. Chat and filex streams f
 ### 5.2 Chat protocol (`/beluga/chat/0.2.0`)
 
 The node that opens a chat stream first writes HINTS with its own current addresses (if it has any), then CHAT_MSG.
-HINTS has no reply. The receiver replaces its stored hints for that contact with them, so a contact whose IP or port
+A node may open a chat stream for HINTS alone, when a contact connects: the Go node does, because libp2p's identify
+message, which goes to anyone, names its public addresses only. HINTS has no reply. The receiver replaces its stored hints for that contact with them, so a contact whose IP or port
 changed is reachable again after either side restarts. A HINTS message anywhere but first closes the stream.
 
 The sender writes CHAT_MSG; the receiver answers each one with CHAT_ACK carrying the CHAT_MSG envelope `id`.
@@ -181,6 +182,10 @@ A stream may carry many messages. `sent_at_ms` is the sender's clock and is disp
 A sender may resend a message whose ACK it never got, with the same envelope `id`. Receivers ACK every CHAT_MSG
 but treat a repeated `id` from the same contact as the same message: they record and show it once. Both nodes
 remember at least the last 4096 IDs per contact.
+
+A receiver may limit how much a contact sends (local policy, not wire format). It then closes the stream without
+acknowledging, and the messages wait at the sender. Both nodes allow 16 MiB at once and 32 KiB/s after that per contact,
+counting 256 bytes per message on top of its text, and stop when less than 64 MiB of disk space is left.
 
 ### 5.3 File exchange (`/beluga/filex/0.2.0`)
 
@@ -193,11 +198,24 @@ One file per stream. The receiver pulls chunks, so it controls the pace.
 3. Receiver → CHUNK_REQ for indices `0 … ceil(size / chunk_size) − 1`, with at most 8 requests outstanding.
    Sender → CHUNK for each request, in request order. Chunk `i` holds bytes `[i·chunk_size, min(size, (i+1)·chunk_size))`.
    A request for an index out of range, or a chunk of the wrong length, ends the transfer.
-4. Receiver checks BLAKE3 over the received bytes → FILE_DONE `{1: ok}`. Both sides close.
+4. Receiver checks BLAKE3 over the received bytes → FILE_DONE `{1: ok}`. Both sides close. `ok: true` means the file is
+   verified, saved and recorded. A receiver that can't save or record it keeps nothing and closes without FILE_DONE, so
+   the sender tries again. A sender that served every chunk waits up to 2 minutes for FILE_DONE. A receiver that still
+   has the file from an attempt whose FILE_DONE got lost may answer FILE_ACCEPT and FILE_DONE without requesting chunks.
+   To know which one that is, a sender closes its side in good order only after it recorded the delivery, and ends the
+   stream abruptly (a reset, where the transport has one) if it gives up; a receiver that doesn't see a good end within 30 s
+   of its FILE_DONE remembers contact, name, size and hash for up to 7 days. It answers without chunks only if all four
+   match and the file on disk still has that hash. After a good end the same file is a new one. An end that came before
+   FILE_DONE went out says nothing: over plain TCP (Python) the system ends a killed program's connection in good order
+   too. So a second copy is still possible if the sender is killed there while FILE_DONE is on its way, and in Go if the
+   receiver is killed in the moment between saving the file and recording it.
 
 All `file_id` values on a stream must equal the offer's. The default `chunk_size` is 61440, so a CHUNK fits the
-65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: above a local size limit,
-when too many transfers are open, or when disk space is short. The sender only learns that the offer was declined.
+65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: the user declined, or the file
+is above a local size limit. The sender only learns that the offer was declined, and doesn't try again by itself. A
+receiver that can't take the file *now* (too many transfers or unanswered offers, disk space short) closes the stream
+without FILE_ACCEPT; the sender treats that like an unreachable contact and tries again later. Offers that wait for the
+user hold no transfer slot.
 
 ### 5.4 Shared folder (`/beluga/filex/0.2.0`, ADR 0008)
 

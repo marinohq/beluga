@@ -35,6 +35,9 @@ type Contact struct {
 	AddedAt int64    `json:"added_at"`
 	// Verified: the user compared the safety number (spec §1.2). Rows sealed before it existed read as false.
 	Verified bool `json:"verified,omitempty"`
+	// ReadSeq is the last message of the conversation that the user saw, by its place in the store (local only, never a
+	// receipt). Nil in rows sealed before it existed.
+	ReadSeq *int64 `json:"read_seq,omitempty"`
 }
 
 // NodeID returns SHA-256(pub).
@@ -59,10 +62,22 @@ type Store struct {
 	db  *sql.DB
 	k   keys
 
-	mu       sync.Mutex
-	contacts map[string]*Contact // guarded by mu; key is the hex public key
-	invites  []*invite.Invite    // guarded by mu
-	profile  profile             // guarded by mu
+	mu         sync.Mutex
+	maxDeleted int                 // deleted messages remembered per conversation; tests lower it
+	contacts   map[string]*Contact // guarded by mu; key is the hex public key
+	unread     map[string]int      // guarded by mu; counts by contact, dropped when they may have changed
+	invites    []*invite.Invite    // guarded by mu
+	profile    profile             // guarded by mu
+	settings   Settings            // guarded by mu
+}
+
+// Settings are this node's local preferences, kept in the store so they survive restarts. Nothing here is sent to
+// anyone.
+type Settings struct {
+	// Nearby: the user turned Bluetooth nearby mode on (nearby.set, spec/local-api.md).
+	Nearby bool `json:"nearby,omitempty"`
+	// BackupAtMS is when the last backup was exported (0: never).
+	BackupAtMS int64 `json:"backup_at_ms,omitempty"`
 }
 
 // profile is this node's own display name, sent to contacts on first contact (spec §5.1).
@@ -81,12 +96,20 @@ func Open(ctx context.Context, dir string, key []byte) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, db: db, k: k, contacts: map[string]*Contact{}}
+	s := &Store{dir: dir, db: db, k: k, contacts: map[string]*Contact{}, unread: map[string]int{}, maxDeleted: maxDeletedMarks}
 	if err := s.load(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	if err := s.migrateJSON(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.markUpgraded(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.dropExpired(ctx, time.Now()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -144,16 +167,35 @@ func (s *Store) load(ctx context.Context) error {
 	if err := irows.Err(); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	pid := s.k.lookup("kv", []byte("profile"))
+	if err := s.loadKV(ctx, "profile", &s.profile); err != nil {
+		return err
+	}
+	return s.loadKV(ctx, "settings", &s.settings)
+}
+
+// loadKV reads the sealed kv row name into v; a missing row leaves v as it is.
+func (s *Store) loadKV(ctx context.Context, name string, v any) error {
+	id := s.k.lookup("kv", []byte(name))
 	var sealed []byte
-	switch err := s.db.QueryRowContext(ctx, `SELECT sealed FROM kv WHERE k = ?`, pid).Scan(&sealed); {
+	switch err := s.db.QueryRowContext(ctx, `SELECT sealed FROM kv WHERE k = ?`, id).Scan(&sealed); {
 	case errors.Is(err, sql.ErrNoRows):
+		return nil
 	case err != nil:
 		return fmt.Errorf("store: %w", err)
 	default:
-		if err := s.openJSON("kv", pid, sealed, &s.profile); err != nil {
-			return err
-		}
+		return s.openJSON("kv", id, sealed, v)
+	}
+}
+
+// saveKVLocked seals v into the kv row name. s.mu must be held.
+func (s *Store) saveKVLocked(ctx context.Context, name string, v any) error {
+	id := s.k.lookup("kv", []byte(name))
+	sealed, err := s.sealJSON("kv", id, v)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv (k, sealed) VALUES (?, ?)`, id, sealed); err != nil {
+		return fmt.Errorf("store: %w", err)
 	}
 	return nil
 }
@@ -346,6 +388,9 @@ func (s *Store) Put(ctx context.Context, c Contact) error {
 			c.AddedAt = old.AddedAt
 		}
 		c.Verified = c.Verified || old.Verified
+		c.ReadSeq = old.ReadSeq
+	} else {
+		c.ReadSeq = new(int64)
 	}
 	if c.Name == "" {
 		c.Name = c.Short()
@@ -369,15 +414,52 @@ func (s *Store) SetProfileName(ctx context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profile.Name = name
-	id := s.k.lookup("kv", []byte("profile"))
-	sealed, err := s.sealJSON("kv", id, s.profile)
-	if err != nil {
-		return err
+	return s.saveKVLocked(ctx, "profile", s.profile)
+}
+
+// Settings returns this node's local preferences.
+func (s *Store) Settings() Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings
+}
+
+// SetNearby records whether the user wants nearby mode on.
+func (s *Store) SetNearby(ctx context.Context, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.Nearby = on
+	return s.saveKVLocked(ctx, "settings", s.settings)
+}
+
+// SetBackupAt records when a backup was exported.
+func (s *Store) SetBackupAt(ctx context.Context, t time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.BackupAtMS = t.UnixMilli()
+	return s.saveKVLocked(ctx, "settings", s.settings)
+}
+
+// ErrNameTaken is returned when a rename would give two contacts the same name.
+var ErrNameTaken = errors.New("store: another contact has that name")
+
+// Rename gives a contact a new local name (nobody else sees it) and returns the updated contact. The name must not
+// belong to another contact, so names stay usable as references.
+func (s *Store) Rename(ctx context.Context, pub []byte, name string) (Contact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := hex.EncodeToString(pub)
+	c, ok := s.contacts[k]
+	if !ok {
+		return Contact{}, ErrNotFound
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv (k, sealed) VALUES (?, ?)`, id, sealed); err != nil {
-		return fmt.Errorf("store: %w", err)
+	for other, o := range s.contacts {
+		if other != k && o.Name == name {
+			return Contact{}, ErrNameTaken
+		}
 	}
-	return nil
+	c.Name = name
+	return *c, s.saveContactLocked(ctx, c)
 }
 
 // UniqueName returns name, or "name 2", "name 3"… if another contact already has it, so names stay usable as
@@ -453,9 +535,16 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM deleted WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM unheard WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	delete(s.unread, k)
 	delete(s.contacts, k)
 	return nil
 }

@@ -1,12 +1,17 @@
 package client
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +97,7 @@ func TestEnsureNodeStartsAndAttaches(t *testing.T) {
 	}
 	data := filepath.Join(dir, "d")
 	t.Setenv("BELUGA_PASSPHRASE", "test passphrase for client")
+	t.Setenv("BELUGA_KEYRING", "off") // never the developer's keyring
 	opt := NodeOptions{DataDir: data, Belugad: bin, Args: []string{"--listen", "/ip4/127.0.0.1/tcp/0", "--lan=false", "--dht=false", "--upnp=false"}}
 	n, err := EnsureNode(context.Background(), opt)
 	if err != nil {
@@ -143,4 +149,123 @@ func TestEnsureNodeStartsAndAttaches(t *testing.T) {
 		t.Fatal("node still answers after Stop")
 	}
 	<-got // the event stream ends (or delivered an event) once the node is gone
+}
+
+// pager answers chat.history in pages of two, like a node with long messages.
+type pager struct {
+	total int
+	calls int
+}
+
+func (p *pager) Call(_ string, params, out any) error {
+	p.calls++
+	end := p.total
+	if b, ok := params.(map[string]any)["before"].(string); ok {
+		end, _ = strconv.Atoi(b)
+	}
+	start := max(0, end-2)
+	var ms []map[string]any
+	for i := start; i < end; i++ {
+		ms = append(ms, map[string]any{"id": strconv.Itoa(i)})
+	}
+	b, _ := json.Marshal(map[string]any{"messages": ms, "more": start > 0})
+	return json.Unmarshal(b, out)
+}
+
+func TestHistoryPages(t *testing.T) {
+	for _, total := range []int{0, 1, 2, 7, 2000} {
+		p := &pager{total: total}
+		ms, err := History(p, "bob")
+		if err != nil || len(ms) != min(total, HistoryLimit) {
+			t.Fatalf("%d: %d messages, %v", total, len(ms), err)
+		}
+		for i, m := range ms {
+			if m.ID != strconv.Itoa(total-len(ms)+i) {
+				t.Fatalf("%d: message %d is %s", total, i, m.ID)
+			}
+		}
+	}
+	// A node from before paging says nothing about more.
+	old := &pager{total: 1}
+	if ms, err := History(old, "bob"); err != nil || len(ms) != 1 || old.calls != 1 {
+		t.Fatalf("%v %v %d", ms, err, old.calls)
+	}
+}
+
+// A shared connection that broke is opened again for the next call; the failed call isn't repeated (it may have
+// reached the node).
+func TestConnReconnects(t *testing.T) {
+	sock := filepath.Join(shortDir(t), "s")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	requests := make(chan string, 16)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				sc := bufio.NewScanner(conn)
+				for sc.Scan() {
+					requests <- sc.Text()
+					var r struct{ ID int }
+					_ = json.Unmarshal(sc.Bytes(), &r)
+					if strings.Contains(sc.Text(), "break") {
+						return // in the middle of the call
+					}
+					_, _ = fmt.Fprintf(conn, `{"jsonrpc":"2.0","id":%d,"result":{}}`+"\n", r.ID)
+				}
+			}()
+		}
+	}()
+	calls, _, closeAll, err := Connect(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := calls.Call("break", nil, nil); err == nil {
+		t.Fatal("a broken call succeeded")
+	}
+	if err := calls.Call("node.info", nil, nil); err != nil {
+		t.Fatalf("after a broken call: %v", err)
+	}
+	closeAll()
+	if err := calls.Call("node.info", nil, nil); err == nil {
+		t.Fatal("closed connection reopened")
+	}
+	n := 0
+	for len(requests) > 0 {
+		if strings.Contains(<-requests, "break") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the broken call was sent %d times", n)
+	}
+}
+
+// A node whose data can't be opened is told apart from other failures, so an app can ask for the passphrase; the
+// passphrase goes through the environment.
+func TestEnsureNodeKeyMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake belugad is a shell script")
+	}
+	dir := shortDir(t)
+	bin := filepath.Join(dir, "belugad")
+	script := "#!/bin/sh\necho \"args $*\" >&2\n[ \"$BELUGA_PASSPHRASE\" = sesame ] && exit 1\nexit 3\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test script
+		t.Fatal(err)
+	}
+	opt := NodeOptions{DataDir: dir, Belugad: bin, Wait: 5 * time.Second}
+	if _, err := EnsureNode(context.Background(), opt); !errors.Is(err, ErrKey) {
+		t.Fatalf("err = %v", err)
+	}
+	opt.Passphrase = "sesame"
+	if _, err := EnsureNode(context.Background(), opt); err == nil || errors.Is(err, ErrKey) || strings.Contains(err.Error(), "sesame") {
+		t.Fatalf("err = %v", err)
+	}
 }

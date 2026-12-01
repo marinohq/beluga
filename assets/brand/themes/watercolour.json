@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "watercolour",
+  "name": "Watercolour",
+  "group": "beluga",
+  "dark": false,
+  "pair": "linocut",
+  "roles": {
+    "bg": "#f3faf8",
+    "panel": "#ffffff",
+    "line": "#cfe3e2",
+    "text": "#1e3b46",
+    "muted": "#4d6670",
+    "accent": "#17707a",
+    "onAccent": "#ffffff",
+    "inBubble": "#d2ebe6",
+    "outBubble": "#c6daf0",
+    "onOutBubble": "#1c3350",
+    "me": "#17707a",
+    "ok": "#1f7050",
+    "warn": "#93560f",
+    "warnBg": "#e7e6dc",
+    "danger": "#b0333f",
+    "focus": "#5a7fc4",
+    "hover": "#e8f4f2"
+  }
+}

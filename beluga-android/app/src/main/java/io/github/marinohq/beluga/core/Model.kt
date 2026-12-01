@@ -1,0 +1,99 @@
+package io.github.marinohq.beluga.core
+
+import org.json.JSONObject
+
+// The local API's JSON shapes (spec/local-api.md), as the app uses them.
+
+data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean, val unread: Int = 0) {
+    val display: String get() = name.trim().ifEmpty { short }
+
+    companion object {
+        fun from(o: JSONObject) = Contact(
+            short = o.getString("short"),
+            name = clean(o.optString("name")),
+            verified = o.optBoolean("verified"),
+            online = o.optBoolean("online"),
+            unread = o.optInt("unread"),
+        )
+    }
+}
+
+data class Message(
+    val id: String,
+    val contact: String,
+    val outgoing: Boolean,
+    val text: String,
+    val sentAtMs: Long,
+    val state: String,
+    val file: FileItem? = null,
+) {
+    companion object {
+        fun from(o: JSONObject) = Message(
+            id = o.getString("id"),
+            contact = o.getString("contact"),
+            outgoing = o.optBoolean("outgoing"),
+            text = cleanText(o.optString("text")),
+            sentAtMs = boundTime(o.optLong("sent_at_ms")),
+            state = o.optString("state"),
+            file = o.optJSONObject("file")?.let { FileItem.from(it) },
+        )
+    }
+}
+
+/** A message's time is another person's clock. What is beyond the year 9999 can't be shown as a date everywhere. */
+fun boundTime(ms: Long): Long = ms.coerceIn(0, 253402300799999)
+
+/** A new message goes last, whatever its time says: the node's order is arrival. A changed one keeps its place. */
+fun place(have: List<Message>, m: Message): List<Message> {
+    val at = have.indexOfFirst { it.id == m.id }
+    return if (at < 0) have + m else have.toMutableList().also { it[at] = m }
+}
+
+/** The attachment of a file item (spec/local-api.md "file item"). path is on this phone. */
+data class FileItem(val name: String, val size: Long, val mime: String, val path: String, val transfer: String) {
+    companion object {
+        fun from(o: JSONObject) = FileItem(
+            name = clean(o.optString("name")),
+            size = o.optLong("size"),
+            mime = o.optString("mime"),
+            path = o.optString("path"),
+            transfer = o.optString("transfer"),
+        )
+    }
+}
+
+/** Bytes done of a transfer that is running. */
+data class Progress(val done: Long, val total: Long) {
+    val percent: Int get() = if (total <= 0) 0 else ((done * 100) / total).toInt().coerceAtMost(99)
+}
+
+/** The words under an outgoing bubble (one table for every state). */
+fun stateLabel(m: Message, contact: String): String = when {
+    !m.outgoing -> ""
+    m.state == "pending" || m.state == "waiting" -> "Waiting for $contact to come online"
+    m.state == "sending" -> "Sending"
+    m.state == "failed" -> "Not sent"
+    m.state == "delivered" -> if (m.file != null) "Sent" else "Delivered"
+    else -> ""
+}
+
+data class Offer(val transfer: String, val contact: String, val from: String, val name: String, val size: Long)
+
+data class Safety(val name: String, val groups: List<String>, val verified: Boolean)
+
+/** Names come from contacts: drop control and bidi formatting characters before they reach the screen. */
+fun clean(s: String): String = s.filter { ch ->
+    !Character.isISOControl(ch) && Character.getType(ch) != Character.FORMAT.toInt()
+}
+
+/**
+ * A message's text: lines stay, other control characters go, and so do the direction overrides that make text read
+ * backwards. Joiners stay: emoji and several scripts need them.
+ */
+fun cleanText(s: String): String = s.filter { ch ->
+    when (ch) {
+        '\n', '\t' -> true
+        in '\u202A'..'\u202E', in '\u2066'..'\u2069', '\u200E', '\u200F', '\u061C' -> false
+        else -> !Character.isISOControl(ch)
+    }
+}

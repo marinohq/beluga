@@ -9,7 +9,7 @@
 # py-x, py-r and py-v run the same scenario with the Python prototype's contact relay (spec/py-transport.md).
 #
 # Usage: bash testbed/p3.sh [--no-build] [--down]      ENGINE=docker to use Docker.
-# Output never shows invites or addresses in full (AGENTS.md guardrails).
+# Output never shows invites or addresses in full (docs/development.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 

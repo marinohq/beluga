@@ -5,7 +5,7 @@
   <img src="assets/emotes/belu-signal.png" alt="Balu, the Beluga mascot, sending signal waves" width="240">
 </p>
 <p align="center">
-  <a href="https://github.com/marinohq/beluga/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marino/beluga/ci.yml?branch=main&style=flat-square" alt="CI Status"></a>
+  <a href="https://github.com/marinohq/beluga/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marinohq/beluga/ci.yml?branch=main&style=flat-square" alt="CI Status"></a>
   <a href="beluga-go/"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg?style=flat-square&logo=go&logoColor=white" alt="Go 1.26"></a>
   <a href="beluga-py/"><img src="https://img.shields.io/badge/python-3.14+-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14+"></a>
   <a href="docs/adr/0004-go-libp2p-python-raw-sockets.md"><img src="https://img.shields.io/badge/transport-libp2p-469EA2.svg?style=flat-square" alt="libp2p"></a>
@@ -38,7 +38,7 @@
   - [Documentation](#documentation)
     - [Architecture Decision Records](#architecture-decision-records)
   - [Repository Layout](#repository-layout)
-  - [Meet Balu](#meet-belu)
+  - [Meet Balu](#meet-balu)
   - [Privacy](#privacy)
   - [Disclaimer](#disclaimer)
   - [Contributing](#contributing)
@@ -62,7 +62,8 @@ contact cannot join it. Any deployment that adds well-known bootstrap peers turn
 
 One shared application protocol has two implementations ([ADR 0001](docs/adr/0001-one-protocol-two-implementations.md)):
 a Go node on [go-libp2p](https://github.com/libp2p/go-libp2p) and a Python reference prototype on raw `asyncio` sockets.
-Both pass the same golden test vectors, so they can talk to each other.
+Both pass the same golden test vectors. They share the messages, not the transport, so Go nodes talk to Go nodes and
+Python nodes to Python nodes ([ADR 0004](docs/adr/0004-go-libp2p-python-raw-sockets.md)).
 
 ---
 
@@ -74,10 +75,12 @@ Both pass the same golden test vectors, so they can talk to each other.
 - **Metadata hardening:** Padded message sizes and blinded DHT rendezvous. Relays see only ciphertext (plus IPs and timing).
 - **Layered NAT traversal:** UPnP / NAT-PMP first, then hole punching, then opt-in volunteer relays that serve contacts only ([ADR 0005](docs/adr/0005-relay-policy-contacts-only.md)).
 - **Local and offline discovery:** blinded LAN beacons that only your contacts recognise, plus a Bluetooth RFCOMM nearby channel for when there is no network at all ([ADR 0006](docs/adr/0006-bluetooth-rfcomm-nearby-channel.md)).
-- **File exchange:** Chunked file transfer alongside chat.
-- **Two interoperable implementations:** Go for the production node, Python for a readable reference.
+- **File exchange:** Chunked, BLAKE3-verified files as part of the conversation; both chat and files wait for an offline contact.
+- **Encrypted at rest:** New Go installs lock messages and contacts with a key in the system keyring; recovery files bring them back.
+- **Apps:** A desktop app (Linux, macOS, Windows), an Android app, a terminal app and a CLI, all on one local API.
+- **Two implementations of one protocol:** Go for the production node, Python for a readable reference.
 
-Several of these are still in progress. See the [Roadmap](#roadmap).
+What is done and what is next is in the [Roadmap](#roadmap).
 
 ---
 
@@ -88,7 +91,8 @@ Several of these are still in progress. See the [Roadmap](#roadmap).
 | | Linux | macOS | Windows | Android |
 |---|---|---|---|---|
 | Go node, CLI, terminal app | yes | yes | yes (Windows 10 1803+) | arm64, in a terminal such as Termux |
-| Desktop app | yes (GTK 4, WebKitGTK 6.0) | yes | yes (WebView2) | planned: a native app (roadmap phase D) |
+| Desktop app | yes (GTK 4, WebKitGTK 6.0) | yes | yes (WebView2) | no |
+| Android app | no | no | no | yes (Android 8+), built from source ([`beluga-android/`](beluga-android/README.md)) |
 | Python prototype | yes | yes | no (asyncio Unix sockets) | no |
 
 Release builds (Go binaries, the desktop app bundle, container images) are on the
@@ -97,7 +101,7 @@ system asks before the first start.
 
 ### Prerequisites
 
-- [Go](https://go.dev/dl/) 1.26+ and `make`
+- [Go](https://go.dev/dl/) 1.26.11+ and `make`
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 for you
 - Optional: [Podman](https://podman.io/) or Docker for the multi-node testbed
 
@@ -187,14 +191,11 @@ timing and the volume. The full design is in
 
 ## Roadmap
 
-- ~~P0: App protocol, identity, invites and shared test vectors.~~ Done.
-- ~~P1: Chat and file exchange over direct connections (Python: raw sockets + Noise XX/IK; Go: libp2p streams), with the local API and CLI.~~ Done.
-- P2: Discovery with mDNS and a DHT using blinded rendezvous.
-- P3: NAT traversal: AutoNAT, UPnP, DCUtR and relay v2 in Go; STUN and hole punching in Python.
-- P4: Metadata hardening and the contacts-only relay policy.
-- P4b: Bluetooth RFCOMM nearby channel.
-- Evaluation: benchmarks against a baseline ([ADR 0002](docs/adr/0002-tailcat-benchmark-baseline.md)).
-- ~~Documentation site under [`beluga-web/`](beluga-web/) (Astro + Starlight, light and dark themes).~~ Done; deployment pending.
+| State | What |
+|-------|------|
+| Done | App protocol and vectors, chat and files, local API and CLI · blinded LAN beacons, DHT rendezvous · NAT traversal (AutoNAT, UPnP, hole punching, contact relays; Python with its own) · Bluetooth nearby channel · encrypted store, verification, recovery files · terminal, desktop and Android apps · docs site · benchmarks against a baseline ([ADR 0002](docs/adr/0002-tailcat-benchmark-baseline.md)) |
+| Next | Packages for the desktop app · profile updates · replies, reactions, edits (protocol 0.3) · resumable files |
+| Later | Voice and video messages, calls, small groups, several devices, a mailbox on a device of one's own |
 
 For the detailed phase breakdown check [architecture section 8](docs/architecture.md#8-roadmap).
 
@@ -206,6 +207,7 @@ All notable changes are tracked in [CHANGELOG](CHANGELOG.md).
 
 | Topic | Document |
 |-------|----------|
+| Development guide | [`docs/development.md`](docs/development.md) |
 | Architecture overview | [`docs/architecture.md`](docs/architecture.md) |
 | Application protocol (shared) | [`spec/app-protocol.md`](spec/app-protocol.md) |
 | Python transport and Noise framing | [`spec/py-transport.md`](spec/py-transport.md) |
@@ -237,23 +239,25 @@ rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga
 | [0011](docs/adr/0011-design-rules.md) | Beluga design rules |
 | [0012](docs/adr/0012-protocol-evolution.md) | Protocol evolution through versioned protocol IDs |
 | [0013](docs/adr/0013-encrypted-store-keyed-from-identity.md) | An encrypted SQLite store, keyed from the identity |
+| [0017](docs/adr/0017-encrypted-by-default.md) | New installs are encrypted by default, with the key in the system keyring |
 
 ## Repository Layout
 
 ```
 beluga/
 ├── spec/          # wire protocol + golden test vectors (source of truth)
-├── beluga-go/     # Go node: cmd/, internal/<layer>/
+├── beluga-go/     # Go node, CLI, terminal app, desktop app (desktop/), Android core (mobile/)
+├── beluga-android/ # Android app (Jetpack Compose)
 ├── beluga-py/     # Python prototype: src/beluga/<layer>/, tests/
 ├── beluga-web/    # landing page + documentation site (Astro + Starlight)
-├── docs/          # architecture, ADRs, coding standards
-├── assets/        # brand kit: palette, emotes, icons, wordmark, Belu Hand font
+├── docs/          # architecture, development guide, threat model, ADRs, coding standards
+├── assets/        # brand kit: palette, themes, emotes, icons, portraits, wallpapers, Belu Hand font
 └── testbed/       # containerized multi-node evaluation
 ```
 
 ## Meet Balu
 
-Balu is the Beluga mascot (the name is a placeholder). Each emote maps to an app state:
+Balu is the Beluga mascot. Each emote maps to an app state:
 
 | <img src="assets/emotes/belu-signal.png" width="90" alt="Balu signal"> | <img src="assets/emotes/belu-searching.png" width="90" alt="Balu searching"> | <img src="assets/emotes/belu-singing.png" width="90" alt="Balu singing"> | <img src="assets/emotes/belu-thinking.png" width="90" alt="Balu thinking"> | <img src="assets/emotes/belu-sleeping.png" width="60" alt="Balu sleeping"> | <img src="assets/emotes/belu-sad.png" width="60" alt="Balu sad"> |
 |:---:|:---:|:---:|:---:|:---:|:---:|
@@ -274,8 +278,8 @@ guaranteed, and which protections are in place today versus planned.
 ## Disclaimer
 
 Beluga is a research prototype. It has not been independently audited, and parts of the protocol are still drafts.
-It does not provide anonymity, and your data is encrypted at rest only when you set a passphrase. Do not rely on it
-where your safety depends on the confidentiality of your messages.
+It does not provide anonymity, and your data is encrypted at rest only with a key in your system keyring (new installs)
+or a passphrase. Do not rely on it where your safety depends on the confidentiality of your messages.
 
 ## Contributing
 
@@ -291,8 +295,8 @@ Ground rules:
 - **Protocol changes are atomic:** update `spec/`, regenerate the vectors (`cd beluga-py && uv run scripts/gen_vectors.py`),
   and change both implementations in the same change.
 
-Coding standards are in [`docs/standards/`](docs/standards/). Contributor and agent notes:
-[`AGENTS.md`](AGENTS.md), [`beluga-go/AGENTS.md`](beluga-go/AGENTS.md), [`beluga-py/AGENTS.md`](beluga-py/AGENTS.md).
+Where things are and how to check a change: [`docs/development.md`](docs/development.md). Coding standards are in
+[`docs/standards/`](docs/standards/).
 
 ## Maintainer
 

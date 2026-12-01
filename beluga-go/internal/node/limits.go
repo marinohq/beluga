@@ -14,11 +14,19 @@ import (
 const (
 	maxIncomingPerContact = 2
 	maxIncomingTotal      = 8
+	// Offers that wait for the user hold no transfer slot, but there are only so many of them.
+	maxOffersPerContact = 4
+	maxOffersTotal      = 16
 	// diskReserve is left free on the downloads volume after an accepted file, so the node's own data has room.
 	diskReserve = 256 << 20
+	// chatDiskReserve is left free on the data volume by incoming messages: files stop first, then chat.
+	chatDiskReserve = 64 << 20
 )
 
-// slotWait is how long an offer waits for a free transfer slot before it is declined. A sender that starts its next
+// acceptedWait is how long a file that the user accepted waits for a free transfer slot.
+const acceptedWait = 2 * time.Minute
+
+// slotWait is how long an offer waits for a free transfer slot before it is told to come back. A sender that starts its next
 // file the moment the last one is confirmed can arrive before the receiver has released that slot (the slot is freed
 // after FILE_DONE is sent); on a slow machine that window is real, and waiting briefly turns a refusal into a queue.
 const slotWait = 5 * time.Second
@@ -26,7 +34,11 @@ const slotWait = 5 * time.Second
 // admitTransfer reserves an incoming transfer slot for pub, waiting up to slotWait for one to free up. The caller
 // must call release when the transfer ends.
 func (n *Node) admitTransfer(pub []byte) (release func(), ok bool) {
-	deadline := time.Now().Add(slotWait)
+	return n.admitWithin(pub, slotWait)
+}
+
+func (n *Node) admitWithin(pub []byte, wait time.Duration) (release func(), ok bool) {
+	deadline := time.Now().Add(wait)
 	for {
 		if release, ok := n.tryAdmit(pub); ok {
 			return release, true
@@ -72,6 +84,67 @@ func (n *Node) tryAdmit(pub []byte) (release func(), ok bool) {
 	}, true
 }
 
+// admitOffer reserves a place among the offers that wait for the user's answer.
+func (n *Node) admitOffer(pub []byte) (release func(), ok bool) {
+	k := hex.EncodeToString(pub)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.openOffers[k] >= maxOffersPerContact || n.openOffersTotal >= maxOffersTotal {
+		return nil, false
+	}
+	n.openOffers[k]++
+	n.openOffersTotal++
+	return func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.openOffersTotal--
+		if n.openOffers[k]--; n.openOffers[k] == 0 {
+			delete(n.openOffers, k)
+		}
+	}, true
+}
+
+// Chat budget per contact: a backlog of tens of thousands of ordinary messages passes at once, a flood stops
+// after 16 MiB and then trickles. Messages above it are not acknowledged, so they wait on the sender's side.
+const (
+	chatBurst = 16 << 20 // bytes
+	chatRate  = 32 << 10 // bytes per second
+	chatRow   = 256      // what a message costs besides its text
+)
+
+// chatBudgets are the chat budgets by contact.
+type chatBudgets struct {
+	mu    sync.Mutex
+	burst float64
+	rate  float64
+	by    map[string]*bucket // guarded by mu
+}
+
+// set changes the limits and forgets what was used (start, tests).
+func (c *chatBudgets) set(burst, rate float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.burst, c.rate, c.by = burst, rate, map[string]*bucket{}
+}
+
+func (c *chatBudgets) allow(pub []byte, size int, now time.Time) bool {
+	c.mu.Lock()
+	b, ok := c.by[string(pub)]
+	if !ok {
+		b = &bucket{tokens: c.burst, rate: c.rate, burst: c.burst}
+		c.by[string(pub)] = b
+	}
+	c.mu.Unlock()
+	return b.take(now, float64(size+chatRow))
+}
+
+// forget drops a removed contact's budget.
+func (c *chatBudgets) forget(pub []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.by, string(pub))
+}
+
 // bucket is a small token bucket. It limits contact-protocol streams from peers that are not contacts (research
 // V6): each one may redeem an invite and write the store, so strangers share one budget. libp2p's resource manager
 // already bounds connections and handshakes.
@@ -87,17 +160,19 @@ func newBucket(perMinute, burst int) *bucket {
 	return &bucket{tokens: float64(burst), rate: float64(perMinute) / 60, burst: float64(burst)}
 }
 
-func (b *bucket) allow(now time.Time) bool {
+func (b *bucket) allow(now time.Time) bool { return b.take(now, 1) }
+
+func (b *bucket) take(now time.Time, n float64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.last.IsZero() {
 		b.tokens = min(b.burst, b.tokens+now.Sub(b.last).Seconds()*b.rate)
 	}
 	b.last = now
-	if b.tokens < 1 {
+	if b.tokens < n {
 		return false
 	}
-	b.tokens--
+	b.tokens -= n
 	return true
 }
 

@@ -94,10 +94,15 @@ func (i *Identity) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(path, data)
+	return writeFile(path, data, nil)
 }
 
-func writeFile(path string, data []byte) (err error) {
+// crash marks the steps of writeFile; tests stop it at one.
+var crash = func(string) {}
+
+// writeFile replaces path with data, atomically and with mode 0600. The new file is written, synced and checked by
+// verify (nil for no check) before the rename, so whatever happens path holds either the old content or the new.
+func writeFile(path string, data []byte, verify func(data []byte) error) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
 	if err != nil {
 		return fmt.Errorf("identity: save: %w", err)
@@ -108,6 +113,7 @@ func writeFile(path string, data []byte) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
+	crash("created")
 	if err = tmp.Chmod(0o600); err != nil {
 		return fmt.Errorf("identity: save: %w", err)
 	}
@@ -120,10 +126,34 @@ func writeFile(path string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("identity: save: %w", err)
 	}
+	crash("written")
+	if verify != nil {
+		var got []byte
+		if got, err = readFile(tmp.Name()); err != nil {
+			return err
+		}
+		if err = verify(got); err != nil {
+			return fmt.Errorf("%w: %w", ErrNotVerified, err)
+		}
+	}
+	crash("verified")
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("identity: save: %w", err)
 	}
+	crash("replaced")
+	syncDir(filepath.Dir(path))
 	return nil
+}
+
+// ErrNotVerified: a new identity file didn't open again, so it did not replace the old one.
+var ErrNotVerified = errors.New("identity: the new file could not be opened again")
+
+// syncDir makes a rename durable where directories can be synced (not on Windows). Best effort: the file itself is.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil { //nolint:gosec // the node's own data directory
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }
 
 // Load reads a version 1 identity file.

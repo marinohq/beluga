@@ -13,7 +13,7 @@ Only the maintainers see the report.
 Helpful to include:
 
 - what an attacker can do, and what they need first (a contact relationship, the same network, a stolen invite, …);
-- the affected part (app protocol, Go node, Python node, CLI, terminal app, desktop app, docs site) and the version
+- the affected part (app protocol, Go node, Python node, CLI, terminal app, desktop app, Android app, docs site) and the version
   or commit;
 - steps to reproduce, or a proof of concept;
 - whether you'd like to be credited, and how.
@@ -41,7 +41,7 @@ Beluga hasn't had a 1.0 release. Fixes go into `main` and the latest release onl
 ## Scope
 
 In scope: the app protocol (`spec/`), both nodes (`beluga-go/`, `beluga-py/`), the local API, the CLI, the terminal
-app, the desktop app, and the release artifacts (binaries, Python packages, container images).
+app, the desktop app, the Android app, and the release artifacts (binaries, Python packages, container images).
 
 Out of scope: the testbed (`testbed/`) and the tailcat benchmark baseline, which are evaluation tools and never run as
 part of a node; and attacks the threat model already lists as not defended

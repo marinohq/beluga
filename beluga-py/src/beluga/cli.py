@@ -122,7 +122,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _time(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000).strftime("%H:%M:%S")
+    try:
+        return datetime.fromtimestamp(ms / 1000).strftime("%H:%M:%S")
+    except ValueError, OverflowError, OSError:  # another person's clock, from an older node
+        return "--:--:--"
 
 
 def _size(n: int) -> str:
@@ -287,8 +290,11 @@ def _show_history(names: Names) -> Show:
     def show(r: Any) -> None:
         for m in r["messages"]:
             who = "me" if m["outgoing"] else names.of(m["contact"])
-            waiting = "  (waiting)" if m["state"] == "pending" else ""
-            print(f"[{_time(m['sent_at_ms'])}] {who}: {m['text']}{waiting}")
+            notes = {"pending": "  (waiting)", "waiting": "  (waiting)", "sending": "  (sending)"}
+            note = notes.get(m["state"], "  (not sent)" if m["state"] == "failed" else "")
+            f = m.get("file")
+            body = f"[file: {f['name']}, {_size(f['size'])}]" if f else m["text"]
+            print(f"[{_time(m['sent_at_ms'])}] {who}: {body}{note}")
 
     return show
 
@@ -373,7 +379,11 @@ async def _client(data: Path, args: argparse.Namespace) -> int:
         "file": (
             "file.send",
             {"contact": getattr(args, "contact", ""), "path": str(getattr(args, "path", ""))},
-            lambda r: print(f"sent {r['name']} ({_size(r['size'])}) to {names.of(r['contact'])}"),
+            lambda r: print(
+                f"{names.of(r['contact'])} is offline: {r['name']} goes when they're back"
+                if r.get("state") == "waiting"
+                else f"sent {r['name']} ({_size(r['size'])}) to {names.of(r['contact'])}"
+            ),
         ),
     }
     contact, rpath = getattr(args, "contact", ""), str(getattr(args, "path", ""))
@@ -409,7 +419,11 @@ async def _client(data: Path, args: argparse.Namespace) -> int:
             return 0
         key = f"share {args.share_cmd}" if args.cmd == "share" else args.cmd
         method, params, show = calls[key]
-        result = await client.call(method, params)
+        result: Any
+        if method == "chat.history":
+            result = {"messages": await client.history(params["contact"])}
+        else:
+            result = await client.call(method, params)
         print(json.dumps(result, indent=2)) if args.json else show(result)
         return 0
     except ApiError as e:

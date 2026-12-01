@@ -6,7 +6,7 @@
 #   go-c, py-c (behind the router)      go-w, py-w (public)
 #
 # Usage: bash testbed/nat.sh [--no-build] [--down]      ENGINE=docker to use Docker.
-# Output never shows invites or addresses in full (AGENTS.md guardrails).
+# Output never shows invites or addresses in full (docs/development.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 

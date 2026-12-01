@@ -18,6 +18,7 @@ body:
         - Python node
         - Terminal app (beluga-tui)
         - Desktop app
+        - Android app
         - Protocol / spec
         - Docs or website
         - Testbed

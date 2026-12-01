@@ -1,5 +1,12 @@
-/* Beluga brand on top of Starlight. Palette: assets/brand/tokens.css (copied by scripts/sync-docs.mjs). */
+/* Beluga brand on top of Starlight. Palette: assets/brand/tokens.css; type, spacing, shape: assets/brand/system.css
+   (both copied by scripts/sync-docs.mjs; roles in assets/brand/design-system.md). */
 @import "./tokens.css";
+@import "./system.css";
+
+:root {
+  --sl-font: var(--belu-font-body);
+  --sl-font-mono: var(--belu-font-mono);
+}
 
 @font-face {
   font-family: "Belu Hand";
@@ -31,7 +38,8 @@
 .site-title,
 .hero h1,
 .sl-markdown-content h1 {
-  font-family: "Belu Hand", "Nunito", system-ui, sans-serif;
+  font-family: var(--belu-font-display);
+  font-weight: var(--belu-weight-regular);
   letter-spacing: 0.01em;
 }
 

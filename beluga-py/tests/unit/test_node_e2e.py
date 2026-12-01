@@ -13,6 +13,7 @@ from beluga.api import ApiError, Client, serve
 from beluga.discovery import Invite
 from beluga.identity import Identity
 from beluga.node import Config, Node, NodeError
+from beluga.node.node import Message
 from beluga.session import PROTO_CHAT, HandshakeError, initiate
 from beluga.transport import dial
 
@@ -115,6 +116,44 @@ async def test_file_over_limit_is_declined(pair: tuple[Node, Node], tmp_path: Pa
         await b.send_file("alice", src)
 
 
+async def test_file_is_a_conversation_item(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "Holiday.JPG"
+    src.write_bytes(b"not really a jpeg")
+    async with a.subscribe() as q:
+        out = await b.send_file("alice", src)
+        while (ev := await asyncio.wait_for(q.get(), 5))["type"] != "chat.message":
+            pass
+    msg = ev["message"]
+    assert msg["text"] == ""
+    assert msg["state"] == "received"
+    assert msg["file"]["name"] == "Holiday.JPG"
+    assert msg["file"]["mime"] == "image/jpeg"
+    assert Path(msg["file"]["path"]).read_bytes() == b"not really a jpeg"  # noqa: ASYNC240
+    [sent] = b.history("alice")
+    assert sent.state == "delivered"
+    assert sent.id.hex() == out["id"]
+    assert sent.file is not None
+    assert sent.file["path"] == str(src)
+    [got] = a.history(b.ident.short)
+    assert got.file is not None
+    assert got.file["size"] == 17
+
+
+async def test_unreachable_file_is_a_waiting_item(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    await a.close()
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+    out = await b.send_file("alice", src)
+    assert out["state"] == "waiting"
+    [item] = b.history("alice")
+    assert item.state == "waiting"
+    assert item.file is not None
+
+
 async def test_api_roundtrip(pair: tuple[Node, Node], tmp_path: Path) -> None:
     a, b = pair
     sock_a, sock_b = a.cfg.data_dir / "api.sock", b.cfg.data_dir / "api.sock"
@@ -149,6 +188,10 @@ async def test_api_roundtrip(pair: tuple[Node, Node], tmp_path: Path) -> None:
         with pytest.raises(ApiError) as e:
             await cb.call("chat.send", {"contact": "nobody", "text": "x"})
         assert e.value.code == 1
+        gone = _waiting_item(b, tmp_path / "gone.txt")
+        with pytest.raises(ApiError) as e:
+            await cb.call("file.retry", {"contact": "alice", "id": gone.id.hex()})
+        assert e.value.code == 2  # the file is gone: apps needn't read the message
         with pytest.raises(ApiError) as e:
             await cb.call("invite.create", {"ttl_s": 1})
         assert e.value.code == -32602
@@ -176,3 +219,134 @@ async def test_remove_contact(pair: tuple[Node, Node]) -> None:
         b.remove_contact("alice")
     m = await a.send_chat(b.ident.short, "are you there?")
     assert m.state == "pending"  # b refuses a removed contact's chat
+
+
+async def test_waiting_file_goes_when_the_contact_shows_up(
+    pair: tuple[Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"retry me")
+    real_open = b._open
+
+    async def unreachable(*args: object, **kwargs: object) -> object:
+        raise NodeError("peer unreachable")
+
+    monkeypatch.setattr(b, "_open", unreachable)
+    assert (await b.send_file("alice", src))["state"] == "waiting"
+    [waiting] = b.history("alice")
+    assert waiting.state == "waiting"
+    with pytest.raises(NodeError, match="no such file"):
+        await b.retry_file("alice", "00" * 16)
+    b._sending_items.add(waiting.id)
+    with pytest.raises(NodeError, match="being sent"):
+        await b.retry_file("alice", waiting.id.hex())
+    b._sending_items.discard(waiting.id)
+    monkeypatch.setattr(b, "_open", real_open)
+    async with b.subscribe() as q:
+        b._outbox.showed_up(a.ident.public_key)
+        while True:
+            ev = await asyncio.wait_for(q.get(), 5)
+            if ev["type"] == "chat.state" and ev["message"]["state"] == "delivered":
+                break
+    [item] = b.history("alice")
+    assert item.state == "delivered"
+    assert item.id == waiting.id
+    with pytest.raises(NodeError, match="wasn't sent"):
+        await b.retry_file("alice", waiting.id.hex())
+    [got] = a.history(b.ident.short)
+    assert got.file is not None
+    assert Path(got.file["path"]).read_bytes() == b"retry me"  # noqa: ASYNC240
+
+
+def _waiting_item(b: Node, src: Path) -> Message:
+    c = b.store.find("alice")
+    item = Message(
+        id=b"stale-stale-stal",
+        contact=c.pub,
+        outgoing=True,
+        text="",
+        sent_at_ms=1,
+        state="waiting",
+        file={"name": src.name, "size": 4, "path": str(src), "transfer": "t"},
+    )
+    b._record(item)
+    return item
+
+
+async def test_stale_item_is_not_sent_again(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """A round of retries holds a list of waiting items: one delivered meanwhile must not go again
+    from that stale copy."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"once")
+    item = _waiting_item(b, src)
+    c = b.store.find("alice")
+    await b._resend(c, item)
+    with pytest.raises(NodeError):
+        await b._resend(c, item)
+    assert len(a.history(b.ident.short)) == 1
+    assert [m.state for m in b.history("alice")] == ["delivered"]
+
+
+async def test_cancelled_file_send_waits(
+    pair: tuple[Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A send that is cancelled leaves a waiting item, never one stuck in "sending"."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"once")
+    started = asyncio.Event()
+
+    async def stall(*_: object, **__: object) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("beluga.node.node.filex.send_file", stall)
+    task = asyncio.create_task(b.send_file("alice", src))
+    await asyncio.wait_for(started.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [m.state for m in b.history("alice")] == ["waiting"]
+    assert b._outbox.is_waiting(a.ident.public_key)
+
+
+async def test_delivered_means_recorded(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """FILE_DONE comes after the file is saved and recorded."""
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+    for i in range(20):
+        await b.send_file("alice", src)
+        assert len(a.history(b.ident.short)) == i + 1
+
+
+async def test_unsaved_file_is_sent_again(
+    pair: tuple[Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = pair
+    await _befriend(a, b)
+    src = tmp_path / "notes.txt"
+    src.write_bytes(b"x")
+
+    def full(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(a, "_record", full)
+    out = await b.send_file("alice", src)
+    assert out["state"] == "waiting"
+    downloads = a._downloads()
+    assert list(downloads.iterdir()) == []
+    monkeypatch.undo()
+    monkeypatch.setattr("beluga.filex.filex.save", full)
+    assert (await b.retry_file("alice", out["id"]))["state"] == "waiting"
+    assert list(downloads.iterdir()) == []
+    monkeypatch.undo()
+    assert (await b.retry_file("alice", out["id"]))["state"] == "delivered"
+    assert len(a.history(b.ident.short)) == 1
+    assert len(list(downloads.iterdir())) == 1

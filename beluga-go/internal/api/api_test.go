@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 func shortTemp(t *testing.T) string {
@@ -129,16 +132,79 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("history: %v %v", hist, err)
 	}
 
-	codes := map[string]int{"chat.send": CodeNode, "invite.create": CodeInvalidParams, "no.such": CodeMethodNotFound}
+	var renamed map[string]any
+	if err := cb.Call("contact.rename", map[string]any{"contact": "alice", "name": "Alice B"}, &renamed); err != nil || renamed["name"] != "Alice B" {
+		t.Fatalf("rename: %v %v", renamed, err)
+	}
+	if err := cb.Call("contact.verify", map[string]any{"contact": "Alice B", "verified": true}, &ver); err != nil {
+		t.Fatal("new name is not a reference:", err)
+	}
+	var near map[string]any
+	if err := cb.Call("nearby.get", nil, &near); err != nil || near["on"] != false || near["available"] != false {
+		t.Fatalf("nearby.get: %v %v", near, err)
+	}
+
+	codes := map[string]int{
+		"chat.send": CodeNode, "invite.create": CodeInvalidParams, "no.such": CodeMethodNotFound,
+		"nearby.set": CodeNode, "contact.rename": CodeInvalidParams,
+	}
 	params := map[string]any{
-		"chat.send":     map[string]any{"contact": "nobody", "text": "x"},
-		"invite.create": map[string]any{"ttl_s": 1},
-		"no.such":       nil,
+		"chat.send":      map[string]any{"contact": "nobody", "text": "x"},
+		"invite.create":  map[string]any{"ttl_s": 1},
+		"no.such":        nil,
+		"nearby.set":     map[string]any{"on": true},
+		"contact.rename": map[string]any{"contact": "Alice B"},
 	}
 	for m, want := range codes {
 		var rpcErr *Error
 		if err := cb.Call(m, params[m], nil); !errors.As(err, &rpcErr) || rpcErr.Code != want {
 			t.Fatalf("%s: got %v, want code %d", m, err, want)
+		}
+	}
+}
+
+func TestDispatchInProcess(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t)
+	ctx := context.Background()
+	res, err := Dispatch(ctx, Adapt(n), "node.info", nil)
+	if err != nil || res.(map[string]any)["impl"] != "beluga-go" {
+		t.Fatalf("node.info: %v %v", res, err)
+	}
+	var rpcErr *Error
+	if _, err := Dispatch(ctx, Adapt(n), "chat.send", []byte(`{"contact":"nobody","text":"x"}`)); !errors.As(err, &rpcErr) || rpcErr.Code != CodeNode {
+		t.Fatalf("chat.send: %v", err)
+	}
+	if _, err := Dispatch(ctx, Adapt(n), "events.subscribe", nil); !errors.As(err, &rpcErr) || rpcErr.Code != CodeMethodNotFound {
+		t.Fatalf("subscribe: %v", err)
+	}
+}
+
+// A retry of a file that is gone has its own code, so apps needn't read the message.
+func TestRetryFileGoneCode(t *testing.T) {
+	t.Parallel()
+	n, sock := start(t)
+	ctx := context.Background()
+	other, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := other.PublicKey()
+	if err := n.Store().Put(ctx, store.Contact{Pub: pub, Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	id := []byte("gone-gone-gone-g")
+	if _, err := n.Store().AddMessage(ctx, store.Message{
+		ID: id, Contact: pub, Outgoing: true, State: store.StateFailed, SentAtMS: 1,
+		File: &store.File{Name: "a.txt", Size: 1, Path: filepath.Join(t.TempDir(), "a.txt")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, sock)
+	for want, mid := range map[int]string{CodeFileGone: hex.EncodeToString(id), CodeNode: "00"} {
+		var rpc *Error
+		if err := c.Call("file.retry", map[string]any{"contact": "bob", "id": mid}, nil); !errors.As(err, &rpc) || rpc.Code != want {
+			t.Fatalf("want code %d, got %v", want, err)
 		}
 	}
 }

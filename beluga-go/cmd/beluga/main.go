@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/api"
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
@@ -26,6 +27,9 @@ commands:
   add URI [--name NAME]   add a contact from an invite link (default name: the one they chose)
   contacts                list contacts
   backup FILE             save an encrypted backup (identity, contacts, history); prints its recovery code once
+  protect [--passphrase-file FILE]
+                          encrypt this computer's identity and history: with a key in the system keyring, or your own
+                          passphrase (you then need it at every start)
   remove CONTACT          remove a contact and your conversation with them (they need a new invite to return)
   verify CONTACT [--yes|--undo]
                           show the safety number to compare with a contact; --yes once it matches
@@ -103,7 +107,18 @@ func run(args []string) error {
 		}
 	}
 	var result map[string]any
-	if err := c.Call(method, params, &result); err != nil {
+	if method == "chat.history" { // in as many answers as it takes
+		who, _ := params["contact"].(string)
+		ms, err := client.Pages(c, who, func(m map[string]any) string { id, _ := m["id"].(string); return id })
+		if err != nil {
+			return plain(err, params)
+		}
+		all := make([]any, len(ms))
+		for i, m := range ms {
+			all[i] = m
+		}
+		result = map[string]any{"messages": all}
+	} else if err := c.Call(method, params, &result); err != nil {
 		return plain(err, params)
 	}
 	if *asJSON {
@@ -312,6 +327,27 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			}
 			fmt.Printf("delivered to %s\n", n.of(r["contact"]))
 		}, nil
+	case "protect":
+		params := map[string]any{}
+		if len(args) == 2 && args[0] == "--passphrase-file" {
+			data, err := os.ReadFile(args[1]) //nolint:gosec // the user names this file on the command line
+			if err != nil {
+				return "", nil, nil, err
+			}
+			line, _, _ := strings.Cut(string(data), "\n")
+			if params["passphrase"] = strings.TrimSuffix(line, "\r"); params["passphrase"] == "" {
+				return "", nil, nil, errors.New("the passphrase file is empty")
+			}
+		} else if len(args) != 0 {
+			return "", nil, nil, errors.New("usage: beluga protect [--passphrase-file FILE]")
+		}
+		return "identity.protect", params, func(r map[string]any, _ *names) {
+			if r["protection"] == "keyring" {
+				fmt.Println("protected: the key is in this computer's keyring. Make a backup (beluga backup FILE) in case it is lost.")
+				return
+			}
+			fmt.Println("protected: from now on belugad needs your passphrase to start. There is no way in without it.")
+		}, nil
 	case "history":
 		if err := need(1); err != nil {
 			return "", nil, nil, err
@@ -320,14 +356,23 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			ms, _ := r["messages"].([]any)
 			for _, x := range ms {
 				m, _ := x.(map[string]any)
-				who, waiting := n.of(m["contact"]), ""
+				who, note := n.of(m["contact"]), ""
 				if m["outgoing"] == true {
 					who = "me"
+					switch m["state"] {
+					case "pending", "waiting":
+						note = "  (waiting)"
+					case "sending":
+						note = "  (sending)"
+					case "failed":
+						note = "  (not sent)"
+					}
 				}
-				if m["state"] == "pending" {
-					waiting = "  (waiting)"
+				body := m["text"]
+				if f, ok := m["file"].(map[string]any); ok {
+					body = fmt.Sprintf("[file: %v, %s]", f["name"], size(f["size"]))
 				}
-				fmt.Printf("[%s] %v: %v%s\n", clock(m["sent_at_ms"]), who, m["text"], waiting)
+				fmt.Printf("[%s] %v: %v%s\n", clock(m["sent_at_ms"]), who, body, note)
 			}
 		}, nil
 	case "file":
@@ -339,6 +384,10 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			return "", nil, nil, err
 		}
 		return "file.send", map[string]any{"contact": args[0], "path": abs}, func(r map[string]any, n *names) {
+			if r["state"] == "waiting" {
+				fmt.Printf("%s is offline: %v (%s) goes when they're back\n", n.of(r["contact"]), r["name"], size(r["size"]))
+				return
+			}
 			fmt.Printf("sent %v (%s) to %s\n", r["name"], size(r["size"]), n.of(r["contact"]))
 		}, nil
 	case "share":
@@ -351,7 +400,7 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 
 func clock(ms any) string {
 	f, _ := ms.(float64)
-	return time.UnixMilli(int64(f)).Format("15:04:05")
+	return time.UnixMilli(client.BoundMS(f)).Format("15:04:05")
 }
 
 func printJSON(v any) {

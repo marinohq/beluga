@@ -1,6 +1,7 @@
 package filex
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -9,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"lukechampine.com/blake3"
@@ -26,6 +26,11 @@ const DefaultMaxSize = 4 << 30
 var (
 	// ErrDeclined means the receiver refused the offer.
 	ErrDeclined = errors.New("filex: peer declined the file")
+	// ErrNotAccepted means the receiver ended the transfer before it answered the offer: it is busy, short of disk space,
+	// or gone. Nothing was sent; the file can go later.
+	ErrNotAccepted = errors.New("filex: the offer was not answered")
+	// ErrBusy: this side ends a transfer before answering, so that the sender tries again later.
+	ErrBusy = errors.New("filex: not now")
 	// ErrCorrupt means the receiver's BLAKE3 check failed.
 	ErrCorrupt = errors.New("filex: BLAKE3 mismatch")
 	// ErrProtocol means the peer broke the transfer rules.
@@ -48,6 +53,9 @@ func step(rw io.ReadWriter) {
 
 // AcceptTimeout is how long a sender waits for FILE_ACCEPT: the receiver may ask its user first (§5.3, 0.2.0).
 const AcceptTimeout = 10 * time.Minute
+
+// doneTimeout is how long a sender that served everything waits for FILE_DONE.
+const doneTimeout = 2 * time.Minute
 
 // LongWaiter is implemented by streams that can hold one read open for longer than a normal step.
 type LongWaiter interface {
@@ -116,7 +124,7 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	waitLong(rw, AcceptTimeout)
 	env, err := wire.ReadMessage(rw)
 	if err != nil {
-		return nil, fmt.Errorf("filex: read accept: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrNotAccepted, err)
 	}
 	acc, err := wire.Expect[wire.FileAccept](env)
 	if err != nil {
@@ -131,7 +139,11 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	var sent uint64
 	buf := make([]byte, offer.ChunkSize)
 	for {
-		step(rw)
+		if sent >= size {
+			waitLong(rw, doneTimeout) // the receiver saves the file before it says FILE_DONE
+		} else {
+			step(rw)
+		}
 		env, err := wire.ReadMessage(rw)
 		if err != nil {
 			return nil, fmt.Errorf("filex: read request: %w", err)
@@ -173,19 +185,6 @@ func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wi
 	}
 }
 
-// UniquePath returns dest/name, or dest/"stem (i).ext" if that exists.
-func UniquePath(dest, name string) string {
-	p := filepath.Join(dest, name)
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 1; ; i++ {
-		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
-			return p
-		}
-		p = filepath.Join(dest, fmt.Sprintf("%s (%d)%s", stem, i, ext))
-	}
-}
-
 // ReceiveFile accepts an offer within maxSize, pulls every chunk, verifies BLAKE3 and saves the
 // file under dest. It returns the final path.
 func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progress) (string, *wire.FileOffer, error) {
@@ -198,7 +197,7 @@ func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progres
 	if err != nil {
 		return "", nil, err
 	}
-	return ReceiveOffer(rw, offer, dest, maxSize, progress)
+	return ReceiveOffer(rw, offer, dest, maxSize, progress, nil)
 }
 
 // Decline refuses an offer the caller already read (FILE_ACCEPT false) and returns an error naming why, for the
@@ -207,16 +206,93 @@ func Decline(rw io.ReadWriter, offer *wire.FileOffer, why string) error {
 	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false}); err != nil {
 		return err
 	}
-	return fmt.Errorf("filex: declined: %s", why)
+	return fmt.Errorf("%w: %s", ErrWeDeclined, why)
 }
 
-// ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4).
+// ErrWeDeclined: this side refused an offer and told the sender. The stream should be closed, not reset, so the
+// sender reads the answer (a reset can overtake it, and the sender would then try again).
+var ErrWeDeclined = errors.New("filex: declined")
+
+// ErrDoneNotSent: the file was saved and kept, but the sender left before it could be told, so it will send it again.
+var ErrDoneNotSent = errors.New("filex: saved, but the sender left")
+
+// AlreadyHave answers an offer for a file this side already has: accepted, and done without pulling a chunk.
+func AlreadyHave(rw io.ReadWriter, offer *wire.FileOffer) error {
+	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
+		return err
+	}
+	return send(rw, &wire.FileDone{FileID: offer.FileID, OK: true})
+}
+
+// Matches reports whether the file at path is the one o offers: a regular file of that size and hash.
+func Matches(path string, o *wire.FileOffer) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || uint64(fi.Size()) != o.Size { //nolint:gosec // sizes are ≥ 0
+		return false
+	}
+	f, err := os.Open(path) //nolint:gosec // where this side saved it
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	size, digest, err := hashFile(f)
+	return err == nil && size == o.Size && subtle.ConstantTimeCompare(digest, o.BLAKE3) == 1
+}
+
+// Goodbye is the end of a stream that the receiver listens for: a sender that heard FILE_DONE closes it in good order,
+// and one that gave up, broke or died mostly doesn't.
+type Goodbye struct {
+	ended chan bool
+	early bool
+}
+
+// ListenForClose starts to listen on r, from which nothing is expected any more. Call it before FILE_DONE goes out.
+func ListenForClose(r io.Reader) *Goodbye {
+	g := &Goodbye{ended: make(chan bool, 1)}
+	go func() {
+		n, err := r.Read(make([]byte, 1))
+		g.ended <- n == 0 && errors.Is(err, io.EOF)
+	}()
+	return g
+}
+
+// Mark is called just before FILE_DONE goes out: a stream that has ended by then didn't end because of it.
+func (g *Goodbye) Mark() {
+	select {
+	case <-g.ended:
+		g.early = true
+	default:
+	}
+}
+
+// Heard waits for the sender to close the stream in good order after FILE_DONE.
+func (g *Goodbye) Heard(ctx context.Context, d time.Duration) bool {
+	if g.early {
+		return false
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case clean := <-g.ended:
+		return clean
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return false
+}
+
+// syncEvery bounds how much is left to write to the disk at the end, while the sender waits for FILE_DONE.
+const syncEvery = 32 << 20
+
+// ReceiveOffer continues a transfer whose FILE_OFFER the caller already read (a browse stream, §5.4). FILE_DONE goes
+// out last: after the file was verified, saved under dest, and kept (the caller recorded it; nil for nothing to
+// record). If saving or keeping fails, nothing stays on disk and the sender hears no FILE_DONE, so it sends the file
+// again.
 func ReceiveOffer(
-	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress,
+	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
 ) (string, *wire.FileOffer, error) {
 	if offer.Size > maxSize {
-		_ = send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: false})
-		return "", offer, fmt.Errorf("filex: offer above the local size limit")
+		return "", offer, Decline(rw, offer, "above the local size limit")
 	}
 	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
 		return "", offer, err
@@ -237,6 +313,7 @@ func ReceiveOffer(
 	h := blake3.New(32, nil)
 	var got, next uint64
 	var pending []uint64
+	unsynced := 0
 	chunks := offer.Chunks()
 	for next < chunks || len(pending) > 0 {
 		for next < chunks && len(pending) < Window {
@@ -268,23 +345,41 @@ func ReceiveOffer(
 			return "", offer, fmt.Errorf("filex: write: %w", err)
 		}
 		got += uint64(len(ch.Data))
+		if unsynced += len(ch.Data); unsynced >= syncEvery {
+			unsynced = 0
+			if err := f.Sync(); err != nil {
+				return "", offer, fmt.Errorf("filex: write: %w", err)
+			}
+		}
 		if progress != nil {
 			progress(got, offer.Size)
 		}
 	}
-	ok := subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) == 1
-	if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: ok}); err != nil {
-		return "", offer, err
-	}
-	if !ok {
+	if subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) != 1 {
+		if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: false}); err != nil {
+			return "", offer, err
+		}
 		return "", offer, ErrCorrupt
 	}
 	if err := f.Sync(); err != nil {
 		return "", offer, fmt.Errorf("filex: %w", err)
 	}
-	final := UniquePath(dest, offer.Name)
-	if err := os.Rename(part, final); err != nil {
+	if err := f.Close(); err != nil { // Windows can't rename an open file
 		return "", offer, fmt.Errorf("filex: %w", err)
+	}
+	final, err := save(part, dest, offer.Name)
+	if err != nil {
+		return "", offer, err
+	}
+	if keep != nil {
+		if err := keep(final); err != nil {
+			_ = os.Remove(final)
+			return "", offer, err
+		}
+	}
+	step(rw)
+	if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: true}); err != nil {
+		return final, offer, fmt.Errorf("%w: %w", ErrDoneNotSent, err)
 	}
 	return final, offer, nil
 }

@@ -20,7 +20,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 | A relay peer (one of your contacts, only when a direct connection fails) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
 | Peers in the lookup network (DHT, only if you turn it on with `--dht`) | That an encrypted record exists, when it is stored or fetched, and your IP address | Your messages, your addresses, whose record it is, or who is being looked for |
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
-| Bluetooth devices in range (only with `--nearby`) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
+| Bluetooth devices in range (only while nearby mode is on) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
 | Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
 | The Beluga developer | Nothing | Everything. There is nothing to see |
 
@@ -42,12 +42,43 @@ This page explains, in plain words, what happens to your data. It is not a legal
 
 - Your keys, contacts, message history and received files. For each contact, Beluga keeps the network addresses
   it last reached them at, so it can find them again after they move.
-- Set a passphrase (`BELUGA_PASSPHRASE`, `--passphrase-file`, or once with `--remember-passphrase` to keep it in your
-  system keyring) and your identity key, contacts, invites and message history are encrypted on disk. **Without a
-  passphrase they are not:** anyone who can read the data folder can read them and act as you. (This is the Go node;
-  the Python prototype encrypts only the identity and keeps history in memory.)
-- Even encrypted, the store shows how many contacts and messages you have and which messages are still waiting.
-- Message history is kept until you delete the data folder. Messages to a friend who is offline wait on your device
+- Your identity key, contacts, invites and message history are **encrypted on disk in a new install**, with a random key
+  that Beluga keeps in your system keyring (Android: the Keystore). You can use your own passphrase instead
+  (`BELUGA_PASSPHRASE`, `--passphrase-file`). Beluga puts that key only into a keyring that is known to keep it after you
+  log out and that is unlocked at that moment (on Linux: GNOME Keyring, KWallet or KeePassXC, installed by the system).
+  **An install from before, or a computer without such a keyring, is not encrypted** until you protect it (`beluga
+  protect`): anyone who can read the data folder can read it and act as you.
+  A key that is lost with the keyring can't be recovered: make a backup. A program running under your account can read
+  the keyring too. (This is the Go node; the Python prototype encrypts only the identity, with a passphrase, and keeps
+  history in memory.)
+- Even encrypted, the store shows how many contacts and messages you have and which messages and files are still
+  waiting.
+- If a connection breaks just as a file arrives, Beluga remembers that file for up to 7 days (who sent it, where it was
+  saved, and a fingerprint), so that the sender's next try doesn't make a second copy. The Go node keeps this encrypted
+  with the rest; the Python prototype in a file in its data folder that only your account can read. It goes when the
+  sender confirms, or with the contact.
+- **Files you send or receive are part of the conversation history:** their names, sizes and where they are on this
+  device are kept (encrypted, like messages). The files themselves sit in the downloads folder (received) or where
+  they were (sent) and are **not** encrypted by Beluga. Removing a contact deletes the conversation but leaves those
+  files where they are. The Android app keeps its own copy of each file you send, for previews and sending it again,
+  and deletes those copies when you remove the contact; it keeps received files in its own storage, where other apps
+  can't read them (files received by earlier versions on Android 8–10 stay where other apps with storage access can).
+- **Files go as they are, metadata included** (a photo's location, camera and time), with one exception: the
+  Android app re-encodes photos before sending them, which removes that metadata, and refuses to send a photo it
+  can't re-encode (HEIC needs Android 9 or later). GIFs, videos and documents are sent unchanged, and a file's name
+  (camera names often contain the date and time) goes with it. Photos the Android app re-encodes get a neutral name.
+- **Pictures from contacts are shown in the chat by themselves** (up to 25 MiB arrive without asking), so your
+  device decodes them. Beluga checks the file's real type and size first and never displays SVG.
+- **The Android app keeps running when you close its window** (you can turn that off), so that messages arrive: nobody else
+  can wake your phone for you. Its notifications say who wrote, never what. A locked screen shows the name too,
+  unless your phone is set to hide sensitive notifications there: then it shows only "New message". The system shows and
+  may log notifications like any app's. Starting with the phone is off until you turn it on.
+- You can delete a message on your device. The other side keeps its copy, and a file on disk stays. Beluga remembers only
+  a keyed hash of the deleted message's ID, so that a resent copy doesn't come back. Which messages you have seen is kept
+  on your device for the unread counts; nobody is told. On the desktop and on Android a message counts as seen only while
+  its conversation is on screen. Searching opens your encrypted messages in memory and writes
+  nothing.
+- Message history is kept until you delete it or the data folder. Messages to a friend who is offline wait on your device
   and go when they come back, as long as your node is running.
 - A **shared folder** is off until you set one and allow a contact. Allowed contacts see the names, sizes and dates
   of everything in it and can download any file in it.
@@ -65,7 +96,7 @@ Beluga reduces what others can learn about you. It does not make you invisible.
 
 - A **direct connection** shows your IP address to your contact. A **relay** sees both IP addresses and the timing.
 - A **Bluetooth address** is a fixed hardware ID. Anyone in radio range can see it while nearby mode is on, so turn
-  nearby mode off when you don't need it.
+  nearby mode off when you don't need it (the desktop app's Settings has a switch; it stays as you left it).
 - A **global observer** who can watch large parts of the internet at once may still match traffic patterns. Defending
   against that needs a mixnet, which is outside this project's scope.
 - If **your device or your contact's device is compromised**, messages on it are exposed. Encryption protects data in

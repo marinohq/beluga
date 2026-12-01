@@ -1,6 +1,6 @@
 module github.com/marinohq/beluga/beluga-go/internal/bench/tailcat
 
-go 1.27.1
+go 1.27.4
 
 require (
 	github.com/tailscale/tailcat v0.7.0

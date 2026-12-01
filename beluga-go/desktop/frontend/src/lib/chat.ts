@@ -7,6 +7,7 @@ export interface Contact {
   name: string;
   verified: boolean;
   online: boolean;
+  unread?: number;
 }
 
 export interface Message {
@@ -16,6 +17,21 @@ export interface Message {
   text: string;
   sent_at_ms: number;
   state: string;
+  file?: FileItem | null;
+}
+
+/** The attachment of a file item (local-api.md). The page never sees its path; it names it by contact + ID. */
+export interface FileItem {
+  name: string;
+  size: number;
+  mime: string;
+  transfer?: string;
+  image?: boolean; // the Go side checked it can be shown inline at mediaURL()
+}
+
+/** Where the webview loads a file item's picture (desktop.Service.Media). */
+export function mediaURL(m: Message): string {
+  return `/media/${m.contact}/${m.id}`;
 }
 
 export interface NodeEvent {
@@ -24,6 +40,8 @@ export interface NodeEvent {
   short?: string;
   online?: boolean;
   message?: Message | null;
+  id?: string;
+  unread?: number;
   name?: string;
   error?: string;
   transfer?: string;
@@ -49,10 +67,20 @@ export interface Transfer {
   at: number; // when it started, for ordering
 }
 
+/** Messages before the ones shown: there are more, they are on their way, loading them failed, or that was all. */
+export type Older = "more" | "loading" | "failed" | "end";
+
+/** Part of a conversation, oldest first; more: there are older ones. */
+export interface Page {
+  messages: Message[];
+  more: boolean;
+}
+
 export interface ChatState {
   contacts: Contact[];
   history: Record<string, Message[]>; // by contact short ID, oldest first
   loaded: Record<string, boolean>; // history fetched from the node
+  older: Record<string, Older>; // what is before it
   unread: Record<string, number>;
   selected: string | null;
   stopped: string | null; // why the node went away
@@ -60,13 +88,18 @@ export interface ChatState {
 }
 
 export function emptyState(): ChatState {
-  return { contacts: [], history: {}, loaded: {}, unread: {}, selected: null, stopped: null, transfers: {} };
+  return { contacts: [], history: {}, loaded: {}, older: {}, unread: {}, selected: null, stopped: null, transfers: {} };
 }
 
-/** Transfers with one contact, offers first, then oldest first. */
+/**
+ * Transfers with one contact that have no bubble of their own, offers first, then oldest first: offers, incoming
+ * files still arriving or that broke, and sends that never started (file.error). Everything else is a file item in
+ * the conversation, which shows its own progress.
+ */
 export function transfersFor(s: ChatState, short: string): Transfer[] {
   return Object.values(s.transfers)
     .filter((t) => t.short === short)
+    .filter((t) => t.status === "offered" || (t.direction === "in" && t.status !== "done") || t.id.startsWith("err-"))
     .sort((a, b) => Number(b.status === "offered") - Number(a.status === "offered") || a.at - b.at);
 }
 
@@ -143,6 +176,24 @@ export function answerOffer(s: ChatState, id: string, accept: boolean): ChatStat
   return { ...s, transfers: { ...s.transfers, [id]: { ...t, status: "active" } } };
 }
 
+/** Dismisses a failed transfer banner above the composer. */
+export function dismissTransfer(s: ChatState, id: string): ChatState {
+  const t = s.transfers[id];
+  if (!t || t.status !== "failed") return s;
+  const { [id]: _t, ...transfers } = s.transfers;
+  return { ...s, transfers };
+}
+
+// Programs, scripts, installers, disk images, and documents that can carry macros.
+const EXECUTABLE_EXT =
+  /\.(?:exe|msi|msix|msixbundle|appx|bat|cmd|com|scr|pif|cpl|lnk|hta|reg|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|sh|bash|zsh|fish|command|app|desktop|appimage|flatpakref|flatpak|snap|apk|apkm|xapk|dmg|pkg|iso|img|deb|rpm|jar|run|py|pyw|pl|docm|xlsm|pptm)$/i;
+
+/** Whether a filename has a program, script or installer extension that warrants extra caution on an offer. */
+export function isExecutableName(name: string): boolean {
+  // Windows drops dots and spaces at the end, and nobody sees an invisible character.
+  return EXECUTABLE_EXT.test(name.replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/[\s.]+$/u, ""));
+}
+
 /** Contacts sorted for the sidebar: online first, then by name. */
 export function sortContacts(cs: Contact[]): Contact[] {
   return [...cs].sort(
@@ -150,11 +201,18 @@ export function sortContacts(cs: Contact[]): Contact[] {
   );
 }
 
-export function displayName(c: Contact): string {
-  return c.name.trim() || c.short;
+// What draws nothing by itself: spaces, accents that sit on no letter, control and invisible characters.
+const seen = /[^\p{M}\p{Z}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\ufffc\u2800\ufffd]/u;
+
+/** The name, or the short ID when there is none or nobody could see it. */
+export function displayName(c: Pick<Contact, "name" | "short">): string {
+  return seen.test(c.name) ? c.name.trim() : c.short;
 }
 
-/** Adds or replaces a message by ID, keeping the list ordered by send time. */
+/**
+ * Adds or replaces a message by ID. New ones go last: the node's history and its events are both in the order of arrival
+ * here. Not by send time, which is the sender's clock: one message from 2100 would stay below everything for good.
+ */
 export function upsertMessage(list: Message[], m: Message): Message[] {
   const i = list.findIndex((x) => x.id === m.id);
   if (i >= 0) {
@@ -162,15 +220,12 @@ export function upsertMessage(list: Message[], m: Message): Message[] {
     out[i] = m;
     return out;
   }
-  const out = [...list, m];
-  if (list.length > 0 && list[list.length - 1].sent_at_ms > m.sent_at_ms) {
-    out.sort((a, b) => a.sent_at_ms - b.sent_at_ms);
-  }
-  return out;
+  return [...list, m];
 }
 
 /** Applies one node event and returns the new state (the input is not changed). */
-export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
+/** [looked]: someone looks at the window, so what arrives in the open conversation is seen. */
+export function applyEvent(s: ChatState, e: NodeEvent, looked = true): ChatState {
   switch (e.type) {
     case "contact.added":
       return e.contact ? upsertContact(s, e.contact) : s;
@@ -187,10 +242,32 @@ export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
       const m = e.message;
       if (!m) return s;
       const next = { ...s, history: { ...s.history, [m.contact]: upsertMessage(s.history[m.contact] ?? [], m) } };
-      if (e.type === "chat.message" && m.contact !== s.selected) {
-        next.unread = { ...s.unread, [m.contact]: (s.unread[m.contact] ?? 0) + 1 };
+      if (e.type === "chat.message" && (m.contact !== s.selected || !looked)) {
+        const count = typeof e.unread === "number" && e.unread > 0 ? e.unread : (s.unread[m.contact] ?? 0) + 1;
+        next.unread = { ...s.unread, [m.contact]: count };
       }
       return next;
+    }
+    case "chat.read": {
+      if (!e.short) return s;
+      const count = typeof e.unread === "number" && e.unread > 0 ? e.unread : 0;
+      if (count > 0) return { ...s, unread: { ...s.unread, [e.short]: count } };
+      const { [e.short]: _u, ...unread } = s.unread;
+      return { ...s, unread };
+    }
+    case "chat.deleted": {
+      if (!e.short || !e.id) return s;
+      const prev = s.history[e.short];
+      const history = prev ? { ...s.history, [e.short]: prev.filter((m) => m.id !== e.id) } : s.history;
+      let unread = s.unread;
+      if (typeof e.unread === "number") {
+        if (e.unread > 0 && e.short !== s.selected) unread = { ...s.unread, [e.short]: e.unread };
+        else {
+          const { [e.short]: _u, ...rest } = s.unread;
+          unread = rest;
+        }
+      }
+      return { ...s, history, unread };
     }
     case "file.offer":
     case "file.started":
@@ -220,12 +297,14 @@ export function removeContact(s: ChatState, short: string): ChatState {
   const { [short]: _h, ...history } = s.history;
   const { [short]: _u, ...unread } = s.unread;
   const { [short]: _l, ...loaded } = s.loaded;
+  const { [short]: _o, ...older } = s.older;
   return {
     ...s,
     contacts: s.contacts.filter((x) => x.short !== short),
     history,
     unread,
     loaded,
+    older,
     selected: s.selected === short ? null : s.selected,
   };
 }
@@ -236,22 +315,44 @@ export function select(s: ChatState, short: string): ChatState {
   return { ...s, selected: short, unread };
 }
 
-/** Merges history fetched from the node with messages that arrived as events meanwhile. */
-export function mergeHistory(s: ChatState, short: string, fetched: Message[]): ChatState {
-  let list = fetched;
-  for (const m of s.history[short] ?? []) list = upsertMessage(list, m);
-  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true } };
+/**
+ * Merges history fetched from the node with messages that arrived as events meanwhile. [more]: there are older ones.
+ * Used for older pages too: what was shown before wins, and comes after them.
+ */
+export function mergeHistory(s: ChatState, short: string, fetched: Message[], more = false): ChatState {
+  const shown = s.history[short] ?? [];
+  // Once each, and only this contact's: two rows with one ID would stop the list.
+  const at = new Map<string, number>();
+  const list: Message[] = [];
+  for (const m of Array.isArray(fetched) ? fetched : []) if (m?.contact === short && !at.has(m.id)) at.set(m.id, list.push(m) - 1);
+  for (const m of shown) {
+    const i = at.get(m.id);
+    if (i === undefined) list.push(m);
+    else list[i] = m;
+  }
+  return { ...s, history: { ...s.history, [short]: list }, loaded: { ...s.loaded, [short]: true }, older: { ...s.older, [short]: more ? "more" : "end" } };
 }
 
 /** The words under a message bubble. Pending is normal in Beluga, so it is explained, not shown as an error. */
-export function stateLabel(m: Message, contactName: string): string {
+export function stateLabel(m: Message, contactName: string, online = false): string {
   if (!m.outgoing) return "";
   switch (m.state) {
     case "delivered":
-      return "Delivered";
+      return m.file ? "Sent" : "Delivered";
     case "pending":
-      return `Waiting for ${contactName} to come online`;
+    case "waiting":
+      return online ? "Waiting to be sent" : `Waiting for ${contactName} to come online`;
+    case "sending":
+      return "Sending";
+    case "failed":
+      return "Not sent";
     default:
-      return m.state;
+      return "";
   }
+}
+
+/** The live transfer of a file item that is still sending, if its progress has arrived. */
+export function progressOf(s: ChatState, m: Message): Transfer | undefined {
+  const t = m.file?.transfer;
+  return t && m.state === "sending" ? s.transfers[t] : undefined;
 }

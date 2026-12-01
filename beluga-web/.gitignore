@@ -7,4 +7,5 @@ public/brand/
 src/assets/belu-*.png
 src/assets/belu-*.svg
 src/styles/tokens.css
+src/styles/system.css
 src/assets/BeluHand-Regular.woff

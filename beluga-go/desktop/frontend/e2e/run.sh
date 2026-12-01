@@ -1,17 +1,39 @@
 #!/usr/bin/env bash
-# Desktop app end-to-end (G1-G3): two copies of the app (Wails server mode, driven by Playwright in a real browser),
-# Alice and Bob, each on its own node. First contact, chat, verify and remove all happen in the UI; so does answering
+# Desktop app end-to-end (G1-G4): two copies of the app (Wails server mode, driven by Playwright in a real browser),
+# Alice and Bob, each on its own node. The welcome screens, first contact, chat, rename, settings, verify and remove
+# all happen in the UI; so does answering
 # a 100 MiB file offer (Bob's node CLI starts the send: the OS file dialog can't be driven here).
 #   go: no node runs, so each app starts belugad itself and must stop it on exit.
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
 # Go and Python share the app protocol, not the transport, so each run pairs two nodes of one implementation.
-#   beluga-go/desktop/frontend/e2e/run.sh [go|py ...]   (default: go py)
+#   page: no app and no node: the page on made-up data (e2e/page), for how it looks and where the keyboard goes.
+#   lock: a Go node with a passphrase that the app doesn't have, and the way back in (e2e/lock.spec.ts).
+#   history, history-py: unread counts across reloads and more than one page of messages, on real nodes.
+#   keyring: a Go node whose key is in a system keyring that is locked at first. Needs dbus-run-session and
+#     gnome-keyring-daemon, run here on a bus and in a home of their own: never the user's.
+#   beluga-go/desktop/frontend/e2e/run.sh [page|go|py|lock|history|history-py|keyring ...]
+#     (default: all but keyring)
 # POSIX sh code run by bash; CI checks it with shellcheck --shell=sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 front=$(dirname "$here"); desk=$(dirname "$front"); gomod=$(dirname "$desk"); repo=$(dirname "$gomod")
-[ $# -gt 0 ] || set -- go py
-tmp=$(mktemp -d /tmp/bge2e.XXXX) # short: Unix socket paths are limited to ~104 bytes
+[ $# -gt 0 ] || set -- page go py lock history history-py
+# The keyring run needs a bus of its own: this script again, inside it.
+if [ "$1" = keyring ] && [ $# -eq 1 ] && [ "${E2E_BUS:-}" != own ]; then
+  for c in dbus-run-session gnome-keyring-daemon; do
+    command -v "$c" >/dev/null || { echo "the keyring run needs $c" >&2; exit 2; }
+  done
+  # It starts no services by itself: only what is started here answers on it.
+  bus_=$(mktemp -d "${E2E_TMP:-/tmp}/bgbus.XXXX")
+  cat >"$bus_/bus.conf" <<EOF
+<busconfig><type>session</type><listen>unix:dir=$bus_</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+EOF
+  r_=0; E2E_BUS=own dbus-run-session --config-file="$bus_/bus.conf" -- "$0" keyring || r_=$?
+  command rm -rf "$bus_"
+  exit "$r_"
+fi
+# Short: Unix socket paths are limited to ~104 bytes. It needs about 1 GB; E2E_TMP names another place than /tmp.
+tmp=$(mktemp -d "${E2E_TMP:-/tmp}/bge2e.XXXX")
 pids=""
 # shellcheck disable=SC2329 # called by the trap below
 cleanup() {
@@ -21,6 +43,11 @@ cleanup() {
 }
 trap cleanup EXIT
 export BELUGA_PASSPHRASE="e2e passphrase, not a secret"
+mkdir "$tmp/t"
+export TMPDIR="$tmp/t" # the 100 MiB test files go with the rest (/tmp may be in memory)
+export BELUGA_KEYRING=off # never touch the keyring of whoever runs this
+# Nor their desktop: no session bus, so the apps here show no notifications on it.
+[ "${E2E_BUS:-}" = own ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/no-bus"
 
 echo "building belugad, beluga, the bindings, the frontend and the app (server mode)…"
 (cd "$gomod" && go build -o "$tmp/bin/" ./cmd/belugad ./cmd/beluga)
@@ -56,6 +83,7 @@ start_app() {
   fi
   port=$(pick_port)
   WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
+    --settings "$dir_.desktop.toml" \
     --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
     --node-arg=--upnp=false 2>"$dir_.app.log" &
   app_pid=$!; pids="$pids $app_pid"
@@ -75,7 +103,75 @@ stop_app() {
 
 status=0
 for impl in "$@"; do
-  case $impl in go | py) ;; *) echo "unknown implementation $impl" >&2; exit 2 ;; esac
+  if [ "$impl" = page ]; then
+    echo "== the page alone"
+    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else r=FAILED; status=1; fi
+    echo "   page: $r"
+    continue
+  fi
+  if [ "$impl" = lock ]; then
+    echo "== a locked Go node"
+    # Make the encrypted identity first, then start the app without the passphrase.
+    mkdir -p "$tmp/go-locked"
+    "$tmp/bin/belugad" --data "$tmp/go-locked" --listen /ip4/127.0.0.1/tcp/0 --lan=false --dht=false --upnp=false 2>"$tmp/lock.node.log" &
+    lock_pid=$!; pids="$pids $lock_pid"
+    if retry 50 test -S "$tmp/go-locked/api.sock" && cli go "$tmp/go-locked" info >/dev/null; then
+      kill -TERM "$lock_pid"; wait "$lock_pid" 2>/dev/null || true
+      pass_=$BELUGA_PASSPHRASE; unset BELUGA_PASSPHRASE
+      start_app go locked; app_=$app_pid
+      export BELUGA_PASSPHRASE="$pass_"
+      if (cd "$front" && E2E_SPEC=lock.spec.ts PASS=$pass_ ALICE_URL=$app_url pnpm exec playwright test); then r=ok; else r=FAILED; status=1; fi
+      stop_app go locked "$app_" || { r="$r, node check failed"; status=1; }
+    else r="FAILED (no node)"; status=1; fi
+    echo "   lock: $r"
+    continue
+  fi
+  if [ "$impl" = keyring ]; then
+    [ "${E2E_BUS:-}" = own ] || { echo "run keyring on its own: run.sh keyring" >&2; exit 2; }
+    echo "== a Go node whose key is in a system keyring"
+    ring="$tmp/ring"; mkdir "$ring"; chmod 700 "$ring"; mkdir "$ring/run" "$ring/data"; chmod 700 "$ring/run"
+    pass_=$BELUGA_PASSPHRASE; unset BELUGA_PASSPHRASE BELUGA_KEYRING
+    # The daemon of this bus. Started with a password it makes or opens its own login keyring, without one it stays shut.
+    open_ring="printf ring | HOME='$ring' XDG_RUNTIME_DIR='$ring/run' XDG_DATA_HOME='$ring/data' gnome-keyring-daemon --unlock --replace --components=secrets"
+    ring_pid() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.freedesktop.secrets 2>/dev/null | awk '{print $2}'; }
+    sh -c "$open_ring" >/dev/null 2>&1
+    retry 50 sh -c 'dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetNameOwner string:org.freedesktop.secrets >/dev/null 2>&1' || echo "no keyring" >&2
+    "$tmp/bin/belugad" --data "$tmp/go-ring" --listen /ip4/127.0.0.1/tcp/0 --lan=false --dht=false --upnp=false 2>"$tmp/ring.node.log" &
+    node_=$!; pids="$pids $node_"
+    if retry 50 test -S "$tmp/go-ring/api.sock" && cli go "$tmp/go-ring" --json info | grep -q '"protection": *"keyring"'; then
+      kill -TERM "$node_"; wait "$node_" 2>/dev/null || true
+      kill "$(ring_pid)" 2>/dev/null || true
+      retry 25 sh -c '! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetNameOwner string:org.freedesktop.secrets >/dev/null 2>&1' || true
+      start_app go ring; app_=$app_pid
+      if (cd "$front" && E2E_SPEC=keyring.spec.ts UNLOCK_KEYRING="$open_ring" ALICE_URL=$app_url pnpm exec playwright test); then r=ok; else r=FAILED; status=1; fi
+      stop_app go ring "$app_" || { r="$r, node check failed"; status=1; }
+    else r="FAILED (the node didn't keep its key in the keyring)"; status=1; fi
+    kill "$(ring_pid)" 2>/dev/null || true
+    export BELUGA_PASSPHRASE="$pass_" BELUGA_KEYRING=off
+    echo "   keyring: $r"
+    continue
+  fi
+  case $impl in
+    history | history-py)
+      node_impl=go; many=1150; [ "$impl" = history ] || { node_impl=py; many=400; }
+      echo "== a long conversation on $node_impl nodes"
+      start_app "$node_impl" hist-alice; alice_pid=$app_pid; alice_url=$app_url
+      start_app "$node_impl" hist-bob; bob_pid=$app_pid
+      a_dir="$tmp/$node_impl-hist-alice"; b_dir="$tmp/$node_impl-hist-bob"
+      retry 50 cli "$node_impl" "$a_dir" info >/dev/null 2>&1; retry 50 cli "$node_impl" "$b_dir" info >/dev/null 2>&1
+      cli "$node_impl" "$a_dir" name Alice >/dev/null; cli "$node_impl" "$b_dir" name Bob >/dev/null
+      uri_=$(cli "$node_impl" "$a_dir" invite | grep -o 'beluga://invite/[^ ]*' | head -n 1)
+      cli "$node_impl" "$b_dir" add "$uri_" --name Alice >/dev/null
+      if [ "$node_impl" = go ]; then bobcli=$(printf '["%s","--data","%s"]' "$tmp/bin/beluga" "$b_dir")
+      else bobcli=$(printf '["uv","run","--project","%s","beluga","--data","%s"]' "$repo/beluga-py" "$b_dir"); fi
+      if (cd "$front" && E2E_SPEC=history.spec.ts MANY=$many ALICE_URL=$alice_url BOB_CLI=$bobcli pnpm exec playwright test); then r=ok; else r=FAILED; status=1; fi
+      stop_app "$node_impl" hist-alice "$alice_pid" || { r="$r, node check failed"; status=1; }
+      stop_app "$node_impl" hist-bob "$bob_pid" || { r="$r, node check failed"; status=1; }
+      echo "   $impl: $r"
+      continue ;;
+    go | py) ;;
+    *) echo "unknown implementation $impl" >&2; exit 2 ;;
+  esac
   echo "== two desktop apps on $impl nodes"
   start_app "$impl" alice; alice_pid=$app_pid; alice_url=$app_url
   start_app "$impl" bob; bob_pid=$app_pid; bob_url=$app_url

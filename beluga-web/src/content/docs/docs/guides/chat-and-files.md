@@ -24,7 +24,7 @@ beluga decline 3f9c0a1b2d4e5f60
 ```
 
 Each node also has a limit for incoming file size (4 GiB by default) and declines bigger offers. A contact can send
-at most two files to you at once, and a file is declined if your disk would be left with less than 256 MiB.
+at most two files to you at once. A file that would leave your disk with less than 256 MiB has to wait.
 
 Add `--json` to any command for machine-readable output, for example `beluga --json events`.
 
@@ -59,4 +59,5 @@ connect or write to you, when they are heard on the local network, or on the nex
 every 15). `beluga events` prints "delivered to alice" when it goes. The message waits on your device only, so your
 node has to be running; nobody else holds it for alice.
 
-Files don't wait: both devices have to be online and reachable at the same time for `file`.
+Files wait the same way: a file whose contact is offline, or whose transfer broke, goes by itself when they are back. A
+declined file isn't sent again, and one that broke five times needs `file` again.

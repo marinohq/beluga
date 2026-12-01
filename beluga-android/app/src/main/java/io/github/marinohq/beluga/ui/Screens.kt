@@ -1,0 +1,798 @@
+package io.github.marinohq.beluga.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marinohq.beluga.R
+import io.github.marinohq.beluga.core.AppState
+import io.github.marinohq.beluga.core.BackgroundRules
+import io.github.marinohq.beluga.core.Beluga
+import io.github.marinohq.beluga.core.Contact
+import io.github.marinohq.beluga.core.Message
+import io.github.marinohq.beluga.core.Progress
+import io.github.marinohq.beluga.core.Safety
+import io.github.marinohq.beluga.core.stateLabel
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Chat(val short: String) : Screen
+    data object Invite : Screen
+    data class Add(val link: String = "") : Screen
+    data class Verify(val short: String) : Screen
+    data object Settings : Screen
+}
+
+@Composable
+fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deepLink: String?) {
+    val st by beluga.state.collectAsStateWithLifecycle()
+    val openReq by beluga.openRequest.collectAsStateWithLifecycle()
+    var screen: Screen by remember { mutableStateOf(if (deepLink != null) Screen.Add(deepLink) else Screen.Home) }
+    var welcome by remember { mutableStateOf(!onboarded) }
+    val r = LocalRoles.current
+    val reduced = LocalReduceMotion.current
+
+    LaunchedEffect(openReq, st.started, welcome, st.contacts.isEmpty()) {
+        val target = openReq ?: return@LaunchedEffect
+        if (st.started && !(welcome && st.contacts.isEmpty())) {
+            screen = Screen.Chat(target)
+            beluga.openRequestDone()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(r.bg).safeDrawingPadding().imePadding()) {
+        when {
+            st.failed != null -> EmptyState(R.drawable.belu_sad, "Beluga didn't start", st.failed!!)
+            !st.started -> EmptyState(R.drawable.belu_searching, "Starting…", "Getting your node ready.")
+            welcome && st.contacts.isEmpty() -> Welcome(beluga, st) { next ->
+                welcome = false
+                setOnboarded()
+                screen = next
+            }
+            else -> {
+                if (screen != Screen.Home) BackHandler { beluga.open = null; screen = Screen.Home }
+                AnimatedContent(screen, transitionSpec = { push(targetState != Screen.Home, reduced) }, label = "screen") { s ->
+                    Box(Modifier.fillMaxSize().background(r.bg)) {
+                        when (s) {
+                            Screen.Home -> Home(st, beluga) { screen = it }
+                            is Screen.Chat -> Chat(st, beluga, s.short, go = { screen = it })
+                            Screen.Invite -> InviteScreen(beluga) { screen = Screen.Home }
+                            is Screen.Add -> AddScreen(beluga, s.link, back = { screen = Screen.Home }) { screen = Screen.Chat(it) }
+                            is Screen.Verify -> VerifyScreen(beluga, s.short) { screen = Screen.Chat(s.short) }
+                            Screen.Settings -> SettingsScreen(st, beluga) { screen = Screen.Home }
+                        }
+                    }
+                }
+            }
+        }
+        st.notice?.let { n -> Notice(n, Modifier.align(Alignment.BottomCenter)) { beluga.dismissNotice() } }
+        st.offers.firstOrNull()?.let { o ->
+            val scope = rememberCoroutineScope()
+            fun answer(accept: Boolean) = scope.launch {
+                runCatching { beluga.call("file.accept", JSONObject().put("transfer", o.transfer).put("accept", accept)) }
+                beluga.dropOffer(o.transfer, declinedByUser = !accept)
+            }
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("A file from ${o.from}", style = Type.heading) },
+                text = { Text("${o.from} wants to send you ${o.name} (${size(o.size)}).", style = Type.body) },
+                confirmButton = { TextButton(onClick = { answer(true) }) { Text("Accept") } },
+                dismissButton = { TextButton(onClick = { answer(false) }) { Text("Decline") } },
+            )
+        }
+    }
+}
+
+/** Opening a screen: it comes in from the side by a twelfth of the width, 240 ms; going back, 120 ms. */
+private fun push(forward: Boolean, reduced: Boolean): ContentTransform {
+    if (reduced) return EnterTransition.None togetherWith ExitTransition.None
+    val ms = if (forward) Motion.SLOW else Motion.FAST
+    val sign = if (forward) 1 else -1
+    val enter = fadeIn(tween(ms, easing = Motion.EaseOut)) + slideInHorizontally(tween(ms, easing = Motion.EaseOut)) { sign * it / 12 }
+    return ContentTransform(enter, fadeOut(tween(Motion.FAST, easing = Motion.EaseIn)), sizeTransform = null)
+}
+
+/** Something the user should know, without stopping what they are doing. Goes by itself after 8 s. */
+@Composable
+private fun Notice(text: String, modifier: Modifier, dismiss: () -> Unit) {
+    val r = LocalRoles.current
+    LaunchedEffect(text) { delay(8000); dismiss() }
+    Row(
+        modifier.padding(Space.s3).widthIn(max = 560.dp).fillMaxWidth().background(r.text, RoundedCornerShape(Radius.md)).padding(start = Space.s4)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = Type.caption, color = r.bg, modifier = Modifier.weight(1f).padding(vertical = Space.s3))
+        IconBtn("close", "Dismiss", dismiss, tint = r.bg)
+    }
+}
+
+@Composable
+private fun Welcome(beluga: Beluga, st: AppState, done: (Screen) -> Unit) {
+    val r = LocalRoles.current
+    var step by remember { mutableStateOf(1) }
+    var name by remember { mutableStateOf(st.me) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s5),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s3, Alignment.CenterVertically),
+    ) {
+        if (step == 1) {
+            Emote(R.drawable.belu_singing, 112.dp)
+            Text("Welcome to Beluga", style = Type.displayL, color = r.text, modifier = Modifier.semantics { heading() })
+            Text("Chat and share files with people you know, straight from your phone to theirs. No account, no phone number, no company in the middle.", style = Type.body, color = r.muted)
+            Field(name, { name = it.take(64) }, "What should your friends call you?")
+            Text("Friends see this name when they add you.", style = Type.caption, color = r.muted)
+            error?.let { Text(it, style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                Primary("Continue", enabled = name.isNotBlank(), onClick = {
+                    scope.launch {
+                        try {
+                            beluga.call("profile.set", JSONObject().put("name", name.trim()))
+                            beluga.refresh()
+                            step = 2
+                        } catch (e: Exception) {
+                            error = e.message
+                        }
+                    }
+                })
+                Secondary("Skip", { done(Screen.Home) })
+            }
+        } else {
+            Emote(R.drawable.belu_signal, 112.dp)
+            Text("Add your first friend", style = Type.title1, color = r.text, modifier = Modifier.semantics { heading() })
+            Text("Beluga has no directory to search. You connect with an invite link: send yours, or use one a friend sent you. Each link works once.", style = Type.body, color = r.muted)
+            Primary("Invite a friend", { done(Screen.Invite) }, Modifier.fillMaxWidth())
+            Secondary("I have a link", { done(Screen.Add()) }, Modifier.fillMaxWidth())
+            TextButton(onClick = { done(Screen.Home) }) { Text("Later", style = Type.label, color = r.muted) }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(title: @Composable () -> Unit, back: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    val r = LocalRoles.current
+    Column(Modifier.background(r.panel)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.s2, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+            if (back != null) IconBtn("back", "Back", back, tint = r.accent)
+            Box(Modifier.weight(1f).padding(horizontal = Space.s2)) { title() }
+            actions()
+        }
+        HorizontalDivider(color = r.line)
+    }
+}
+
+@Composable
+private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
+    val r = LocalRoles.current
+    Column(Modifier.fillMaxSize()) {
+        TopBar(
+            title = {
+                Column {
+                    Text("Beluga", style = Type.title2, color = r.accent)
+                    Text(st.me.ifEmpty { st.short }, style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            actions = { IconBtn("settings", "Settings", { go(Screen.Settings) }) },
+        )
+        Row(Modifier.fillMaxWidth().padding(Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+            Secondary("Invite", { go(Screen.Invite) }, Modifier.weight(1f))
+            Secondary("Add contact", { go(Screen.Add()) }, Modifier.weight(1f))
+        }
+        if (st.contacts.isEmpty()) {
+            EmptyState(R.drawable.belu_sleeping, "No contacts yet", "You add people with an invite link: send yours, or use one a friend sent you.") {
+                Primary("Invite a friend", { go(Screen.Invite) })
+                Secondary("I have a link", { go(Screen.Add()) })
+            }
+        } else {
+            val sorted = st.contacts.sortedWith(compareByDescending<Contact> { (st.unread[it.short] ?: 0) > 0 }.thenByDescending { it.online }.thenBy { it.display.lowercase() })
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(sorted, key = { it.short }) { c ->
+                    val n = st.unread[c.short] ?: 0
+                    val desc = buildString {
+                        append(c.display)
+                        if (c.verified) append(", verified")
+                        append(if (c.online) ", online" else ", offline")
+                        if (n > 0) append(", $n unread")
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { go(Screen.Chat(c.short)) }.padding(horizontal = Space.s4, vertical = Space.s3)
+                            .semantics(mergeDescendants = true) { contentDescription = desc },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
+                    ) {
+                        Presence(c.short, 44.dp, online = c.online)
+                        Text(c.display + if (c.verified) " ✓" else "", style = Type.body, color = r.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (n > 0) {
+                            Text("$n", style = Type.small, color = r.onAccent, modifier = Modifier.background(r.accent, RoundedCornerShape(50)).padding(horizontal = Space.s2, vertical = 2.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Unit) {
+    val r = LocalRoles.current
+    val contact = st.contacts.find { it.short == short }
+    // The contact was removed: leave, outside composition.
+    LaunchedEffect(contact == null) { if (contact == null) go(Screen.Home) }
+    if (contact == null) return
+    val messages = st.history[short] ?: emptyList()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var draft by rememberSaveable(short) { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+
+    val rows = remember(messages) { logRows(messages, System.currentTimeMillis()).asReversed() }
+    val reduced = LocalReduceMotion.current
+    var stuck by remember(short) { mutableStateOf(true) } // the newest message is in view
+    var behind by remember(short) { mutableIntStateOf(0) } // messages that arrived while reading further up
+    val hasOlder = short in st.older
+    var loadingOlder by remember(short) { mutableStateOf(false) }
+
+    fun loadMore() {
+        if (loadingOlder || !hasOlder) return
+        loadingOlder = true
+        scope.launch {
+            try {
+                beluga.loadOlder(short)
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
+
+    LaunchedEffect(short) {
+        beluga.open = short
+        runCatching { beluga.loadHistory(short) }.onFailure { error = it.message }
+    }
+    // Every way out of the chat closes it for the unread count.
+    DisposableEffect(short) { onDispose { if (beluga.open == short) beluga.open = null } }
+    val slack = with(LocalDensity.current) { 64.dp.roundToPx() }
+    LaunchedEffect(list, short) {
+        snapshotFlow { list.isScrollInProgress to (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset <= slack) }.collect { (moving, end) ->
+            // A new row pushes the list by itself, without a scroll: that must not count as scrolling away.
+            if (moving || end) stuck = end
+            if (end) behind = 0
+        }
+    }
+    LaunchedEffect(list, short, hasOlder, rows.size) {
+        if (!hasOlder || rows.isEmpty()) return@LaunchedEffect
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
+            if (last >= rows.size - 5) loadMore()
+        }
+    }
+    val newest = messages.lastOrNull()
+    var seen by remember(short) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(newest?.id, messages.size) {
+        beluga.markRead(short)
+        val before = seen
+        if (messages.isNotEmpty()) seen = messages.mapTo(HashSet()) { it.id }
+        if (newest == null || before == null || newest.id in before) return@LaunchedEffect
+        if (stuck || newest.outgoing) {
+            stuck = true
+            behind = 0
+            list.scrollToItem(0)
+        } else {
+            behind += messages.count { it.id !in before && !it.outgoing }
+        }
+    }
+    // The copy (and photo re-encode) and the transfer run in the app's scope, off the main thread (Beluga.sendFile).
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) beluga.sendFile(short, uri)
+    }
+    var viewing by remember { mutableStateOf<Message?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(
+            back = { go(Screen.Home) },
+            title = {
+                Column {
+                    // A contact's name is text someone typed: the sans-serif "name" role, never Belu Hand.
+                    Text(contact.display, style = Type.name, color = r.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+                        Presence(contact.short, 24.dp, online = contact.online)
+                        Text(if (contact.online) "Online" else "Offline · messages will wait", style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            actions = {
+                Box {
+                    IconBtn("more", "More", { menu = true })
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(if (contact.verified) "✓ Verified" else "Verify") }, onClick = { menu = false; go(Screen.Verify(short)) })
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Remove") }, onClick = { menu = false; removing = true })
+                    }
+                }
+            },
+        )
+        error?.let {
+            Row(Modifier.fillMaxWidth().background(r.warnBg).padding(start = Space.s3).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                Text(it, style = Type.caption, color = r.warn, modifier = Modifier.weight(1f).padding(vertical = Space.s3))
+                IconBtn("close", "Dismiss", { error = null }, tint = r.warn)
+            }
+        }
+        if (messages.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    R.drawable.belu_singing, "No messages yet",
+                    "Say hello to ${contact.display}." + if (contact.online) "" else " Messages wait on your phone until ${contact.display} is online.",
+                )
+            }
+        } else {
+            val wall = rememberWallpaper(Look.current.wallpaper)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(if (wall != null) Modifier.background(wall) else Modifier)) {
+                val widest = minOf(maxWidth * 0.8f, 560.dp)
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.s3), state = list, reverseLayout = true, contentPadding = PaddingValues(vertical = Space.s3)) {
+                    items(rows, key = { it.key }, contentType = { it is LogRow.Day }) { row ->
+                        // Only rows that join a list already on screen fade in; history doesn't.
+                        val arrive = if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(Motion.BASE), placementSpec = tween(Motion.BASE, easing = Motion.EaseOut), fadeOutSpec = null)
+                        when (row) {
+                            is LogRow.Day -> DayChip(row.label, arrive)
+                            is LogRow.Item -> Bubble(
+                                row, contact, time, widest, arrive, progress = row.m.file?.let { st.progress[it.transfer] },
+                                onView = { viewing = row.m },
+                                onOpen = { row.m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
+                                onRetry = { beluga.retryFile(short, row.m.id) },
+                            )
+                        }
+                    }
+                    if (hasOlder) {
+                        item(key = "older") {
+                            Box(Modifier.fillMaxWidth().padding(vertical = Space.s2), contentAlignment = Alignment.Center) {
+                                Secondary(if (loadingOlder) "Loading older messages…" else "Show older messages", { loadMore() }, enabled = !loadingOlder)
+                            }
+                        }
+                    }
+                }
+                if (behind > 0) {
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = Space.s3).heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.pill)).background(r.accent)
+                            .clickable(role = Role.Button) { scope.launch { if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0) } }
+                            .padding(horizontal = Space.s4).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1),
+                    ) {
+                        Text(if (behind == 1) "1 new message" else "$behind new messages", style = Type.label, color = r.onAccent)
+                        Glyph("down", null, r.onAccent, 18.dp)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = r.line)
+        Row(Modifier.fillMaxWidth().background(r.panel).padding(Space.s2), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+            IconBtn("attach", "Send a file to ${contact.display}", { pick.launch("*/*") })
+            Box(Modifier.weight(1f)) { Composer(draft, { draft = it }, "Message to ${contact.display}") }
+            SendSlot(ready = draft.isNotBlank()) {
+                val text = draft.trim()
+                scope.launch {
+                    try {
+                        beluga.send(short, text)
+                        if (draft.trim() == text) draft = ""
+                        error = null
+                    } catch (e: Exception) {
+                        error = e.message
+                    }
+                }
+            }
+        }
+    }
+
+    viewing?.file?.let { f -> ImageViewer(f, time.format(Date(viewing!!.sentAtMs))) { viewing = null } }
+
+    if (renaming) {
+        var name by remember { mutableStateOf(contact.display) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename contact", style = Type.title3) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Field(name, { name = it.take(64) }, "Name")
+                    Text("Only you see this name. ${contact.display} isn't told.", style = Type.caption, color = r.muted)
+                    err?.let { Text(it, style = Type.caption, color = r.warn) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    scope.launch {
+                        try {
+                            beluga.call("contact.rename", JSONObject().put("contact", short).put("name", name.trim()))
+                            beluga.refresh()
+                            renaming = false
+                        } catch (e: Exception) {
+                            err = e.message
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
+    }
+    if (removing) {
+        AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text("Remove contact?", style = Type.title3) },
+            text = { Text("${contact.display} and your whole conversation are deleted from this phone. They can come back only with a new invite.", style = Type.body) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { beluga.call("contact.remove", JSONObject().put("contact", short)) }
+                        beluga.refresh()
+                        removing = false
+                        go(Screen.Home)
+                    }
+                }) { Text("Remove ${contact.display}", color = r.warn) }
+            },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** One fixed 48 dp slot: quiet while the field is empty, filled when there is something to send (the mic's place later). */
+@Composable
+private fun SendSlot(ready: Boolean, send: () -> Unit) {
+    val r = LocalRoles.current
+    val scale by animateFloatAsState(if (ready) 1f else 0.86f, if (LocalReduceMotion.current) snap() else tween(Motion.FAST, easing = Motion.EaseOut), label = "send")
+    Box(
+        Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(if (ready) r.accent else r.hover)
+            .clickable(enabled = ready, role = Role.Button, onClick = send),
+        contentAlignment = Alignment.Center,
+    ) { Glyph("send", "Send", if (ready) r.onAccent else r.muted) }
+}
+
+/** The message field: grows with its text up to six lines. */
+@Composable
+private fun Composer(value: String, onChange: (String) -> Unit, label: String) {
+    val r = LocalRoles.current
+    BasicTextField(
+        value = value, onValueChange = onChange, maxLines = 6, textStyle = Type.body.copy(color = r.text), cursorBrush = SolidColor(r.accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).background(r.bg, RoundedCornerShape(Radius.lg)).border(1.dp, r.line, RoundedCornerShape(Radius.lg))
+            .padding(horizontal = Space.s3, vertical = Space.s3).semantics { contentDescription = label },
+        decorationBox = { field ->
+            if (value.isEmpty()) Text("Write a message", style = Type.body, color = r.muted, modifier = Modifier.clearAndSetSemantics {})
+            field()
+        },
+    )
+}
+
+@Composable
+private fun DayChip(label: String, modifier: Modifier) {
+    val r = LocalRoles.current
+    Box(modifier.fillMaxWidth().padding(top = Space.s4, bottom = Space.s1), contentAlignment = Alignment.Center) {
+        Text(
+            label, style = Type.small, color = r.muted,
+            modifier = Modifier.background(r.panel, RoundedCornerShape(Radius.pill)).border(1.dp, r.line, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s3, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun Bubble(
+    row: LogRow.Item, contact: Contact, time: DateFormat, widest: Dp, modifier: Modifier, progress: Progress? = null,
+    onView: () -> Unit = {}, onOpen: () -> Unit = {}, onRetry: () -> Unit = {},
+) {
+    val r = LocalRoles.current
+    val m = row.m
+    val gap = when {
+        row.cont -> 3.dp
+        Look.current.compact -> Space.s1
+        else -> Space.s3
+    }
+    Column(modifier.fillMaxWidth().padding(top = gap), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+        val f = m.file
+        if (f != null) {
+            FileBubbleContent(m, f, progress, onView, onOpen)
+        } else {
+            TextBubble(m.text, m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
+        }
+        if (!row.meta) return@Column
+        // No text sits on a wallpaper: the time line gets a plate.
+        val plate = if (Look.current.wallpaper == "none") Modifier else Modifier.padding(top = 2.dp).background(r.bg, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s2)
+        Row(plate, verticalAlignment = Alignment.CenterVertically) {
+            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display)
+            Text(time.format(Date(m.sentAtMs)) + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
+            if ((m.state == "failed" || m.state == "waiting") && m.outgoing && f != null) {
+                // Waiting files go by themselves when the contact is back; this is "try now". Failed ones need it.
+                val word = if (m.state == "failed") "Retry" else "Try now"
+                TextButton(onClick = onRetry, modifier = Modifier.semantics { contentDescription = "Send ${f.name} now" }) { Text(word, style = Type.label, color = r.accent) }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
+    val r = LocalRoles.current
+    val context = LocalContext.current
+    var uri by remember { mutableStateOf<String?>(null) }
+    var qr by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            val u = beluga.call("invite.create", JSONObject().put("ttl_s", 86400).put("max_hints", 4)).getString("uri")
+            uri = u
+            val png = beluga.QR(u)
+            qr = BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()
+        } catch (e: Exception) {
+            error = e.message
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back = back, title = { Text("Invite a friend", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3), horizontalAlignment = Alignment.CenterHorizontally) {
+            when {
+                error != null -> Text(error!!, style = Type.body, color = r.warn)
+                uri == null -> Text("Making an invite…", style = Type.body, color = r.muted)
+                else -> {
+                    Text("Let one person scan this code, or send them the link. It works once, for a day.", style = Type.body, color = r.text)
+                    qr?.let {
+                        Image(it, contentDescription = "QR code of the invite link", filterQuality = FilterQuality.None,
+                            modifier = Modifier.size(260.dp).background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(Radius.sm)))
+                    }
+                    Primary("Share link", {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, uri)
+                        context.startActivity(Intent.createChooser(send, "Send your Beluga invite"))
+                    }, Modifier.fillMaxWidth())
+                    Secondary(if (copied) "Copied" else "Copy link", {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Beluga invite", uri))
+                        copied = true
+                    }, Modifier.fillMaxWidth())
+                    Text("Send it in a way only your friend sees. Anyone holding the link can add you until it is used.", style = Type.caption, color = r.muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (String) -> Unit) {
+    val r = LocalRoles.current
+    var uri by remember { mutableStateOf(link) }
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back = back, title = { Text("Add a friend", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+            Field(uri, { uri = it.trim() }, "Invite link from your friend", singleLine = false, minLines = 3, enabled = !busy)
+            Field(name, { name = it.take(64) }, "Name for them (optional)", enabled = !busy)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                when {
+                    busy -> {
+                        Emote(R.drawable.belu_searching, 40.dp)
+                        Text("Looking for your friend. Their Beluga has to be running.", style = Type.caption, color = r.text)
+                    }
+                    error != null -> {
+                        Emote(R.drawable.belu_sad, 40.dp)
+                        Text(error!!, style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                }
+            }
+            Primary(if (busy) "Adding…" else "Add", enabled = !busy && uri.startsWith("beluga://invite/"), modifier = Modifier.fillMaxWidth(), onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val p = JSONObject().put("uri", uri)
+                        if (name.isNotBlank()) p.put("name", name.trim())
+                        val c = beluga.call("contact.add", p)
+                        beluga.refresh()
+                        added(c.getString("short"))
+                    } catch (e: Exception) {
+                        error = e.message
+                    } finally {
+                        busy = false
+                    }
+                }
+            })
+            if (uri.isNotEmpty() && !uri.startsWith("beluga://invite/")) {
+                Text("That doesn't look like a Beluga invite link (it starts with beluga://invite/).", style = Type.caption, color = r.warn)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifyScreen(beluga: Beluga, short: String, back: () -> Unit) {
+    val r = LocalRoles.current
+    var safety by remember { mutableStateOf<Safety?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(short) {
+        try {
+            val o = beluga.call("contact.safety", JSONObject().put("contact", short))
+            safety = Safety(o.optString("name"), o.getString("safety_number").split(" "), o.optBoolean("verified"))
+        } catch (e: Exception) {
+            error = e.message
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back = back, title = { Text("Verify contact", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+            error?.let { Text(it, style = Type.body, color = r.warn) }
+            safety?.let { s ->
+                Text("Compare these numbers with ${s.name.ifEmpty { "your contact" }}, in person or on a call. If they match, nobody is in the middle.", style = Type.body, color = r.text)
+                Column(Modifier.fillMaxWidth().background(r.panel, RoundedCornerShape(Radius.md)).padding(Space.s3).semantics(mergeDescendants = true) { contentDescription = "Safety number: " + s.groups.joinToString(", ") }) {
+                    s.groups.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            row.forEach { Text(it, style = Type.code, color = r.text) }
+                        }
+                    }
+                }
+                if (s.verified) Text("✓ Verified", style = Type.heading, color = r.ok)
+                Primary(if (s.verified) "Mark as not verified" else "The numbers match", {
+                    scope.launch {
+                        runCatching {
+                            beluga.call("contact.verify", JSONObject().put("contact", short).put("verified", !s.verified))
+                            beluga.refresh()
+                            safety = s.copy(verified = !s.verified)
+                        }.onFailure { error = it.message }
+                    }
+                }, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
+    val r = LocalRoles.current
+    var name by remember { mutableStateOf(st.me) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back = back, title = { Text("Settings", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+            Text("You", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
+            Field(name, { name = it.take(64) }, "Your name")
+            Secondary("Save name", enabled = name.trim() != st.me, onClick = {
+                scope.launch {
+                    note = try {
+                        beluga.call("profile.set", JSONObject().put("name", name.trim()))
+                        beluga.refresh()
+                        "Saved. New contacts will see this name."
+                    } catch (e: Exception) {
+                        e.message
+                    }
+                }
+            })
+            Text(note ?: "Friends see it when they add you.", style = Type.caption, color = r.muted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            HorizontalDivider(color = r.line)
+            AppearanceSettings()
+            HorizontalDivider(color = r.line)
+            val bg by beluga.background.prefs.collectAsStateWithLifecycle()
+            Text("Background & notifications", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
+            Toggle("Keep running in the background", bg.keepRunning) { beluga.setBackground(bg.copy(keepRunning = it)) }
+            Text("Messages and files arrive while Beluga is closed.", style = Type.caption, color = r.muted)
+            Toggle("Start when phone turns on", bg.startAtBoot && bg.keepRunning, enabled = bg.keepRunning) { beluga.setBackground(bg.copy(startAtBoot = it)) }
+            Toggle("Notifications", bg.notify) { beluga.setBackground(bg.copy(notify = it)) }
+            Text("They say who wrote, never what. To hide names on the lock screen, hide sensitive notifications in your phone's settings.", style = Type.caption, color = r.muted)
+            val context = LocalContext.current
+            var allowed by remember { mutableStateOf(true) }
+            LifecycleResumeEffect(Unit) { // also when coming back from the phone's settings
+                allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                onPauseOrDispose { }
+            }
+            if (BackgroundRules.notificationsBlocked(bg, allowed)) {
+                Text("Your phone doesn't let Beluga show notifications.", style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Secondary("Open phone settings", {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                })
+            }
+            HorizontalDivider(color = r.line)
+            Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
+            Text("Nearby (Bluetooth) is coming to Android later: Android doesn't let apps share their Bluetooth address, so it needs a protocol change first.", style = Type.caption, color = r.muted)
+            HorizontalDivider(color = r.line)
+            Text("Your ID: ${st.short}", style = Type.caption, color = r.muted)
+        }
+    }
+}

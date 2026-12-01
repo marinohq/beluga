@@ -362,5 +362,5 @@ func GetRemote(rw io.ReadWriter, path, dest string, maxSize uint64, progress Pro
 	if !ok {
 		return "", nil, fmt.Errorf("%w: expected FILE_OFFER", ErrProtocol)
 	}
-	return ReceiveOffer(rw, offer, dest, maxSize, progress)
+	return ReceiveOffer(rw, offer, dest, maxSize, progress, nil)
 }

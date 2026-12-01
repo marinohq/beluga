@@ -61,6 +61,8 @@ async function syncAssets() {
   const brand = join(web, "public/brand");
   await rm(brand, { recursive: true, force: true });
   await mkdir(join(brand, "emotes"), { recursive: true });
+  // Everything in src/assets/ is generated and ignored, so a fresh checkout has no such folder.
+  await mkdir(join(web, "src/assets"), { recursive: true });
   for (const f of await readdir(join(repo, "assets/emotes"))) {
     await copyFile(join(repo, "assets/emotes", f), join(brand, "emotes", f));
   }
@@ -71,6 +73,7 @@ async function syncAssets() {
     await copyFile(join(repo, "assets/emotes", f), join(web, "src/assets", f));
   }
   await copyFile(join(repo, "assets/brand/tokens.css"), join(web, "src/styles/tokens.css"));
+  await copyFile(join(repo, "assets/brand/system.css"), join(web, "src/styles/system.css"));
 }
 
 await Promise.all([syncPages(), syncAssets()]);

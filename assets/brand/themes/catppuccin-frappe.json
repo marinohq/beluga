@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "catppuccin-frappe",
+  "name": "Catppuccin Frappé",
+  "group": "community",
+  "dark": true,
+  "pair": "catppuccin-latte",
+  "roles": {
+    "bg": "#303446",
+    "panel": "#292c3c",
+    "line": "#51576d",
+    "text": "#c6d0f5",
+    "muted": "#aab2d1",
+    "accent": "#9ab4f0",
+    "onAccent": "#303446",
+    "inBubble": "#414559",
+    "outBubble": "#9ab4f0",
+    "onOutBubble": "#303446",
+    "me": "#ca9ee6",
+    "ok": "#a6d189",
+    "warn": "#e5c890",
+    "warnBg": "#494950",
+    "danger": "#eb9698",
+    "focus": "#8caaee",
+    "hover": "#3c4054"
+  }
+}

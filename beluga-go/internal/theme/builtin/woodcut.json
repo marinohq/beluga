@@ -1,0 +1,28 @@
+{
+  "format": "beluga-theme",
+  "version": 1,
+  "id": "woodcut",
+  "name": "Woodcut",
+  "group": "beluga",
+  "dark": true,
+  "pair": "woodcut-paper",
+  "roles": {
+    "bg": "#1f4c54",
+    "panel": "#19434a",
+    "line": "#3f6b72",
+    "text": "#f4ecdb",
+    "muted": "#c6d2c9",
+    "accent": "#efc46f",
+    "onAccent": "#1d3a3f",
+    "inBubble": "#2c5b63",
+    "outBubble": "#efe6d2",
+    "onOutBubble": "#17383e",
+    "me": "#efc46f",
+    "ok": "#a9e0b4",
+    "warn": "#f5d27c",
+    "warnBg": "#395c59",
+    "danger": "#ffb8a6",
+    "focus": "#efc46f",
+    "hover": "#285760"
+  }
+}

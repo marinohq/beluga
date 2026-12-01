@@ -22,6 +22,9 @@ const (
 	devInfoLen    = 92
 )
 
+// Supported reports whether this system has an RFCOMM transport (Linux with BlueZ only).
+const Supported = true
+
 // LocalAddress reads adapter hciN's address with the HCIGETDEVINFO ioctl (no root needed).
 func LocalAddress(dev uint16) ([6]byte, error) {
 	var mac [6]byte

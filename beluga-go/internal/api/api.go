@@ -2,10 +2,13 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -27,6 +30,8 @@ const (
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
 	CodeNode           = 1
+	CodeFileGone       = 2
+	CodeNoKeyring      = 3
 )
 
 const ttlMin, ttlMax = 60, 30 * 86400
@@ -62,10 +67,18 @@ type Node interface {
 	Safety(ref string) (map[string]any, error)
 	RemoveContact(ctx context.Context, ref string) (map[string]any, error)
 	ExportBackup(ctx context.Context, path string) (map[string]any, error)
+	Protect(ctx context.Context, passphrase string) (map[string]any, error)
 	Verify(ctx context.Context, ref string, verified bool) (contact, error)
+	Rename(ctx context.Context, ref, name string) (contact, error)
+	Nearby() map[string]any
+	SetNearby(ctx context.Context, on bool) (map[string]any, error)
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
-	History(ref string) ([]map[string]any, error)
+	History(ref string, before []byte, limit int) (messages []map[string]any, more bool, err error)
+	ReadChat(ctx context.Context, ref, id string) (map[string]any, error)
+	DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error)
+	Search(ctx context.Context, ref, query string, limit int) (messages []map[string]any, more bool, err error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
+	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
 	ShareSet(dir *string) (map[string]any, error)
@@ -116,12 +129,33 @@ func (a adapter) ExportBackup(ctx context.Context, path string) (map[string]any,
 	return a.n.ExportBackup(ctx, path)
 }
 
+func (a adapter) Protect(ctx context.Context, passphrase string) (map[string]any, error) {
+	return a.n.Protect(ctx, passphrase)
+}
+
 func (a adapter) Verify(ctx context.Context, ref string, verified bool) (contact, error) {
 	c, err := a.n.Verify(ctx, ref, verified)
 	if err != nil {
 		return nil, err
 	}
 	return a.n.View(c), nil
+}
+
+func (a adapter) Rename(ctx context.Context, ref, name string) (contact, error) {
+	c, err := a.n.Rename(ctx, ref, name)
+	if err != nil {
+		return nil, err
+	}
+	return a.n.View(c), nil
+}
+
+func (a adapter) Nearby() map[string]any { return a.n.Nearby() }
+
+func (a adapter) SetNearby(ctx context.Context, on bool) (map[string]any, error) {
+	if err := a.n.SetNearby(ctx, on); err != nil {
+		return nil, err
+	}
+	return a.n.Nearby(), nil
 }
 
 func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any, error) {
@@ -132,20 +166,56 @@ func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any
 	return m.Public(), nil
 }
 
-func (a adapter) History(ref string) ([]map[string]any, error) {
-	ms, err := a.n.History(ref)
-	if err != nil {
-		return nil, err
+// maxHistory is the most messages in one chat.history answer, and maxHistoryBytes their size on the line, so that an
+// answer always fits in MaxLine (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
+const (
+	maxHistory      = 1000
+	maxHistoryBytes = 900 << 10
+	maxSearch       = 200 // chat.search
+	maxQuery        = 256 // bytes
+)
+
+func (a adapter) ReadChat(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.ReadChat(ctx, ref, id)
+}
+
+func (a adapter) DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.DeleteMessage(ctx, ref, id)
+}
+
+func (a adapter) Search(ctx context.Context, ref, query string, limit int) ([]map[string]any, bool, error) {
+	ms, more, err := a.n.Search(ctx, ref, query, limit, fitsOneAnswer())
+	return public(ms), more, err
+}
+
+// fitsOneAnswer accepts messages until an answer is full.
+func fitsOneAnswer() func(node.Message) bool {
+	size := 0
+	return func(m node.Message) bool {
+		size += len(encodeLine(m.Public()))
+		return size <= maxHistoryBytes
 	}
+}
+
+func public(ms []node.Message) []map[string]any {
 	out := make([]map[string]any, 0, len(ms))
 	for _, m := range ms {
 		out = append(out, m.Public())
 	}
-	return out, nil
+	return out
+}
+
+func (a adapter) History(ref string, before []byte, limit int) ([]map[string]any, bool, error) {
+	ms, more, err := a.n.HistoryPage(ref, before, limit, fitsOneAnswer())
+	return public(ms), more, err
 }
 
 func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
 	return a.n.SendFile(ctx, ref, path)
+}
+
+func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
+	return a.n.RetryFile(ctx, ref, id)
 }
 
 func (a adapter) AcceptFile(transfer string, accept bool) (map[string]any, error) {
@@ -229,11 +299,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	}()
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), MaxLine)
-	enc := json.NewEncoder(conn)
+	write := func(r response) error {
+		_, err := conn.Write(encodeResponse(r))
+		return err
+	}
 	for sc.Scan() {
 		var req request
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
-			_ = enc.Encode(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
+			_ = write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
 			continue
 		}
 		id := req.ID
@@ -241,14 +314,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			id = json.RawMessage("null")
 		}
 		if req.JSONRPC != "2.0" || req.Method == "" {
-			_ = enc.Encode(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
+			_ = write(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
 			continue
 		}
 		if req.Method == "events.subscribe" {
-			if err := enc.Encode(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
+			if err := write(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
 				return
 			}
-			s.stream(ctx, enc)
+			s.stream(ctx, conn)
 			return
 		}
 		result, err := s.call(ctx, req.Method, req.Params)
@@ -260,13 +333,37 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			}
 			resp.Result, resp.Error = nil, rpcErr
 		}
-		if err := enc.Encode(resp); err != nil {
+		if err := write(resp); err != nil {
 			return
 		}
 	}
 }
 
-func (s *Server) stream(ctx context.Context, enc *json.Encoder) {
+// encodeLine is v as one line of JSON, without Go's HTML escapes (they would make six bytes of every "<"). Nil if v
+// can't be encoded.
+func encodeLine(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		slog.Debug("api: encode", "err", err)
+		return nil
+	}
+	return b.Bytes()
+}
+
+// encodeResponse is r as a line of at most MaxLine bytes: a client may close on a longer one, so an answer that
+// doesn't fit becomes an error.
+func encodeResponse(r response) []byte {
+	line := encodeLine(r)
+	if line == nil || len(line) > MaxLine {
+		r.Result, r.Error = nil, &Error{CodeNode, "the answer is too large"}
+		line = encodeLine(r)
+	}
+	return line
+}
+
+func (s *Server) stream(ctx context.Context, w io.Writer) {
 	events, cancel := s.n.Subscribe()
 	defer cancel()
 	for {
@@ -274,20 +371,26 @@ func (s *Server) stream(ctx context.Context, enc *json.Encoder) {
 		case <-ctx.Done():
 			return
 		case ev := <-events:
-			if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "event", "params": ev}); err != nil {
+			if _, err := w.Write(encodeLine(map[string]any{"jsonrpc": "2.0", "method": "event", "params": ev})); err != nil {
 				return
 			}
 		}
 	}
 }
 
-// nodeError maps node failures to code 1. Only ErrUser messages are shown; anything else may
+// nodeError maps node failures to code 1, or to the code of a known one. Only ErrUser messages are shown; anything else may
 // carry addresses, so it is logged at debug level and replaced by a generic message.
 func nodeError(err error) *Error {
 	if errors.Is(err, node.ErrUser) {
 		msg := err.Error()
 		if len(msg) > len("node: ") {
 			msg = msg[len("node: "):]
+		}
+		switch {
+		case errors.Is(err, node.ErrFileGone):
+			return &Error{CodeFileGone, msg}
+		case errors.Is(err, node.ErrNoKeyring):
+			return &Error{CodeNoKeyring, msg}
 		}
 		return &Error{CodeNode, msg}
 	}
@@ -307,9 +410,20 @@ type params struct {
 	// contact.verify
 	Verified *bool  `json:"verified"`
 	Offset   *int64 `json:"offset"`
+	// chat.search
+	Query string `json:"query"`
+	// chat.history
+	Before string `json:"before"`
+	Limit  *int   `json:"limit"`
+	// file.retry
+	ID string `json:"id"`
 	// file.accept
 	Transfer string `json:"transfer"`
 	Accept   *bool  `json:"accept"`
+	// identity.protect
+	Passphrase string `json:"passphrase"`
+	// nearby.set
+	On *bool `json:"on"`
 }
 
 func need(field, v string) error {
@@ -374,11 +488,25 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, &Error{CodeInvalidParams, "verified: expected a boolean"}
 		}
 		return s.n.Verify(ctx, p.Contact, *p.Verified)
+	case "contact.rename":
+		if err := errors.Join(need("contact", p.Contact), need("name", p.Name)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.Rename(ctx, p.Contact, p.Name)
+	case "nearby.get":
+		return s.n.Nearby(), nil
+	case "nearby.set":
+		if p.On == nil {
+			return nil, &Error{CodeInvalidParams, "on: expected a boolean"}
+		}
+		return s.n.SetNearby(ctx, *p.On)
 	case "backup.export":
 		if err := need("path", p.Path); err != nil {
 			return nil, err
 		}
 		return s.n.ExportBackup(ctx, p.Path)
+	case "identity.protect":
+		return s.n.Protect(ctx, p.Passphrase)
 	case "chat.send":
 		if err := errors.Join(need("contact", p.Contact), need("text", p.Text)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}
@@ -388,16 +516,61 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		if err := need("contact", p.Contact); err != nil {
 			return nil, err
 		}
-		ms, err := s.n.History(p.Contact)
+		limit := maxHistory
+		if p.Limit != nil {
+			limit = *p.Limit
+		}
+		if limit < 1 || limit > maxHistory {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("limit: expected 1..%d", maxHistory)}
+		}
+		var before []byte
+		if p.Before != "" {
+			var err error
+			if before, err = hex.DecodeString(p.Before); err != nil {
+				return nil, &Error{CodeInvalidParams, "before: expected a message id"}
+			}
+		}
+		ms, more, err := s.n.History(p.Contact, before, limit)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"messages": ms}, nil
+		return map[string]any{"messages": ms, "more": more}, nil
+	case "chat.read":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		return s.n.ReadChat(ctx, p.Contact, p.ID)
+	case "chat.delete":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.DeleteMessage(ctx, p.Contact, p.ID)
+	case "chat.search":
+		limit := 50
+		if p.Limit != nil {
+			limit = *p.Limit
+		}
+		if limit < 1 || limit > maxSearch {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("limit: expected 1..%d", maxSearch)}
+		}
+		if len(p.Query) < 1 || len(p.Query) > maxQuery {
+			return nil, &Error{CodeInvalidParams, fmt.Sprintf("query: expected 1..%d bytes", maxQuery)}
+		}
+		ms, more, err := s.n.Search(ctx, p.Contact, p.Query, limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"messages": ms, "more": more}, nil
 	case "file.send":
 		if err := errors.Join(need("contact", p.Contact), need("path", p.Path)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}
 		}
 		return s.n.SendFile(ctx, p.Contact, p.Path)
+	case "file.retry":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.RetryFile(ctx, p.Contact, p.ID)
 	case "file.accept":
 		if err := need("transfer", p.Transfer); err != nil {
 			return nil, err
@@ -461,4 +634,23 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		return s.n.ShareList(ctx, p.Contact, p.Path, off)
 	}
 	return nil, &Error{CodeMethodNotFound, "unknown method " + method}
+}
+
+// Dispatch runs one API method in-process, for an app that holds the node itself (Android, beluga-go/mobile) and
+// so has no socket. It has the same methods, checks and error codes as the socket; events.subscribe is not one of
+// them (the caller subscribes with Node.Subscribe).
+func Dispatch(ctx context.Context, n Node, method string, params json.RawMessage) (any, error) {
+	if method == "events.subscribe" {
+		return nil, &Error{CodeMethodNotFound, "events.subscribe is not available in-process"}
+	}
+	s := &Server{n: n}
+	res, err := s.call(ctx, method, params)
+	if err != nil {
+		var rpcErr *Error
+		if !errors.As(err, &rpcErr) {
+			rpcErr = nodeError(err)
+		}
+		return nil, rpcErr
+	}
+	return res, nil
 }

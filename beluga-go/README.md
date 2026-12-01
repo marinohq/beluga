@@ -1,3 +1,3 @@
 # beluga-go
 
-Go implementation of the Beluga protocol. See [AGENTS.md](AGENTS.md) for commands and [../docs/architecture.md](../docs/architecture.md) for the design.
+Go implementation of the Beluga protocol. See [DEVELOPMENT.md](DEVELOPMENT.md) for commands and [../docs/architecture.md](../docs/architecture.md) for the design.

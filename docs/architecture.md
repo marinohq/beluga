@@ -1,8 +1,7 @@
-# Beluga — Architecture Sketch (v0.2, draft)
+# Beluga architecture
 
 > Thesis: *Decentralized Architecture for Privacy-Preserving Communication and File Exchange*.
-> Source of truth: the **Nov 2026 `.odt` draft** (Ch.1–2, incl. §2.3.6 libp2p, §2.3.7 bootstrapping, §2.3.8 crypto).
-> This sketch is the seed of **Chapter 3: System Design**. Mascot placeholder: **Balu**.
+> The implementation part of an undergraduate thesis; this page is the overview of its system design.
 
 ## 1. Design drivers (traced to the thesis)
 
@@ -35,7 +34,7 @@
 │   framing (spec/py-transport)  │   │   Noise · QUIC/TCP · yamux              │
 │ transport: raw asyncio TCP/UDP │   │   AutoNAT · UPnP/NAT-PMP · DCUtR        │
 │ nat: STUN · UDP hole punch     │   │   Circuit Relay v2 (client; opt-in svc) │
-│ discovery: invite · mdns · dht │   │ discovery: invite · mdns · kad-dht      │
+│ discovery: invite · lan · dht  │   │ discovery: invite · lan · kad-dht       │
 └────────────────────────────────┘   └─────────────────────────────────────────┘
 ```
 
@@ -115,15 +114,14 @@ Full version, with per-row status: [`threat-model.md`](threat-model.md).
 |-------|-------------|------|
 | P0 ✓ | `spec/app-protocol.md`, identity, invite, vectors | py + go |
 | P1 ✓ | Python: raw-socket chat + filex over Noise XX/IK. Go: libp2p host + chat + filex over streams. Local API + CLI in both | py + go |
-| P2 | Discovery: mDNS + DHT with blinded rendezvous | go (py: LAN + small DHT) |
-| P3 | NAT: Go UPnP/DCUtR/relay v2, reservations with contacts only (done, `testbed/p3.sh`). Py: contact relay, address reflection by contacts (done, ADR 0010) | go, py |
-| P4 | Metadata hardening + relay policy (contacts-only) | go |
-| P4b | Bluetooth RFCOMM nearby channel (week 7) | py → go |
+| P2 ✓ | Discovery: LAN beacons + DHT with blinded rendezvous | go (py: LAN + small DHT) |
+| P3 ✓ | NAT: Go UPnP/DCUtR/relay v2, reservations with contacts only (done, `testbed/p3.sh`). Py: contact relay, address reflection by contacts (done, ADR 0010) | go, py |
+| P4 ✓ | Metadata hardening + relay policy (contacts-only) | go |
+| P4b ✓ | Bluetooth RFCOMM nearby channel | py → go |
 | P5 | Trusted-peer mailbox (offline), now future work | go |
-| Eval | Benchmarks + tailcat baseline | both |
+| Eval ✓ | Benchmarks + tailcat baseline | both |
 
 ## 9. Open decisions
 
-- Mascot name (Balu vs Balu).
 - Wire encoding: CBOR (current pick) vs Protobuf.
 - 9P namespace export: stretch goal.

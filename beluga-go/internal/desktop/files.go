@@ -9,7 +9,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
-// G3: files. Paths come only from the OS file dialog or a drop onto the window (plan §4), never from the page:
+// G3: files. Paths come only from the OS file dialog or a drop onto the window, never from the page:
 // the Wails layer calls SendFiles with what the OS handed it, and the page refers to finished downloads by
 // transfer ID, so it can never name a path to send or to open.
 
@@ -64,7 +64,7 @@ func (s *Service) SendFiles(short string, paths []string) error {
 			defer s.wg.Done()
 			if err := client.LongCall(s.API, "file.send", map[string]any{"contact": short, "path": p}, nil); err != nil {
 				s.Emit(EventName, Event{
-					Type: "file.error", Short: short, Name: client.Clean(filepath.Base(p), false), Error: err.Error(),
+					Type: "file.error", Short: short, Name: client.Clean(filepath.Base(p), false), Error: client.Clean(err.Error(), false),
 				})
 			}
 		}()

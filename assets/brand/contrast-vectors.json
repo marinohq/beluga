@@ -1,0 +1,65 @@
+{
+  "comment": "WCAG 2 contrast ratios shared by the Go, TypeScript and Kotlin theme checks (assets/brand/themes/README.md). ratio is rounded to 2 decimals; pass means ratio >= 4.5 (AA, body text).",
+  "contrast": [
+    {
+      "a": "#000000",
+      "b": "#ffffff",
+      "ratio": 21.0,
+      "pass": true
+    },
+    {
+      "a": "#ffffff",
+      "b": "#ffffff",
+      "ratio": 1.0,
+      "pass": false
+    },
+    {
+      "a": "#777777",
+      "b": "#ffffff",
+      "ratio": 4.48,
+      "pass": false
+    },
+    {
+      "a": "#767676",
+      "b": "#ffffff",
+      "ratio": 4.54,
+      "pass": true
+    },
+    {
+      "a": "#1f2a3c",
+      "b": "#7ed3fc",
+      "ratio": 8.67,
+      "pass": true
+    },
+    {
+      "a": "#2b64bd",
+      "b": "#f6f8fb",
+      "ratio": 5.39,
+      "pass": true
+    },
+    {
+      "a": "#cdd6f4",
+      "b": "#1e1e2e",
+      "ratio": 11.34,
+      "pass": true
+    },
+    {
+      "a": "#6c6f85",
+      "b": "#e6e9ef",
+      "ratio": 4.06,
+      "pass": false
+    },
+    {
+      "a": "#3982f5",
+      "b": "#ffffff",
+      "ratio": 3.69,
+      "pass": false
+    },
+    {
+      "a": "#abcdef",
+      "b": "#123456",
+      "ratio": 7.7,
+      "pass": true
+    }
+  ]
+}

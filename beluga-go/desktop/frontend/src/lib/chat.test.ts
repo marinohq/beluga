@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEvent,
+  displayName,
   emptyState,
   mergeHistory,
   removeContact,
   upsertContact,
   answerOffer,
+  dismissTransfer,
+  isExecutableName,
   totalUnread,
   transfersFor,
   select,
   sortContacts,
   stateLabel,
+  progressOf,
+  mediaURL,
   upsertMessage,
   type ChatState,
   type Contact,
@@ -29,11 +34,13 @@ describe("chat state", () => {
       .toEqual([bob.short, alice.short, "c"]);
   });
 
-  it("upserts by ID and keeps send order", () => {
-    let l = upsertMessage([], msg("m2", 20));
-    l = upsertMessage(l, msg("m1", 10));
-    l = upsertMessage(l, msg("m2", 20, { state: "delivered" }));
-    expect(l.map((m) => [m.id, m.state])).toEqual([["m1", "received"], ["m2", "delivered"]]);
+  it("upserts by ID in the order of arrival, whatever the sender's clock says", () => {
+    let l = upsertMessage([], msg("m1", 20));
+    l = upsertMessage(l, msg("from2100", Date.UTC(2100, 0)));
+    l = upsertMessage(l, msg("m2", 30));
+    l = upsertMessage(l, msg("m3", 10));
+    l = upsertMessage(l, msg("m1", 20, { state: "delivered" }));
+    expect(l.map((m) => [m.id, m.state])).toEqual([["m1", "delivered"], ["from2100", "received"], ["m2", "received"], ["m3", "received"]]);
   });
 
   it("counts unread only for conversations not open", () => {
@@ -63,6 +70,34 @@ describe("chat state", () => {
     s = mergeHistory(s, alice.short, [msg("old", 10)]);
     expect(s.history[alice.short].map((m) => m.id)).toEqual(["old", "live"]);
     expect(s.loaded[alice.short]).toBe(true);
+    // The node's history is in order of arrival already, and stays so.
+    let o = applyEvent(emptyState(), { type: "chat.message", message: msg("live", 30) });
+    o = mergeHistory(o, alice.short, [msg("from2100", Date.UTC(2100, 0)), msg("old", 10), msg("live", 30)]);
+    expect(o.history[alice.short].map((m) => m.id)).toEqual(["from2100", "old", "live"]);
+  });
+
+  it("takes only this contact's messages, each once, whatever the node answers", () => {
+    const again = { ...msg("a", 10), text: "twice" };
+    let s = mergeHistory(emptyState(), alice.short, [msg("a", 10), again, { ...msg("x", 5), contact: bob.short }, null as never, msg("b", 20)]);
+    expect(s.history[alice.short].map((m) => m.id)).toEqual(["a", "b"]);
+    expect(s.history[alice.short][0].text).not.toBe("twice");
+    expect(s.history[bob.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.state", message: msg("b", 20, { state: "delivered" }) });
+    s = mergeHistory(s, alice.short, [{ ...msg("x", 5), contact: bob.short }, msg("b", 20), msg("b", 20)]);
+    expect(s.history[alice.short].map((m) => [m.id, m.state])).toEqual([["b", "delivered"], ["a", "received"]]);
+    for (const bad of [null, undefined, {}, "x"]) expect(mergeHistory(s, alice.short, bad as never).history[alice.short]).toHaveLength(2);
+  });
+
+  it("puts older pages before what is shown, and knows when there are no more", () => {
+    let s = mergeHistory(emptyState(), alice.short, [msg("c", 30), msg("d", 40)], true);
+    expect(s.older[alice.short]).toBe("more");
+    s = applyEvent(s, { type: "chat.message", message: msg("e", 50) });
+    // The page overlaps (a message was deleted elsewhere): what is shown is newer than the page.
+    s = applyEvent(s, { type: "chat.state", message: msg("c", 30, { state: "delivered" }) });
+    s = mergeHistory(s, alice.short, [msg("a", 10), msg("b", 20), msg("c", 30)], false);
+    expect(s.history[alice.short].map((m) => [m.id, m.state])).toEqual([["a", "received"], ["b", "received"], ["c", "delivered"], ["d", "received"], ["e", "received"]]);
+    expect(s.older[alice.short]).toBe("end");
+    expect(removeContact(s, alice.short).older).toEqual({});
   });
 
   it("upserts a contact (verify) and removes it with its conversation", () => {
@@ -93,12 +128,13 @@ describe("chat state", () => {
     expect(totalUnread(s)).toBe(2); // the offer and the arrival
   });
 
-  it("learns the contact of a small incoming file only when it is done", () => {
+  it("learns the contact of a small incoming file only when it is done, then leaves it to the file item", () => {
     const t = "1111111111111111";
     let s = applyEvent(emptyState(), { type: "file.progress", transfer: t, direction: "in", done: 1, total: 2 });
     expect(transfersFor(s, alice.short)).toHaveLength(0);
     s = applyEvent(s, { type: "file.done", transfer: t, direction: "in", short: alice.short, name: "x.txt", size: 2 });
-    expect(transfersFor(s, alice.short).map((x) => x.name)).toEqual(["x.txt"]);
+    expect(s.transfers[t]).toMatchObject({ short: alice.short, status: "done" });
+    expect(transfersFor(s, alice.short)).toHaveLength(0); // the chat.message file item shows it
   });
 
   it("shows declines, failures and errors", () => {
@@ -110,19 +146,82 @@ describe("chat state", () => {
     s = applyEvent(s, { type: "file.failed", transfer: t, direction: "out" });
     expect(s.transfers[t].status).toBe("failed");
     s = applyEvent(s, { type: "file.error", short: bob.short, name: "c", error: "transfer failed" });
-    expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([
-      ["b", "failed", ""],
-      ["c", "failed", "transfer failed"],
-    ]);
+    // The failed send "b" is a file item with Retry; only the send that never became one stays in the list.
+    expect(transfersFor(s, bob.short).map((x) => [x.name, x.status, x.error])).toEqual([["c", "failed", "transfer failed"]]);
+    // Dismissing removes failed transfers and ignores active or offered ones.
+    const errId = transfersFor(s, bob.short)[0].id;
+    s = dismissTransfer(s, errId);
+    expect(transfersFor(s, bob.short)).toHaveLength(0);
+    s = applyEvent(s, { type: "file.offer", transfer: "4444444444444444", short: alice.short, name: "keep.zip", size: 1 });
+    expect(dismissTransfer(s, "4444444444444444")).toBe(s);
+  });
+
+  it("flags executable, script and installer filenames for extra caution", () => {
+    for (const ext of ["exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "sh", "appimage", "apk", "dmg", "pkg", "deb", "rpm", "jar", "run", "desktop", "lnk", "pif", "hta", "js", "wsf", "msix", "reg", "py", "command", "flatpakref", "iso", "docm"]) {
+      expect(isExecutableName(`file.${ext}`), ext).toBe(true);
+      expect(isExecutableName(`FILE.${ext.toUpperCase()} `), ext.toUpperCase()).toBe(true);
+    }
+    expect(isExecutableName("invoice.pdf.exe")).toBe(true);
+    // Windows drops dots and spaces at the end; what can't be seen doesn't change what it is.
+    for (const sly of ["a.exe.", "a.exe. .", "a.exe\u200b", "a.exe\u00a0", "a.e\u00adxe"]) expect(isExecutableName(sly), JSON.stringify(sly)).toBe(true);
+    for (const safe of ["photo.png", "holiday.zip", "notes.pdf", "shell.txt", "readme", "exe"]) {
+      expect(isExecutableName(safe), safe).toBe(false);
+    }
+  });
+
+  it("links a sending file item to its progress", () => {
+    const t = "3333333333333333";
+    const item = msg("f", 1, { outgoing: true, state: "sending", file: { name: "a.png", size: 10, mime: "image/png", transfer: t } });
+    let s = applyEvent(emptyState(), { type: "chat.sent", message: item });
+    expect(progressOf(s, item)).toBeUndefined();
+    s = applyEvent(s, { type: "file.progress", transfer: t, direction: "out", done: 4, total: 10 });
+    expect(progressOf(s, item)).toMatchObject({ done: 4, size: 10, status: "active" });
+    expect(progressOf(s, { ...item, state: "delivered" })).toBeUndefined();
+    expect(mediaURL(item)).toBe(`/media/${item.contact}/${item.id}`);
   });
 
   it("marks the node stopped", () => {
     expect(applyEvent(emptyState(), { type: "node.stopped", error: "gone" }).stopped).toBe("gone");
   });
 
+  it("syncs unread counts and deleted messages from node events", () => {
+    let s = applyEvent(emptyState(), { type: "chat.message", message: msg("m1", 1), unread: 3 });
+    expect(s.unread[alice.short]).toBe(3);
+    s = applyEvent(s, { type: "chat.read", short: alice.short, unread: 0 });
+    expect(s.unread[alice.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.message", message: msg("m2", 2), unread: 2 });
+    s = applyEvent(s, { type: "chat.deleted", short: alice.short, id: "m2", unread: 1 });
+    expect(s.history[alice.short].map((m) => m.id)).toEqual(["m1"]);
+    expect(s.unread[alice.short]).toBe(1);
+    s = applyEvent(s, { type: "chat.deleted", short: alice.short, id: "m1", unread: 0 });
+    expect(s.history[alice.short]).toEqual([]);
+    expect(s.unread[alice.short]).toBeUndefined();
+  });
+
+  it("says why a message waits for someone who is online", () => {
+    for (const state of ["pending", "waiting"]) {
+      expect(stateLabel(msg("x", 1, { outgoing: true, state }), "Alice", true)).toBe("Waiting to be sent");
+      expect(stateLabel(msg("x", 1, { outgoing: true, state }), "Alice", false)).toBe("Waiting for Alice to come online");
+    }
+  });
+
+  it("counts a message in the open conversation when nobody looks", () => {
+    let s = select(emptyState(), alice.short);
+    s = applyEvent(s, { type: "chat.message", message: msg("m1", 1), unread: 1 }, true);
+    expect(s.unread[alice.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.message", message: msg("m2", 2), unread: 2 }, false);
+    expect(s.unread[alice.short]).toBe(2);
+    expect(s.selected).toBe(alice.short);
+  });
+
   it("explains pending instead of showing an error", () => {
     expect(stateLabel(msg("x", 1, { outgoing: true, state: "pending" }), "Alice")).toBe("Waiting for Alice to come online");
     expect(stateLabel(msg("x", 1), "Alice")).toBe("");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "failed" }), "Alice")).toBe("Not sent");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "waiting" }), "Alice")).toBe("Waiting for Alice to come online");
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "weird" }), "Alice")).toBe("");
+    const file = { name: "a", size: 1, mime: "" };
+    expect(stateLabel(msg("x", 1, { outgoing: true, state: "delivered", file }), "Alice")).toBe("Sent");
   });
 });
 
@@ -132,5 +231,14 @@ describe("security", () => {
     const sources = import.meta.glob("/src/**/*.svelte", { query: "?raw", import: "default", eager: true });
     expect(Object.keys(sources).length).toBeGreaterThan(0);
     for (const [f, src] of Object.entries(sources)) expect(src as string, f).not.toContain("{@html");
+  });
+});
+
+describe("displayName", () => {
+  const short = "aaaa0000aaaa0000";
+  it("is always something one can see", () => {
+    for (const name of ["", "  ", "\u0301\u0302", "\u200b\u200d", "\u3164", "\u2800", "\u00ad\u115f", "\ufe0f\u20e3", "\u00a0\u0301", "\ufffc"]) expect(displayName({ name, short }), JSON.stringify(name)).toBe(short);
+    for (const name of ["Bob", "é", "e\u0301", "\u0301a", "عمر", "नि", "🐳", "👩\u200d💻", "1", "-", "李"]) expect(displayName({ name, short })).toBe(name);
+    expect(displayName({ name: " Bob ", short })).toBe("Bob");
   });
 });

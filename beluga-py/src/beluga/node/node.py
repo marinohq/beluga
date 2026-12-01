@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import itertools
+import json
 import logging
 import os
 import secrets
 import shutil
 import time
 from asyncio import FIRST_COMPLETED
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,22 @@ from beluga.filex import share
 from beluga.identity import Identity, file_version, safety_number
 from beluga.nat import punch
 from beluga.nat.relay import Pipe, RelayHint
-from beluga.node.limits import DISK_RESERVE, MAX_HANDSHAKES, Bucket, SeenIds, TransferSlots
+from beluga.node.datadir import lock_data_dir, sweep_parts
+from beluga.node.errors import NodeError
+from beluga.node.limits import (
+    ACCEPTED_WAIT,
+    CHAT_DISK_RESERVE,
+    DISK_RESERVE,
+    MAX_HANDSHAKES,
+    MAX_OFFERS_PER_CONTACT,
+    MAX_OFFERS_TOTAL,
+    SLOT_WAIT,
+    Bucket,
+    ChatBudgets,
+    SeenIds,
+    TransferSlots,
+)
+from beluga.node.mime import mime_of
 from beluga.node.outbox import Outbox
 from beluga.node.presence import Presence
 from beluga.node.relaying import Attachments, RelayService, connect_via
@@ -44,7 +61,7 @@ from beluga.session import (
     respond,
     short_pub,
 )
-from beluga.store import Contact, Store
+from beluga.store import Contact, ReceivedFile, Store
 from beluga.transport import TcpConn, bluetooth, dial, join_addr, listen
 from beluga.transport.base import Conn
 from beluga.transport.tcp import bound_port, primary_ip
@@ -63,15 +80,21 @@ from beluga.wire.bodies import (
 log = logging.getLogger(__name__)
 
 DIAL_STAGGER = 0.5
+GOODBYE_WAIT = 30.0  # how long a sender may take to close the stream after FILE_DONE
 LAN_HINT_TTL_S = 600.0  # how long an address heard from a contact's LAN beacon is tried first
 
 EVENT_QUEUE = 256
 HISTORY_LIMIT = 1000
+# The last time a message is shown with, the end of the year 9999: sent_at_ms is the sender's clock
+# (§5.2) and can be anything, and a client may not be able to read or print what is beyond this.
+MAX_SENT_AT_MS = 253402300799999
+MAX_JSON_INT = 2**53 - 1  # the largest number that every JSON reader gets right
+MAX_FILE_ATTEMPTS = 5  # broken transfers of one file item before the outbox gives up
 AUTO_ACCEPT = 25 << 20  # incoming files up to 25 MiB are accepted without asking (§5.3)
 
 
-class NodeError(Exception):
-    """A user-facing failure (unknown contact, peer unreachable, invite rejected...)."""
+class FileGoneError(NodeError):
+    """The file of a file item is no longer on disk."""
 
 
 # A delivery that fails in any of these ways leaves the message pending (the outbox retries it).
@@ -93,16 +116,24 @@ class Message:
     text: str
     sent_at_ms: int
     state: str = "received"  # outgoing: "pending" until the contact ACKs it, then "delivered"
+    # A file item (local-api.md): {name, size, path, transfer}; text is "". Outgoing file items are
+    # "sending", then "delivered" or "failed".
+    file: dict[str, Any] | None = None
+    # Arrival order over all conversations (Go: the store's sequence number).
+    order: int = field(default_factory=itertools.count(1).__next__, compare=False)
 
     def public(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "id": self.id.hex(),
             "contact": short_pub(self.contact),
             "outgoing": self.outgoing,
             "text": self.text,
-            "sent_at_ms": self.sent_at_ms,
+            "sent_at_ms": min(self.sent_at_ms, MAX_SENT_AT_MS),
             "state": self.state,
         }
+        if self.file is not None:
+            out["file"] = {**self.file, "mime": mime_of(self.file["name"])}
+        return out
 
 
 @dataclass(slots=True)
@@ -153,6 +184,16 @@ def load_identity(data_dir: Path, passphrase: bytes | None = None) -> Identity:
     return ident
 
 
+@dataclass(slots=True)
+class _Expected:
+    """Connections a punch waits for: one future per address. `released` ends the handler that
+    accepted one, and `taken` says that the punch uses it."""
+
+    futs: list[asyncio.Future[TcpConn]]
+    released: asyncio.Event
+    taken: bool = False
+
+
 @dataclass
 class Node:
     cfg: Config
@@ -162,6 +203,7 @@ class Node:
     _server: asyncio.Server | None = field(default=None, init=False)
     _subs: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set, init=False)
     _history: dict[bytes, list[Message]] = field(default_factory=dict, init=False)
+    _unread: dict[bytes, list[bytes]] = field(default_factory=dict, init=False)  # IDs, oldest first
     _port: int = field(default=0, init=False)
     _lan: LanBeacon | None = field(default=None, init=False)
     _lan_hints: dict[bytes, tuple[str, float]] = field(default_factory=dict, init=False)
@@ -175,6 +217,12 @@ class Node:
     _last_good: dict[bytes, str] = field(default_factory=dict, init=False)
     _seen: SeenIds = field(default_factory=SeenIds, init=False)
     _slots: TransferSlots = field(default_factory=TransferSlots, init=False)
+    # files of which it isn't known yet whether the sender heard FILE_DONE
+    _goodbyes: dict[tuple[bytes, str], asyncio.Event] = field(default_factory=dict, init=False)
+    _open_offers: TransferSlots = field(
+        default_factory=lambda: TransferSlots(MAX_OFFERS_PER_CONTACT, MAX_OFFERS_TOTAL), init=False
+    )
+    _chat_budgets: ChatBudgets = field(default_factory=ChatBudgets, init=False)
     _strangers: Bucket = field(default_factory=Bucket, init=False)
     _handshakes: int = field(default=0, init=False)
     _offers: dict[str, asyncio.Future[bool]] = field(default_factory=dict, init=False)
@@ -192,10 +240,22 @@ class Node:
     def __post_init__(self) -> None:
         self.cfg.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.cfg.data_dir, 0o700)
+        self._lock = lock_data_dir(self.cfg.data_dir)
+        try:
+            self._open_state()
+        except BaseException:
+            os.close(self._lock)
+            raise
+
+    def _open_state(self) -> None:
+        downloads = self.cfg.downloads or self.cfg.data_dir / "downloads"
+        sweep_parts(downloads, own=downloads.parent == self.cfg.data_dir)
         self.ident = load_identity(self.cfg.data_dir, self.cfg.passphrase)
         self.store = Store(self.cfg.data_dir)
         self.share = share.ShareConfig.load(self.cfg.data_dir)
         self._outbox = Outbox(self._flush)
+        self._sending_items: set[bytes] = set()  # file items with a transfer running
+        self._file_locks: dict[bytes, asyncio.Lock] = {}  # one round of file retries per contact
         self.presence = Presence(self._presence_changed)
 
     # lifecycle
@@ -212,12 +272,12 @@ class Node:
             await self._lan.start()
             log.info("LAN beacon on: only contacts can tell this node's beacons apart")
         if self.cfg.nearby:
-            mac = bluetooth.local_address()
-            self._bt_server = await bluetooth.listen(self.cfg.bt_channel, self._on_conn)
-            self._bt_hint = str(bluetooth.BtHint(mac, self.cfg.bt_channel))
-            log.info(
-                "nearby mode on: listening on Bluetooth RFCOMM (the adapter stays non-discoverable)"
-            )
+            await self._start_bluetooth()
+        elif self.store.nearby and bluetooth.available():
+            try:
+                await self._start_bluetooth()
+            except OSError as e:  # the radio may be gone since the user turned it on
+                log.warning("nearby mode could not start: %s", e)
         if self.cfg.relay == "contacts":
             self._relay = RelayService(self.store.is_contact)
             log.info("relaying for contacts: they will see each other's traffic pass through here")
@@ -249,14 +309,14 @@ class Node:
             await self._attach.close()
         if self._lan is not None:
             await self._lan.close()
-        if self._bt_server is not None:
-            self._bt_server.close()
-            self._bt_server.close_clients()
-            await self._bt_server.wait_closed()
+        await self._stop_bluetooth()
         if self._server is not None:
             self._server.close()
             self._server.close_clients()  # relay attach streams would block wait_closed
             await self._server.wait_closed()
+        if self._lock >= 0:  # last: another node may start here now
+            os.close(self._lock)
+            self._lock = -1
 
     @property
     def hints(self) -> tuple[str, ...]:
@@ -280,6 +340,10 @@ class Node:
             "contacts": len(self.store.contacts()),
             "observed": self._attach.observed() if self._attach else [],
             "punched": sorted(short_pub(p) for p in self._punched),
+            # What encrypts the identity file; contacts and history are not stored encrypted here.
+            "protection": "passphrase" if self.cfg.passphrase else "none",
+            "keyring_available": False,
+            "backup_made": False,
         }
 
     # events
@@ -414,6 +478,53 @@ class Node:
                     await r.close()  # a second attempt that finished in the same instant
         raise NodeError("peer unreachable") from (errors[-1] if errors else None)
 
+    async def _start_bluetooth(self) -> None:
+        mac = bluetooth.local_address()
+        self._bt_server = await bluetooth.listen(self.cfg.bt_channel, self._on_conn)
+        self._bt_hint = str(bluetooth.BtHint(mac, self.cfg.bt_channel))
+        log.info(
+            "nearby mode on: listening on Bluetooth RFCOMM (the adapter stays non-discoverable)"
+        )
+
+    async def _stop_bluetooth(self) -> None:
+        server, self._bt_server, self._bt_hint = self._bt_server, None, ""
+        if server is not None:
+            server.close()
+            server.close_clients()
+            await server.wait_closed()
+
+    def nearby(self) -> dict[str, bool]:
+        """nearby.get: whether nearby mode is on, and whether this system can turn it on."""
+        on = self._bt_server is not None
+        return {"on": on, "available": on or bluetooth.available()}
+
+    async def set_nearby(self, on: bool) -> dict[str, bool]:
+        """Turn nearby mode on or off while the node runs; the choice is kept for the next start."""
+        if on and self._bt_server is None:
+            if not bluetooth.available():
+                raise NodeError("nearby mode is not available on this system")
+            try:
+                await self._start_bluetooth()
+            except OSError as e:
+                log.debug("nearby listen failed: %s", e)
+                raise NodeError("Bluetooth is not available (is the adapter on?)") from e
+        elif not on and self._bt_server is not None:
+            await self._stop_bluetooth()
+            log.info("nearby mode off")
+        self.store.set_nearby(on)
+        return self.nearby()
+
+    def rename(self, ref: str, name: str) -> Contact:
+        """Give a contact a new local name; nobody else sees it."""
+        name = name.strip()
+        if not name or not valid_display_name(name):
+            raise NodeError("name: 1 to 64 bytes, no control or direction characters")
+        c = self._contact(ref)
+        try:
+            return self.store.rename(c.pub, name)
+        except ValueError as e:
+            raise NodeError(f"another contact is already called {name!r}") from e
+
     def set_name(self, name: str) -> str:
         """Set this node's display name, sent to new contacts (§5.1). Empty clears it."""
         name = name.strip()
@@ -480,10 +591,14 @@ class Node:
         if self._outbox.is_waiting(c.pub):
             await self._flush(c.pub)
         else:
+            seen = self._outbox.seen(c.pub)
             try:
                 await self._deliver(c, [m])
             except _UNDELIVERED:
-                self._outbox.wait(c.pub)
+                self._wait(c.pub, seen)
+            except Exception as e:  # B4: a bug must not strand a stored message
+                log.warning("delivery failed unexpectedly: %s", type(e).__name__)
+                self._wait(c.pub, seen)
         return self._find_message(c.pub, m.id) or m
 
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
@@ -492,6 +607,8 @@ class Node:
         try:
             await chat.send_hints(stream, self.hints)
             for m in ms:
+                if self._find_message(c.pub, m.id) is None:
+                    continue  # deleted meanwhile
                 await chat.send_with_id(stream, m.id, ChatMsg(m.text, m.sent_at_ms))
                 self._set_state(m, "delivered")
         finally:
@@ -500,16 +617,103 @@ class Node:
     async def _flush(self, pub: bytes) -> None:
         """Send a contact's pending messages. Only one flush per contact runs at a time."""
         async with self._outbox.lock(pub):
+            seen = self._outbox.seen(pub)
             pending = [m for m in self._history.get(pub, []) if m.state == "pending"]
             c = self.store.contact(pub)
             if not pending or c is None:
                 self._outbox.done(pub)
+                self._outbox.spawn(self._retry_files(pub))
                 return
             try:
                 await self._deliver(c, pending)
             except _UNDELIVERED:
-                self._outbox.wait(pub)
+                self._wait(pub, seen)
                 return
+            except Exception as e:  # B4: keep the contact scheduled, whatever broke
+                log.warning("delivery failed unexpectedly: %s", type(e).__name__)
+                self._wait(pub, seen)
+                return
+            self._outbox.done(pub)
+            self._outbox.spawn(self._retry_files(pub))  # messages first, then files
+
+    def _on_incoming(self, m: Message) -> None:
+        self._record(m)
+        self._unread.setdefault(m.contact, []).append(m.id)
+        self._announce(m)
+
+    def _announce(self, m: Message) -> None:
+        c = self.store.contact(m.contact)
+        self.emit(
+            "chat.message",
+            message=m.public(),
+            name=c.name if c else "",
+            unread=len(self._unread.get(m.contact, [])),
+        )
+
+    # What the user does with a conversation on this device: nothing here goes on the wire.
+    def read_chat(self, ref: str, mid: str) -> dict[str, Any]:
+        """The user saw the conversation up to a message ("" for all of it). Not a read receipt:
+        only this node's own clients learn it."""
+        c = self._contact(ref)
+        h = self._history.get(c.pub, [])
+        upto = len(h) - 1
+        if mid:
+            upto = next((i for i, m in enumerate(h) if m.id.hex() == mid), -1)
+            if upto < 0:
+                raise NodeError("no such message")
+        seen = {m.id for m in h[: upto + 1]}
+        left = [i for i in self._unread.get(c.pub, []) if i not in seen] if mid else []
+        self._unread[c.pub] = left
+        self.emit("chat.read", contact=c.short, unread=len(left))
+        return {"contact": c.short, "unread": len(left)}
+
+    def delete_message(self, ref: str, mid: str) -> dict[str, Any]:
+        """Remove a message from this device. A pending one doesn't go any more; a file on disk
+        stays. The contact's copy is theirs."""
+        c = self._contact(ref)
+        h = self._history.get(c.pub, [])
+        m = next((m for m in h if m.id.hex() == mid), None)
+        if m is None:
+            raise NodeError("no such message")
+        if m.id in self._sending_items:
+            raise NodeError("that file is being sent right now")
+        h.remove(m)
+        unread = self._unread.get(c.pub, [])
+        if m.id in unread:
+            unread.remove(m.id)
+        self.emit("chat.deleted", contact=c.short, id=mid, unread=len(unread))
+        return {"contact": c.short, "id": mid, "deleted": True}
+
+    def search(
+        self, ref: str, query: str, limit: int, max_bytes: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The messages whose text or file name contains `query` (letter case ignored), newest
+        first, in one conversation or (ref "") in all, bounded like history_page. Also whether there
+        are more."""
+        pubs = [self._contact(ref).pub] if ref else list(self._history)
+        q = query.lower()
+        hits = [
+            m
+            for p in pubs
+            for m in self._history.get(p, [])
+            if q in m.text.lower() or (m.file is not None and q in m.file["name"].lower())
+        ]
+        hits.sort(key=lambda m: m.order, reverse=True)
+        page: list[dict[str, Any]] = []
+        size = 0
+        for m in hits:
+            d = m.public()
+            size += len(json.dumps(d, separators=(",", ":"))) + 1
+            if len(page) == limit or (page and size > max_bytes):
+                return page, True
+            page.append(d)
+        return page, False
+
+    def _wait(self, pub: bytes, seen: int | None = None) -> None:
+        """Schedule the next attempt; a contact that was removed meanwhile is not scheduled."""
+        if self.store.is_contact(pub):
+            self._outbox.wait(pub, seen)
+        else:
             self._outbox.done(pub)
 
     def _find_message(self, pub: bytes, mid: bytes) -> Message | None:
@@ -524,12 +728,119 @@ class Node:
                 return
 
     async def send_file(self, ref: str, path: Path) -> dict[str, Any]:
+        """The file becomes an item of the conversation first ("sending"), then ends "delivered";
+        "waiting" when the contact can't be reached (the outbox sends it when they show up); or
+        "failed" when retrying can't help (local-api.md)."""
         c = self._contact(ref)
         if not await asyncio.to_thread(path.is_file):
             raise NodeError("not a regular file")
+        path = await asyncio.to_thread(path.absolute)
+        try:
+            path.name.encode()
+        except UnicodeEncodeError as e:  # a name on this disk may be any bytes; an offer's is text
+            raise NodeError("the file's name is not valid UTF-8; rename it to send it") from e
         size = (await asyncio.to_thread(path.stat)).st_size
-        stream = await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
         tid = secrets.token_hex(8)
+        item = Message(
+            id=secrets.token_bytes(16),
+            contact=c.pub,
+            outgoing=True,
+            text="",
+            sent_at_ms=int(time.time() * 1000),
+            state="sending",
+            file={"name": path.name, "size": size, "path": str(path), "transfer": tid},
+        )
+        self._record(item)
+        self.emit("chat.sent", message=item.public())
+        return await self._send_item(c, item)
+
+    async def retry_file(self, ref: str, mid: str) -> dict[str, Any]:
+        """Send a waiting or failed outgoing file item again now, as the same item (local-api.md).
+        The outbox does this by itself for waiting items when the contact shows up."""
+        c = self._contact(ref)
+        try:
+            m = self._find_message(c.pub, bytes.fromhex(mid))
+        except ValueError:
+            m = None
+        if m is None or m.file is None or not m.outgoing:
+            raise NodeError("no such file")
+        return await self._resend(c, m)
+
+    async def _resend(self, c: Contact, m: Message) -> dict[str, Any]:
+        """Claim an item (one transfer per item at a time), mark it sending and run it."""
+        if m.id in self._sending_items:
+            raise NodeError("that file is being sent right now")
+        # The caller's copy may be old (a transfer of the same item just ended).
+        cur = self._find_message(c.pub, m.id)
+        if cur is None or cur.file is None or cur.state not in ("failed", "waiting"):
+            raise NodeError("only a file that wasn't sent can be sent again")
+        m = cur
+        assert m.file is not None
+        self._sending_items.add(m.id)
+        try:
+            if not await asyncio.to_thread(Path(m.file["path"]).is_file):
+                self._set_state(m, "failed")
+                raise FileGoneError("the file is no longer there")
+            item = dataclasses.replace(
+                m, state="sending", file={**m.file, "transfer": secrets.token_hex(8)}
+            )
+            h = self._history[c.pub]
+            h[h.index(m)] = item
+            self.emit("chat.state", message=item.public())
+            return await self._send_claimed(c, item)
+        finally:
+            self._sending_items.discard(m.id)
+
+    async def _send_item(self, c: Contact, item: Message) -> dict[str, Any]:
+        self._sending_items.add(item.id)
+        try:
+            return await self._send_claimed(c, item)
+        finally:
+            self._sending_items.discard(item.id)
+
+    async def _send_claimed(self, c: Contact, item: Message) -> dict[str, Any]:
+        """Run the transfer of a claimed "sending" item. It ends delivered; waiting when the
+        contact can't be reached or the transfer broke (the outbox tries again when the contact
+        shows up); or failed when the contact declined or the transfer broke too often."""
+        assert item.file is not None
+        tid, path = item.file["transfer"], Path(item.file["path"])
+        who = c.name or "your contact"
+
+        def end(state: str, *, broke: bool = False) -> str:
+            """Record how the attempt ended and return the final state."""
+            self.emit("file.failed", transfer=tid, direction="out", id=item.id.hex())
+            cur = self._find_message(c.pub, item.id)
+            if cur is not None and cur.file is not None:
+                attempts = cur.file.get("attempts", 0) + (1 if broke else 0)
+                if attempts >= MAX_FILE_ATTEMPTS:
+                    state = "failed"
+                h = self._history[c.pub]
+                h[h.index(cur)] = new = dataclasses.replace(
+                    cur, state=state, file={**cur.file, "attempts": attempts}
+                )
+                self.emit("chat.state", message=new.public())
+            if state == "waiting":
+                self._wait(c.pub)
+            return state
+
+        # Waiting is normal (design rule 4), like a pending message: a result, not an error.
+        waiting = {
+            "transfer": tid,
+            "name": item.file["name"],
+            "size": item.file["size"],
+            "contact": c.short,
+            "id": item.id.hex(),
+            "state": "waiting",
+        }
+
+        try:
+            stream = await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
+        except Exception:  # any way of not reaching the contact: wait for it
+            end("waiting")
+            return waiting
+        except asyncio.CancelledError:
+            end("waiting")
+            raise
         # file.started names the transfer before its progress events, so apps can label them
         # (local-api.md).
         self.emit(
@@ -537,23 +848,69 @@ class Node:
             transfer=tid,
             direction="out",
             contact=c.short,
-            name=path.name,
-            size=size,
+            name=item.file["name"],
+            size=item.file["size"],
+            id=item.id.hex(),
         )
 
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="out", done=done, total=total)
 
+        sent = False
         try:
             offer = await filex.send_file(stream, path, progress=progress)
-        except (filex.TransferError, WireError, TimeoutError, asyncio.IncompleteReadError) as e:
-            self.emit("file.failed", transfer=tid, direction="out")
-            raise NodeError(f"transfer failed: {e}") from e
+            sent = True
+        except filex.NotAcceptedError:
+            end("waiting")  # busy, or short of disk space: not a broken transfer
+            return waiting
+        except filex.TransferError as e:
+            if "declined" in str(e):
+                end("failed")
+                raise NodeError(f"transfer failed: {e}") from e
+            if end("waiting", broke=True) == "failed":
+                raise NodeError(f"transfer failed: {e}") from e
+            return waiting
+        except Exception as e:  # a broken transfer of any kind is retried
+            if end("waiting", broke=True) == "failed":
+                raise NodeError(f"transfer failed; {who} could not take it") from e
+            return waiting
+        except asyncio.CancelledError:
+            end("waiting")  # nobody's fault: not counted as a broken transfer
+            raise
         finally:
-            await stream.close()
-        out = {"transfer": tid, "name": offer.name, "size": offer.size, "contact": c.short}
-        self.emit("file.done", direction="out", **out)
+            try:
+                await stream.close()
+            finally:
+                if sent:  # the contact has it, however closing goes
+                    self._set_state(item, "delivered")
+        out = {
+            "transfer": tid,
+            "name": offer.name,
+            "size": offer.size,
+            "contact": c.short,
+            "id": item.id.hex(),
+            "state": "delivered",
+        }
+        self.emit("file.done", direction="out", **{k: v for k, v in out.items() if k != "state"})
         return out
+
+    async def _retry_files(self, pub: bytes) -> None:
+        """Send a contact's waiting file items again, oldest first; the first one that can't reach
+        the contact ends the round."""
+        lock = self._file_locks.setdefault(pub, asyncio.Lock())
+        if lock.locked():
+            return
+        async with lock:
+            c = self.store.contact(pub)
+            if c is None:
+                return
+            for m in [x for x in self._history.get(pub, []) if x.state == "waiting"]:
+                try:
+                    await self._resend(c, m)
+                except NodeError:
+                    cur = self._find_message(pub, m.id)
+                    if cur is not None and cur.state == "waiting":
+                        return
 
     # shared folder (spec §5.4)
     def share_set(self, path: str | None) -> dict[str, Any]:
@@ -582,8 +939,10 @@ class Node:
         permission. Its streams are refused from then on; it can return only with a new invite."""
         c = self.store.remove_contact(self._contact(ref).pub)
         self._history.pop(c.pub, None)
+        self._unread.pop(c.pub, None)
         self._outbox.done(c.pub)
         self.presence.forget(c.pub)
+        self._chat_budgets.forget(c.pub)
         self._pair_secrets.pop(c.pub, None)
         if c.pub in self.share.allowed:
             self.share.allowed.discard(c.pub)
@@ -592,8 +951,11 @@ class Node:
         return {"contact": c.short, "name": c.name, "removed": True}
 
     def view(self, c: Contact) -> dict[str, Any]:
-        """API view of a contact: Contact.public() plus "online" (spec/local-api.md)."""
-        return c.public() | {"online": self.presence.online(c.pub)}
+        """API view of a contact: Contact.public() plus "online" and "unread" (local-api.md)."""
+        return c.public() | {
+            "online": self.presence.online(c.pub),
+            "unread": len(self._unread.get(c.pub, [])),
+        }
 
     def _presence_changed(self, pub: bytes, online: bool) -> None:
         c = self.store.contact(pub)
@@ -670,11 +1032,37 @@ class Node:
     def history(self, ref: str) -> list[Message]:
         return list(self._history.get(self._contact(ref).pub, []))
 
+    def history_page(
+        self, ref: str, before: bytes | None, limit: int, max_bytes: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The last messages older than `before` (None: the newest), oldest first: at most `limit`
+        of them and `max_bytes` of JSON, but at least one. Also whether older ones exist."""
+        h = self._history.get(self._contact(ref).pub, [])
+        end = len(h)
+        if before is not None:
+            end = next((i for i, m in enumerate(h) if m.id == before), -1)
+            if end < 0:
+                raise NodeError("no such message")
+        page: list[dict[str, Any]] = []
+        size, start = 0, end
+        while start > 0 and len(page) < limit:
+            m = h[start - 1].public()
+            size += len(json.dumps(m, separators=(",", ":"))) + 1
+            if page and size > max_bytes:
+                break
+            page.append(m)
+            start -= 1
+        return page[::-1], start > 0
+
     def _record(self, m: Message) -> None:
+        if not self.store.is_contact(m.contact):  # on its way while the contact was removed
+            raise NodeError("not a contact")
         h = self._history.setdefault(m.contact, [])
         h.append(m)
         if len(h) > HISTORY_LIMIT:  # trim the oldest, but never a message still waiting to go
-            h[:] = [x for x in h[:-HISTORY_LIMIT] if x.state == "pending"] + h[-HISTORY_LIMIT:]
+            h[:] = [x for x in h[:-HISTORY_LIMIT] if x.state in ("pending", "waiting")] + h[
+                -HISTORY_LIMIT:
+            ]
 
     async def _attach_dial(self, addr: str, relay_pub: bytes) -> SecureStream:
         """The attach stream, from the listen port (the relay then observes its public mapping).
@@ -706,31 +1094,40 @@ class Node:
         own = [h for h in self.hints if not h.startswith(("relay:", "bt:", "/"))]
         return (seen or own)[: punch.MAX_ADDRS]
 
-    async def _punch_connect(self, addrs: tuple[str, ...]) -> Conn | None:
+    @contextlib.contextmanager
+    def _punch_expect(self, addrs: tuple[str, ...]) -> Iterator[_Expected]:
+        """While this lasts, a connection from one of these addresses that our listener accepts
+        is the punch. It starts before the other side may connect: one that came earlier would be
+        taken for an ordinary connection, and would occupy the addresses the punch needs."""
+        loop = asyncio.get_running_loop()
+        exp = _Expected([loop.create_future() for _ in addrs], asyncio.Event())
+        for a, fut in zip(addrs, exp.futs, strict=True):
+            self._punch_waiters[a] = (fut, exp.released)
+        try:
+            yield exp
+        finally:
+            for a in addrs:
+                self._punch_waiters.pop(a, None)
+            if not exp.taken:
+                exp.released.set()  # accepted, and not needed: its handler closes it
+
+    async def _punch_connect(self, addrs: tuple[str, ...], exp: _Expected) -> Conn | None:
         """Dial every address from the listen port and also take a connection from one of them
         that our listener accepts: whichever comes first is the punched connection."""
-        loop = asyncio.get_running_loop()
-        released = asyncio.Event()
-        futs: list[asyncio.Future[TcpConn]] = []
-        for a in addrs:
-            fut: asyncio.Future[TcpConn] = loop.create_future()
-            self._punch_waiters[a] = (fut, released)
-            futs.append(fut)
         dialing = asyncio.ensure_future(punch.simultaneous_dial(addrs, self._port))
-        waiting: list[asyncio.Future[Any]] = [dialing, *futs]
+        waiting: list[asyncio.Future[Any]] = [dialing, *exp.futs]
         try:
             done, _ = await asyncio.wait(
                 waiting, timeout=punch.PUNCH_TIMEOUT + 1, return_when=FIRST_COMPLETED
             )
-            for fut in futs:
+            for fut in exp.futs:
                 if fut in done:
-                    return punch.Borrowed(fut.result(), released)
+                    exp.taken = True
+                    return punch.Borrowed(fut.result(), exp.released)
             if dialing in done:
                 return dialing.result()
             return None
         finally:
-            for a in addrs:
-                self._punch_waiters.pop(a, None)
             if not dialing.done():
                 dialing.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -752,9 +1149,11 @@ class Node:
                 await ctl.send_message(punch.connect_msg(self._punch_addrs()))
                 theirs = punch.parse_connect(await ctl.recv_message())
                 rtt = time.monotonic() - t0
-                await ctl.send_message(punch.sync_msg())
-            await asyncio.sleep(rtt / 2)
-            conn = await self._punch_connect(theirs)
+            with self._punch_expect(theirs) as exp:
+                async with asyncio.timeout(punch.PUNCH_TIMEOUT):
+                    await ctl.send_message(punch.sync_msg())
+                await asyncio.sleep(rtt / 2)
+                conn = await self._punch_connect(theirs, exp)
             if conn is None:
                 log.debug("hole punch to %s failed", short_pub(pub))
                 return None
@@ -775,9 +1174,11 @@ class Node:
         punched connection then carries the dialer's stream, with us as Noise responder."""
         async with asyncio.timeout(punch.PUNCH_TIMEOUT):
             theirs = punch.parse_connect(await ctl.recv_message())
-            await ctl.send_message(punch.connect_msg(self._punch_addrs()))
-            punch.parse_sync(await ctl.recv_message())
-        conn = await self._punch_connect(theirs)
+        with self._punch_expect(theirs) as exp:
+            async with asyncio.timeout(punch.PUNCH_TIMEOUT):
+                await ctl.send_message(punch.connect_msg(self._punch_addrs()))
+                punch.parse_sync(await ctl.recv_message())
+            conn = await self._punch_connect(theirs, exp)
         await ctl.close()
         if conn is None:
             return
@@ -839,8 +1240,10 @@ class Node:
                 await self._serve_filex(stream)
         except (WireError, TimeoutError, asyncio.IncompleteReadError, ConnectionError) as e:
             log.debug("stream %s ended: %s", stream.proto, type(e).__name__)
-        except filex.TransferError as e:
+        except (filex.TransferError, NodeError) as e:
             log.info("inbound transfer failed: %s", e)
+        except OSError as e:  # a disk that can't take the file: no FILE_DONE went out
+            log.warning("stream %s ended: %s", stream.proto, type(e).__name__)
 
     async def _serve_pipe(self, pipe: Pipe) -> None:
         """A connection relayed to this node: the same handshake and handlers as one over TCP."""
@@ -872,12 +1275,17 @@ class Node:
         self._outbox.showed_up(peer)
 
     async def _on_chat(self, peer: bytes, mid: bytes, msg: ChatMsg) -> None:
+        # Raising ends the stream without an ACK: the sender keeps the message pending.
+        if not self._chat_budgets.allow(peer, len(msg.text.encode())):
+            raise ConnectionAbortedError("above the contact's chat budget")
+        if shutil.disk_usage(self.cfg.data_dir).free < CHAT_DISK_RESERVE:
+            raise ConnectionAbortedError("not enough disk space for messages")
+        if not self.store.is_contact(peer):
+            raise ConnectionAbortedError("removed meanwhile")
         if not self._seen.first_sighting(peer, mid):
             return  # a retry whose ACK was lost: chat.serve ACKs it again, we record it once
-        m = Message(mid, peer, False, msg.text, msg.sent_at_ms)
-        self._record(m)
-        c = self.store.contact(peer)
-        self.emit("chat.message", message=m.public(), name=c.name if c else "")
+        at = min(msg.sent_at_ms, MAX_SENT_AT_MS)
+        self._on_incoming(Message(mid, peer, False, msg.text, at))
 
     async def _serve_filex(self, stream: SecureStream) -> None:
         async with asyncio.timeout(filex.STEP_TIMEOUT):
@@ -887,14 +1295,88 @@ class Node:
             return
         offer = expect(first, FileOffer)
         dest = self._downloads()
-        async with self._slots.wait_admit(stream.peer_pub) as ok:
+        if await self._already_here(stream, offer, dest):
+            return
+        tid = secrets.token_hex(8)
+        wait = SLOT_WAIT
+        # Busy or short of disk space is not "declined": the stream ends without an answer, and the
+        # sender tries later.
+        if self.cfg.auto_accept < offer.size <= self.cfg.max_file_size:
+            if not self._has_room(dest, offer.size):  # before asking the user for nothing
+                log.debug("incoming file not now: not enough disk space")
+                return
+            with self._open_offers.admit(stream.peer_pub) as ok:
+                if not ok:
+                    log.debug("incoming file not now: too many offers wait for the user")
+                    return
+                accepted = await self._ask_user(tid, stream.peer_pub, offer)
+            if not accepted:
+                await filex.decline(stream, offer, "the user declined or did not answer")
+                who = short_pub(stream.peer_pub)
+                self.emit("file.failed", transfer=tid, direction="in", contact=who)
+                return
+            wait = ACCEPTED_WAIT
+        async with self._slots.wait_admit(stream.peer_pub, wait) as ok:
+            if not ok or not self._has_room(dest, offer.size):
+                log.debug("incoming file not now: no free slot or disk space")
+                return
+            f, bye = await self._receive_offer(stream, offer, dest, tid)
+        await self._say_goodbye(f, bye)  # without the slot: the contact's next file needn't wait
+
+    async def _already_here(self, stream: SecureStream, offer: FileOffer, dest: Path) -> bool:
+        """A received file whose sender may not know that it arrived is offered again later, and to
+        the protocol that looks like a user sending the same file twice. So each one is remembered
+        before FILE_DONE goes out, and forgotten when the sender then closes the stream in good
+        order. What is left is answered without a second copy, if it is still on disk as it was;
+        after a clean end the same file is a new one. Reports whether it answered."""
+        key = (stream.peer_pub, ReceivedFile.file_id(offer))
+        while (open_ := self._goodbyes.get(key)) is not None:
+            await open_.wait()  # offered again right after a clean end that isn't seen yet
+        f = self.store.unheard(stream.peer_pub, offer)
+        if f is None:
+            return False
+        # Reading the file costs as much as receiving it.
+        async with self._slots.wait_admit(stream.peer_pub, SLOT_WAIT) as ok:
             if not ok:
-                await filex.decline(stream, offer, "too many transfers at once")
-                return
-            if shutil.disk_usage(dest).free < offer.size + DISK_RESERVE:
-                await filex.decline(stream, offer, "not enough disk space")
-                return
-            await self._receive_offer(stream, offer, dest)
+                log.debug("incoming file not now: no free slot")
+                return True
+            same = await asyncio.to_thread(filex.matches, f.path, offer)
+        if not same:  # the user deleted, moved or changed it: it has to come again
+            self.store.heard(f)
+            if f.path.parent == dest:
+                filex.drop_placeholder(f.path)
+            return False
+        self._begin_goodbye(f)
+        bye = filex.Goodbye(stream)
+        try:
+            await filex.already_have(stream, offer)
+        except BaseException:
+            bye.cancel()
+            self._end_goodbye(f)
+            raise
+        await self._say_goodbye(f, bye)
+        return True
+
+    def _begin_goodbye(self, f: ReceivedFile) -> None:
+        self._end_goodbye(f)
+        self._goodbyes[(f.pub, f.file)] = asyncio.Event()
+
+    def _end_goodbye(self, f: ReceivedFile) -> None:
+        if (ev := self._goodbyes.pop((f.pub, f.file), None)) is not None:
+            ev.set()
+
+    async def _say_goodbye(self, f: ReceivedFile, bye: filex.Goodbye) -> None:
+        """Wait for the sender to close the stream after FILE_DONE; forget the file if it does."""
+        try:
+            if await bye.heard(GOODBYE_WAIT):
+                self.store.heard(f)
+        finally:
+            bye.cancel()
+            self._end_goodbye(f)
+
+    @staticmethod
+    def _has_room(dest: Path, size: int) -> bool:
+        return shutil.disk_usage(dest).free >= size + DISK_RESERVE
 
     def accept_file(self, tid: str, accept: bool) -> dict[str, Any]:
         """Answer a file.offer event (an incoming file above the auto-accept size)."""
@@ -925,25 +1407,56 @@ class Node:
         finally:
             del self._offers[tid]
 
-    async def _receive_offer(self, stream: SecureStream, offer: FileOffer, dest: Path) -> None:
-        tid = secrets.token_hex(8)
+    async def _receive_offer(
+        self, stream: SecureStream, offer: FileOffer, dest: Path, tid: str
+    ) -> tuple[ReceivedFile, filex.Goodbye]:
         who = short_pub(stream.peer_pub)
-        ask = self.cfg.auto_accept < offer.size <= self.cfg.max_file_size
-        if ask and not await self._ask_user(tid, stream.peer_pub, offer):
-            await filex.decline(stream, offer, "the user declined or did not answer")
-            self.emit("file.failed", transfer=tid, direction="in", contact=who)
-            return
 
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="in", done=done, total=total)
 
+        # The file becomes an item of the conversation, like a message (local-api.md), before the
+        # sender hears that it is done: "delivered" means recorded.
+        remembered: list[ReceivedFile] = []
+        kept: list[tuple[Message, ReceivedFile]] = []
+
+        def remember(path: Path) -> None:
+            remembered.append(self.store.add_received(stream.peer_pub, offer, path))
+
+        def keep(path: Path) -> None:
+            item = Message(
+                id=secrets.token_bytes(16),
+                contact=stream.peer_pub,
+                outgoing=False,
+                text="",
+                sent_at_ms=int(time.time() * 1000),
+                file={"name": path.name, "size": offer.size, "path": str(path), "transfer": tid},
+            )
+            self._record(item)
+            self._unread.setdefault(item.contact, []).append(item.id)
+            self._begin_goodbye(remembered[0])
+            kept.append((item, remembered[0]))
+
         try:
             got = await filex.receive_file(
-                stream, dest, max_size=self.cfg.max_file_size, progress=progress, offer=offer
+                stream,
+                dest,
+                max_size=self.cfg.max_file_size,
+                progress=progress,
+                offer=offer,
+                remember=remember,
+                keep=keep,
             )
-        except Exception:
-            self.emit("file.failed", transfer=tid, direction="in", contact=who)
+        except BaseException:
+            if not kept:
+                self.emit("file.failed", transfer=tid, direction="in", contact=who)
+                for f in remembered:  # nothing is saved, so there is nothing to have already
+                    self.store.heard(f)
+            for _, f in kept:
+                self._end_goodbye(f)
             raise
+        [(item, f)] = kept
+        assert got.goodbye is not None
         self.emit(
             "file.done",
             transfer=tid,
@@ -952,7 +1465,10 @@ class Node:
             name=got.path.name,
             size=got.offer.size,
             path=str(got.path),
+            id=item.id.hex(),
         )
+        self._announce(item)
+        return f, got.goodbye
 
     async def _serve_share(self, stream: SecureStream, first: Any) -> None:
         tid = secrets.token_hex(8)
@@ -974,7 +1490,9 @@ class Node:
 
 
 def _entry_json(e: Entry) -> dict[str, Any]:
-    return {"name": e.name, "dir": e.dir, "size": e.size, "mtime": e.mtime}
+    """The numbers are another node's: bounded to what an app can read and show."""
+    size, mtime = min(e.size, MAX_JSON_INT), min(e.mtime, MAX_SENT_AT_MS // 1000)
+    return {"name": e.name, "dir": e.dir, "size": size, "mtime": mtime}
 
 
 def default_data_dir() -> Path:
