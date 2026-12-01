@@ -31,7 +31,7 @@ type Settings struct {
 	DarkTheme    string `toml:"dark_theme" json:"dark_theme"`
 	Accent       string `toml:"accent" json:"accent"`               // "blue" (default), "deep"; the Beluga light and dark themes only
 	ReduceMotion bool   `toml:"reduce_motion" json:"reduce_motion"` // no animations, whatever the desktop says
-	Wallpaper    string `toml:"wallpaper" json:"wallpaper"`         // behind the conversation; "none" (default)
+	Wallpaper    string `toml:"wallpaper" json:"wallpaper"`         // behind the conversation; "bubbles" (default), or "none"
 	Bubbles      string `toml:"bubbles" json:"bubbles"`             // "round" (default), "soft", "square"
 	TextSize     string `toml:"text_size" json:"text_size"`         // "normal" (default), "large", "larger"
 	Compact      bool   `toml:"compact" json:"compact"`             // a denser contact list
@@ -55,8 +55,8 @@ type Settings struct {
 const SettingsVersion = 1
 
 var (
-	// Names of assets/brand/wallpapers/*.svg.
-	wallpapers = []string{"none", "bubbles", "carved", "chart", "depths", "signals", "waves"}
+	// Names of assets/brand/wallpapers/*.svg, the default first. A saved "none" stays none.
+	wallpapers = []string{"bubbles", "carved", "chart", "depths", "signals", "waves", "none"}
 	bubbles    = []string{"round", "soft", "square"}
 	themes     = []string{"system", "light", "dark"}
 	accents    = []string{"blue", "deep"}

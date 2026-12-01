@@ -50,7 +50,7 @@ data class Appearance(
     val darkTheme: String = "beluga-dark",
     val compact: Boolean = false,
     val reduceMotion: Boolean = false,
-    val wallpaper: String = "none", // a name in Wallpapers
+    val wallpaper: String = "bubbles", // a name in Wallpapers; a saved "none" stays none
     val bubbles: String = "round", // "round", "soft", "square"
 )
 

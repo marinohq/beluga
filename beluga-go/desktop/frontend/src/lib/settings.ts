@@ -27,7 +27,7 @@ export const defaults: Settings = {
   dark_theme: "beluga-dark",
   accent: "blue",
   reduce_motion: false,
-  wallpaper: "none",
+  wallpaper: "bubbles",
   bubbles: "round",
   text_size: "normal",
   compact: false,

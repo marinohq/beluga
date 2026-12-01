@@ -1,6 +1,6 @@
 # Chat wallpapers
 
-Small seamless tiles behind the conversation, off by default. Drawn for Beluga by `assets/tools/draw_wallpapers.py`
+Small seamless tiles behind the conversation: `bubbles` until another one, or none, is chosen. Drawn for Beluga by `assets/tools/draw_wallpapers.py`
 (fixed seed; edit the script and run it again, don't edit the SVGs), as round-capped marker lines like Balu's brand sheet.
 
 | Tile | Drawing |

@@ -389,6 +389,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .theme-name { display: block; margin-top: var(--belu-space-2); font-size: var(--belu-text-xs); line-height: 1.3; }
 .mini-side { width: 24%; border-right: 1px solid; padding: 0.4rem 0.3rem; }
 .mini-side span { display: block; height: 0.3rem; border-radius: 1rem; }
+@media (prefers-contrast: more) { :root[data-wallpaper] :is(.log-wrap, .look-preview) { background-image: none; } }
 .mini-log { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 0.35rem; padding: 0 0.4rem; }
 .mini-in, .mini-out { display: block; width: 68%; padding: 0.35rem 0.4rem; border-radius: 0.5rem; }
 .mini-in { border-bottom-left-radius: 0.15rem; }

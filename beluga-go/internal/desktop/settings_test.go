@@ -99,7 +99,7 @@ func TestSettingsThemes(t *testing.T) {
 
 func TestSettingsChatLook(t *testing.T) {
 	svc := &Service{SettingsPath: filepath.Join(t.TempDir(), "desktop.toml")}
-	if got := svc.Settings(); got.Wallpaper != "none" || got.Bubbles != "round" {
+	if got := svc.Settings(); got.Wallpaper != "bubbles" || got.Bubbles != "round" {
 		t.Fatalf("defaults: %+v", got)
 	}
 	if _, err := svc.SaveSettings(Settings{Wallpaper: "depths", Bubbles: "square"}); err != nil {
@@ -108,8 +108,15 @@ func TestSettingsChatLook(t *testing.T) {
 	if got := svc.Settings(); got.Wallpaper != "depths" || got.Bubbles != "square" {
 		t.Fatalf("saved: %+v", got)
 	}
-	if got, _ := svc.SaveSettings(Settings{Wallpaper: "../x.svg", Bubbles: "spiky"}); got.Wallpaper != "none" || got.Bubbles != "round" {
+	if got, _ := svc.SaveSettings(Settings{Wallpaper: "../x.svg", Bubbles: "spiky"}); got.Wallpaper != "bubbles" || got.Bubbles != "round" {
 		t.Fatalf("unknown kept: %+v", got)
+	}
+	// Someone who turned it off keeps it off, whatever else is saved later.
+	if _, err := svc.SaveSettings(Settings{Wallpaper: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := svc.SaveSettings(Settings{Bubbles: "soft", Set: []string{"bubbles"}}); got.Wallpaper != "none" || got.Bubbles != "soft" {
+		t.Fatalf("none not kept: %+v", got)
 	}
 	// Every wallpaper the settings allow is a brand file, and the other way round.
 	files, err := filepath.Glob("../../../assets/brand/wallpapers/*.svg")
