@@ -304,7 +304,7 @@ a:hover {
 }
 @keyframes nav-solid {
   to {
-    background: rgb(6 11 20 / 0.82);
+    background: rgb(6 11 20 / 0.95);
     color: var(--on-water);
   }
 }
@@ -322,36 +322,283 @@ a:hover {
   height: 2.6rem;
   width: auto;
 }
+/* The links lie on a water line. A swell marks the section being read, and Balu's calf comes up to what you point at. */
 .nav .links {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  padding-bottom: 0.7rem;
+  margin-bottom: -0.7rem;
 }
 .nav .links a {
-  padding: 0.4rem 0.7rem;
+  padding: 0.4rem 0.75rem;
   border-radius: 0.4rem;
   color: inherit;
-  opacity: 0.8;
+  opacity: 0.78;
   text-decoration: none;
+  white-space: nowrap;
   font-size: 0.95rem;
-  transition: opacity 120ms ease;
+  font-weight: 550;
+  transition: opacity 150ms ease;
 }
-.nav .links a:hover {
+.nav .links a:hover,
+.nav .links a[aria-current] {
   opacity: 1;
-  text-decoration: underline;
+}
+.lane {
+  position: absolute;
+  inset: auto 0 0.2rem;
+  height: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.lane svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  opacity: 0.28;
+}
+.lane .swell {
+  position: absolute;
+  inset: 2.5px auto auto 0;
+  width: 1px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--belu-signal);
+  transform-origin: 0 50%;
+  opacity: 0;
+  transition:
+    transform 560ms cubic-bezier(0.3, 1.25, 0.5, 1),
+    opacity 200ms ease;
+}
+.lane-calf {
+  position: absolute;
+  left: 0;
+  bottom: -0.35rem;
+  width: 2rem;
+  height: 2rem;
+  margin-left: -1rem;
+  pointer-events: none;
+  transition: transform 620ms var(--ease);
+}
+.lane-calf img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  translate: 0 0.9rem;
+  scale: var(--side, 1) 1;
+  transition:
+    opacity 220ms ease,
+    translate 420ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    scale 260ms ease;
+}
+.lane-calf.up img {
+  opacity: 1;
+  translate: none;
+}
+.links .air {
+  position: absolute;
+  bottom: 0.4rem;
+  width: 6px;
+  height: 6px;
+  border: 1.4px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+/* How deep you are: a line along the bar's edge. */
+.nav::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--belu-signal), var(--belu-sky));
+  transform-origin: 0 50%;
+  scale: 0 1;
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .nav::after {
+    animation: deep linear both;
+  }
+  :root .nav::after {
+    animation-timeline: scroll(root);
+  }
+}
+@keyframes deep {
+  to {
+    scale: 1 1;
+  }
+}
+/* The download comes along once the big button has left the window. */
+.nav-get {
+  flex: none;
+  padding: 0.42rem 1.05rem;
+  border-radius: 0.45rem 1rem 1rem 1rem;
+  background: var(--belu-signal);
+  color: #fff;
+  font-weight: 650;
+  font-size: 0.95rem;
+  text-decoration: none;
+  transition:
+    opacity 220ms ease,
+    transform 480ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    visibility 0s;
+}
+.nav-get:hover {
+  transform: translateY(-2px);
+}
+.nav:not(.past) .nav-get {
+  opacity: 0;
+  transform: translateY(-0.7rem) scale(0.85);
+  visibility: hidden;
+}
+/* Out of the way while you read on, back as soon as you turn round or reach for it. */
+@media (prefers-reduced-motion: no-preference) {
+  .nav {
+    transition: translate 420ms var(--ease);
+  }
+  .nav.away:not(:focus-within) {
+    translate: 0 -101%;
+  }
 }
 .icon-link {
   display: inline-grid;
   place-items: center;
 }
+.nav > .icon-link {
+  padding: 0.4rem;
+  color: inherit;
+  opacity: 0.85;
+  transition:
+    opacity 150ms ease,
+    transform 420ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.nav > .icon-link:hover {
+  opacity: 1;
+  transform: rotate(-10deg) scale(1.1);
+}
 .nav beluga-theme-toggle .theme-toggle {
   color: inherit;
 }
-@media (max-width: 40rem) {
-  .nav .links {
+@media (max-width: 74rem) {
+  .nav beluga-theme-toggle .name {
     display: none;
   }
-  .nav beluga-theme-toggle .name {
+}
+@media (max-width: 60rem) {
+  .nav .links,
+  .nav > .icon-link,
+  .nav .nav-get {
+    display: none;
+  }
+}
+
+/* Phones and tablets: the sections within reach of the thumb. */
+.dock {
+  display: none;
+}
+@media (max-width: 60rem) {
+  .dock {
+    position: fixed;
+    inset: auto 0 max(0.6rem, env(safe-area-inset-bottom));
+    z-index: 45;
+    display: flex;
+    width: min(27rem, calc(100vw - 1.2rem));
+    margin-inline: auto;
+    padding: 0.3rem;
+    border-radius: 1.35rem;
+    background: #12202f;
+    color: var(--on-water);
+    box-shadow:
+      0 8px 28px rgb(6 11 20 / 0.45),
+      inset 0 0 0 1px rgb(167 228 253 / 0.14);
+  }
+  .dock a {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+    justify-items: center;
+    gap: 0.1rem;
+    padding: 0.42rem 0.1rem 0.36rem;
+    border-radius: 1.05rem;
+    color: inherit;
+    opacity: 0.72;
+    text-decoration: none;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dock a[aria-current] {
+    opacity: 1;
+  }
+  .dock a:active svg {
+    transform: scale(0.86);
+  }
+  .dock svg {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 420ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  .dock a[aria-current] svg {
+    transform: translateY(-2px);
+  }
+  .dock .blob {
+    position: absolute;
+    inset: 0.3rem auto 0.3rem 0;
+    width: 1px;
+    border-radius: 1.05rem;
+    background: rgb(126 211 252 / 0.2);
+    opacity: 0;
+    transition:
+      transform 520ms cubic-bezier(0.3, 1.25, 0.5, 1),
+      width 320ms var(--ease),
+      opacity 200ms ease;
+  }
+  /* The gauge and the end of the page stay clear of it. */
+  .gauge {
+    bottom: calc(5.1rem + env(safe-area-inset-bottom)) !important;
+  }
+  .foot .foot-inner {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
+/* A phone on its side: little height, so only the icons. */
+@media (max-width: 60rem) and (max-height: 27rem) {
+  .dock {
+    width: min(20rem, calc(100vw - 1.2rem));
+    padding: 0.2rem;
+  }
+  .dock a {
+    padding: 0.35rem 0.1rem;
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lane .swell,
+  .lane-calf,
+  .lane-calf img,
+  .nav-get,
+  .dock svg,
+  .dock .blob {
+    transition: none;
+  }
+}
+@media print {
+  .dock {
     display: none;
   }
 }
@@ -1457,7 +1704,7 @@ html:has(.menu:popover-open) {
   }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 60rem) {
   .nav > .menu-btn {
     display: inline-block;
   }
@@ -1785,14 +2032,21 @@ html:has(.menu:popover-open) {
   padding: 0 0 0 2.25rem;
   list-style: none;
 }
-.roadmap::before {
+/* Each item draws the line down to the next one's dot, bright when it is done: the line ends where the work does, however
+   many items there are and however long their texts. */
+.roadmap li:not(:last-child)::before,
+.roadmap li.done:not(:last-child)::after {
   content: "";
   position: absolute;
-  left: 0.55rem;
-  top: 0.4rem;
-  bottom: 0.4rem;
+  left: calc(-1.675rem - 1px);
+  top: 0.875rem;
+  bottom: -2.875rem;
   width: 2px;
-  background: linear-gradient(to bottom, var(--belu-sky) 0 30%, var(--water-line) 30%);
+  background: var(--water-line);
+}
+.roadmap li.done:not(:last-child)::after {
+  background: var(--belu-sky);
+  transform-origin: top;
 }
 .roadmap li {
   position: relative;
@@ -1806,6 +2060,9 @@ html:has(.menu:popover-open) {
   border: 2px solid var(--water-line);
   border-radius: 50%;
   background: var(--water);
+}
+.roadmap .node {
+  z-index: 1; /* over the line */
 }
 .roadmap .done .node {
   border-color: var(--belu-sky);
@@ -1841,26 +2098,16 @@ html:has(.menu:popover-open) {
   margin: 0;
   color: var(--on-water-muted);
 }
-/* The line fills in as you scroll past it. */
+/* It fills in as you scroll past. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .roadmap::before {
-      background: var(--water-line);
-    }
-    .roadmap::after {
-      content: "";
-      position: absolute;
-      left: 0.55rem;
-      top: 0.4rem;
-      width: 2px;
-      height: 30%;
-      background: var(--belu-sky);
-      transform-origin: top;
+    .roadmap li.done:not(:last-child)::after {
       animation: fill-line linear both;
     }
-    :root .roadmap::after {
-      animation-timeline: view();
-      animation-range: entry 40% cover 45%;
+    :root .roadmap li.done:not(:last-child)::after {
+      /* Full where it has passed a line at 60% of the window, so the bright end runs down the items without a break. */
+      animation-timeline: view(block auto 40%);
+      animation-range: entry 0% entry 100%;
     }
   }
 }
@@ -2844,6 +3091,11 @@ html:has(.menu:popover-open) {
 }
 .pod.swims .calf {
   opacity: 1;
+}
+/* It is in the bar now (src/scripts/navbar.ts): never two at once. */
+.pod.called .calf {
+  opacity: 0;
+  transition-duration: 160ms;
 }
 .pod .air {
   width: 0.5rem;
