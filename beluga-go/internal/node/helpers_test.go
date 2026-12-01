@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -40,11 +41,20 @@ func execSQL(t *testing.T, n *Node, q string) {
 	}
 }
 
+// noticed is how long a node may take to see that a peer is gone. On macOS a closed connection is not always noticed at once, but by libp2p's keepalive, every 30 s.
+func noticed() time.Duration {
+	if runtime.GOOS == "darwin" {
+		return 45 * time.Second
+	}
+	return 10 * time.Second
+}
+
 // disconnect closes every connection between a and b and waits until both see it.
 func disconnect(t *testing.T, a, b *Node) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		_ = a.host.Network().ClosePeer(b.host.ID())
+		_ = b.host.Network().ClosePeer(a.host.ID()) // it may not have noticed (see noticed)
 		if len(a.host.Network().ConnsToPeer(b.host.ID())) == 0 && len(b.host.Network().ConnsToPeer(a.host.ID())) == 0 {
 			break
 		}

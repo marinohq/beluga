@@ -24,7 +24,7 @@ func TestPresenceFollowsConnections(t *testing.T) {
 	short := identityShort(b)
 	_ = b.Close()
 	var seen []any
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(noticed())
 	for {
 		select {
 		case ev := <-events:
@@ -83,8 +83,7 @@ func TestPresenceOnlineEventOnReconnect(t *testing.T) {
 	ctx := context.Background()
 	a, b := newNode(t), newNode(t)
 	befriend(t, a, b)
-	pid := b.host.ID()
-	_ = a.host.Network().ClosePeer(pid)
+	disconnect(t, a, b)
 	time.Sleep(200 * time.Millisecond)
 	events, cancel := a.Subscribe()
 	defer cancel()

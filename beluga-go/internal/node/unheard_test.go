@@ -93,8 +93,10 @@ func crash(t *testing.T, n *Node) *Node {
 	return again
 }
 
+// tellHints tells b where a is now, after a crash. b has noticed that the old connection is gone.
 func tellHints(t *testing.T, b, a *Node) {
 	t.Helper()
+	_ = b.host.Network().ClosePeer(a.host.ID())
 	if _, err := b.store.SetHints(context.Background(), a.id.PublicKey(), a.Hints()); err != nil {
 		t.Fatal(err)
 	}
