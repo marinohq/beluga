@@ -101,6 +101,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Python: a waiting message could go 30 seconds late** when its contact came back just as an attempt at the old address
+  failed.
 - **Python hole punching could miss a connection that came early**: the side that says when to start wasn't watching for
   it yet, so the punch failed and the file went through the relay.
 - **A data folder with `#`, `?` or `%` in its path** (Go node): the database was opened at another path, possibly outside

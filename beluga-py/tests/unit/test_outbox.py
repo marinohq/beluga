@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,6 +36,35 @@ async def test_pending_delivered_when_contact_shows_up(tmp_path: Path) -> None:
         assert got == ["first", "second"]
         mine = [m for m in alice.history(bob.ident.short) if m.outgoing]
         assert [m.state for m in mine] == ["delivered", "delivered"]
+    finally:
+        await alice.close()
+        await bob.close()
+
+
+async def test_showing_up_during_a_failing_attempt_is_not_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The contact shows up, with a new address, just as an attempt at the old one fails."""
+    alice, bob = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    try:
+        await bob.add_contact(alice.create_invite(), name="alice")
+        pub, real, tries = bob.ident.public_key, alice._deliver, 0
+
+        async def deliver(*args: Any) -> None:
+            nonlocal tries
+            tries += 1
+            if tries == 1:
+                alice._outbox.showed_up(pub)
+                raise ConnectionRefusedError
+            await real(*args)
+
+        monkeypatch.setattr(alice, "_deliver", deliver)
+        async with alice.subscribe() as q:
+            assert (await alice.send_chat(bob.ident.short, "hello")).state == "pending"
+            async with asyncio.timeout(5):  # not the 30 s of a contact that is away
+                while (ev := await q.get())["type"] != "chat.state":
+                    pass
+        assert ev["message"]["state"] == "delivered"
     finally:
         await alice.close()
         await bob.close()

@@ -591,13 +591,14 @@ class Node:
         if self._outbox.is_waiting(c.pub):
             await self._flush(c.pub)
         else:
+            seen = self._outbox.seen(c.pub)
             try:
                 await self._deliver(c, [m])
             except _UNDELIVERED:
-                self._wait(c.pub)
+                self._wait(c.pub, seen)
             except Exception as e:  # B4: a bug must not strand a stored message
                 log.warning("delivery failed unexpectedly: %s", type(e).__name__)
-                self._wait(c.pub)
+                self._wait(c.pub, seen)
         return self._find_message(c.pub, m.id) or m
 
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
@@ -616,6 +617,7 @@ class Node:
     async def _flush(self, pub: bytes) -> None:
         """Send a contact's pending messages. Only one flush per contact runs at a time."""
         async with self._outbox.lock(pub):
+            seen = self._outbox.seen(pub)
             pending = [m for m in self._history.get(pub, []) if m.state == "pending"]
             c = self.store.contact(pub)
             if not pending or c is None:
@@ -625,11 +627,11 @@ class Node:
             try:
                 await self._deliver(c, pending)
             except _UNDELIVERED:
-                self._wait(pub)
+                self._wait(pub, seen)
                 return
             except Exception as e:  # B4: keep the contact scheduled, whatever broke
                 log.warning("delivery failed unexpectedly: %s", type(e).__name__)
-                self._wait(pub)
+                self._wait(pub, seen)
                 return
             self._outbox.done(pub)
             self._outbox.spawn(self._retry_files(pub))  # messages first, then files
@@ -707,10 +709,10 @@ class Node:
             page.append(d)
         return page, False
 
-    def _wait(self, pub: bytes) -> None:
+    def _wait(self, pub: bytes, seen: int | None = None) -> None:
         """Schedule the next attempt; a contact that was removed meanwhile is not scheduled."""
         if self.store.is_contact(pub):
-            self._outbox.wait(pub)
+            self._outbox.wait(pub, seen)
         else:
             self._outbox.done(pub)
 
