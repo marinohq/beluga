@@ -98,7 +98,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: GTK 4 and WebKitGTK 6.0 (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev librsvg2-dev libgdk-pixbuf2.0-bin patchelf file
       - uses: actions/setup-go@v5
         with:
           go-version-file: beluga-go/desktop/go.mod
@@ -126,12 +126,21 @@ jobs:
           cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
           cd "$GITHUB_WORKSPACE/dist"
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$name.zip" "$name"; else tar -czf "$name.tar.gz" "$name"; fi
+      - name: Packages (deb, rpm, Arch, AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          bash beluga-go/desktop/build/linux/package.sh
+          mv beluga-go/desktop/dist/* dist/
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
           if-no-files-found: error
 
   python:

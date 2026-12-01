@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Linux packages of the desktop app**: deb, rpm, Arch and AppImage, with the node and the command line in them, a menu
+  entry and icons; and a guide to the app with pictures in the docs.
 - **A Balu for each contact** (desktop and Android): one of eight poses on one of seven colours, from the contact's short
   ID, so it stays after a rename and is the same in both apps. Offline is paler with a hollow dot, beside the same words
   as before. It is not proof of identity, and the verification screen doesn't show it.
