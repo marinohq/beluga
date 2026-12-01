@@ -11,6 +11,7 @@ import fcntl
 import re
 import socket
 import struct
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -44,12 +45,16 @@ class BtHint:
 
 
 def available() -> bool:
-    return hasattr(socket, "AF_BLUETOOTH") and hasattr(socket, "BTPROTO_RFCOMM")
+    return (
+        sys.platform == "linux"
+        and hasattr(socket, "AF_BLUETOOTH")
+        and hasattr(socket, "BTPROTO_RFCOMM")
+    )
 
 
 def local_address(dev_id: int = 0) -> str:
     """The adapter's address, read with the HCIGETDEVINFO ioctl (no root needed)."""
-    if not available():
+    if sys.platform != "linux" or not available():
         raise BluetoothError("Bluetooth sockets are not available here")
     try:
         with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as s:
@@ -62,7 +67,7 @@ def local_address(dev_id: int = 0) -> str:
 
 
 async def dial(hint: BtHint) -> TcpConn:
-    if not available():
+    if sys.platform != "linux" or not available():
         raise BluetoothError("Bluetooth sockets are not available here")
     sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
     sock.setblocking(False)
@@ -78,7 +83,7 @@ async def dial(hint: BtHint) -> TcpConn:
 
 async def listen(channel: int, handler: Callable[[TcpConn], Awaitable[None]]) -> asyncio.Server:
     """Accept RFCOMM connections on `channel` of any local adapter; never discoverable."""
-    if not available():
+    if sys.platform != "linux" or not available():
         raise BluetoothError("Bluetooth sockets are not available here")
     sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
     try:
