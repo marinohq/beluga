@@ -28,12 +28,16 @@ const (
 	Stopped   = "node.stopped"
 )
 
+// goNode is node.info "impl" of the Go node.
+const goNode = "beluga-go"
+
 var shortRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // Info is this node, for the window title and the "you" label.
 type Info struct {
 	Name  string `json:"name"`
 	Short string `json:"short"`
+	Impl  string `json:"impl"`
 	// What encrypts the node's data (local-api.md "Protection"): "keyring", "passphrase", "none", or KeyMissing.
 	Protection       string `json:"protection"`
 	KeyringAvailable bool   `json:"keyring_available"`
@@ -87,6 +91,11 @@ func (s *Service) Info() (Info, error) {
 		return Info{}, err
 	}
 	r.Name = client.Clean(r.Name, false)
+	// The app's words say that messages are locked and a recovery file brings them back. That is the Go node: the Python
+	// one encrypts only its identity file and exports no backup, so the app claims and offers nothing.
+	if r.Impl != goNode {
+		r.Protection, r.KeyringAvailable, r.BackupMade = "", false, false
+	}
 	return r, nil
 }
 

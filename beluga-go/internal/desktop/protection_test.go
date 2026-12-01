@@ -132,3 +132,21 @@ func TestLockedNode(t *testing.T) {
 		t.Fatalf("%+v %v", info, err)
 	}
 }
+
+// infoNode answers node.info.
+type infoNode struct{ impl string }
+
+func (n infoNode) Call(_ string, _, out any) error {
+	*out.(*Info) = Info{Name: "Ana", Impl: n.impl, Protection: "passphrase", KeyringAvailable: true, BackupMade: true}
+	return nil
+}
+
+// Only the Go node encrypts what the app says is locked, and exports backups: nothing is claimed or offered for another.
+func TestProtectionIsClaimedOnlyForTheGoNode(t *testing.T) {
+	for impl, want := range map[string]string{"beluga-go": "passphrase", "beluga-py": "", "": "", "other": ""} {
+		i, err := (&Service{API: infoNode{impl}}).Info()
+		if err != nil || i.Name != "Ana" || i.Protection != want || i.BackupMade != (want != "") || i.KeyringAvailable != (want != "") {
+			t.Errorf("%q: %+v %v", impl, i, err)
+		}
+	}
+}
