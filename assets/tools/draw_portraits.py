@@ -2,8 +2,9 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Draws the contact portraits (assets/brand/portraits/*.svg): Balu cropped for a small circle. The bodies come from our
-own emotes (assets/emotes), with a heavier outline so they still read at 40 px; the props are drawn here in the same line.
+"""Draws the app icon (assets/brand/app-icon.svg) and the contact portraits (assets/brand/portraits/*.svg): Balu cropped
+for a small square or circle. The bodies come from our own emotes (assets/emotes), with a heavier outline so they still
+read at 40 px; the props are drawn here in the same line.
 
     uv run --script assets/tools/draw_portraits.py [assets]
 """
@@ -139,12 +140,42 @@ def portraits(root: Path) -> dict[str, list[Shape]]:
     }
 
 
+def app_icon(root: Path) -> list[Shape]:
+    """Balu looking out of the sky, with the signal of the wordmark: full size, so each system rounds it itself."""
+    arcs = [shape(d, "none", BLUE, 5) for d in ("M 21.5 37 C 16.5 45 17 55 22.5 62", "M 11.5 30 C 4.5 43 5 58 12.5 69")]
+    return [shape("M 0 0 L 100 0 L 100 100 L 0 100 Z", "#7ed3fc")] + crop(emote(root, "dev", range(3)), 60, 137, 182) + arcs
+
+
+def vector_drawable(shapes: list[Shape]) -> str:
+    """The same for Android's adaptive icon, whose outer sixth is for the system's own shape and motion."""
+    out = []
+    for s in shapes:
+        a = [f'android:pathData="{s["d"]}"']
+        if s["fill"] != "none":
+            a.append(f'android:fillColor="{s["fill"]}"')
+        if s.get("fill-rule") == "evenodd":
+            a.append('android:fillType="evenOdd"')
+        if "stroke" in s:
+            a.append(f'android:strokeColor="{s["stroke"]}" android:strokeWidth="{s["stroke-width"]}" android:strokeLineCap="round" android:strokeLineJoin="round"')
+        out.append(f"        <path {' '.join(a)}/>")
+    return (
+        "<!-- Drawn by assets/tools/draw_portraits.py; edit that, not this. -->\n"
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n'
+        '    <group android:translateX="15" android:translateY="15" android:scaleX="0.78" android:scaleY="0.78">\n' + "\n".join(out) + "\n    </group>\n</vector>\n"
+    )
+
+
 def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "assets")
-    for name, shapes in portraits(root).items():
+    pictures = {f"portraits/{name}": shapes for name, shapes in portraits(root).items()} | {"app-icon": app_icon(root)}
+    for name, shapes in pictures.items():
         body = "\n".join("<path " + " ".join(f'{k}="{v}"' for k, v in s.items()) + "/>" for s in shapes)
         head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" stroke-linecap="round" stroke-linejoin="round">'
-        (root / f"brand/portraits/{name}.svg").write_text(f"{head}\n{body}\n</svg>\n")
+        (root / f"brand/{name}.svg").write_text(f"{head}\n{body}\n</svg>\n")
+    android = root.parent / "beluga-android/app/src/main/res/drawable/ic_launcher_foreground.xml"
+    # Balu runs out of the picture on the right: in an adaptive icon he needs the rest of him.
+    body = crop(emote(root, "dev", range(3)), 60, 137, 182)
+    android.write_text(vector_drawable(body + app_icon(root)[-2:]))
 
 
 if __name__ == "__main__":

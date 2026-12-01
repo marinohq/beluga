@@ -20,7 +20,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:fullBackupContent="false"
-        android:icon="@drawable/belu_singing"
+        android:icon="@mipmap/ic_launcher"
         android:label="Beluga"
         android:supportsRtl="true"
         android:theme="@style/Theme.Beluga">

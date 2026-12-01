@@ -44,6 +44,11 @@ Ten more come as SVG only. They are not on the sheet, so the slicer does not mak
 One Balu per contact, for a small circle: drawn from the emotes by `assets/tools/draw_portraits.py`, rules in
 [`portraits/README.md`](portraits/README.md).
 
+## App icon (`assets/brand/app-icon.svg`)
+Drawn by `assets/tools/draw_portraits.py`, which also writes Android's adaptive foreground. `beluga-go/desktop/build/`
+holds copies: `appicon.png` (1024 px) and `notifyicon.png` (128 px), rendered with corners rounded by 22 %, and the SVG in
+`appicon.icon/` for macOS.
+
 ## Icons (`assets/icons/<name>.{svg,png}`)
 `mic` · `camera` · `more` · `sticker` · `video` · `phone` · `add` · `pin`. Rounded outline style; SVGs are traced in `belu-signal`.
 
