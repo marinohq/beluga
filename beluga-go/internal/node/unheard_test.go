@@ -207,6 +207,17 @@ func TestLostDoneIsPerContact(t *testing.T) {
 	if _, err := a.RemoveContact(context.Background(), identityShort(b)); err != nil {
 		t.Fatal(err)
 	}
+	// Removing closes the connection; b must not use it any more for the new invite.
+	pid, err := p2p.PeerIDFromPub(a.id.PublicKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(b.host.Network().ConnsToPeer(pid)) > 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("b still has a connection to a")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	befriend(t, a, b)
 	sends(t, b, src)
 	have(t, a, b, 1, 3)
