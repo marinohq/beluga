@@ -6,6 +6,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
 const tid = "0123456789abcdef"
@@ -46,7 +50,7 @@ func (r *recorder) emit(_ string, d any) {
 	r.evs = append(r.evs, d.(Event))
 	r.mu.Unlock()
 }
-func (r *recorder) notify(t, _ string) { r.mu.Lock(); r.nts = append(r.nts, t); r.mu.Unlock() }
+func (r *recorder) notify(_, t, _ string) { r.mu.Lock(); r.nts = append(r.nts, t); r.mu.Unlock() }
 
 func TestSendFiles(t *testing.T) {
 	f, r := &fileNode{}, &recorder{}
@@ -99,6 +103,45 @@ func TestAcceptAndShowDownload(t *testing.T) {
 	if err := s.ShowDownload(tid); err != nil || opened != "/dl/a.pdf" {
 		t.Fatalf("show %q %v", opened, err)
 	}
+}
+
+// A contact who writes a lot has one notification, not one per message, and it changes at most every noteEvery.
+func TestOneNotificationPerContact(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var got []string
+		s := &Service{API: &fileNode{}, Notify: func(id, title, _ string) { got = append(got, id+": "+title) }}
+		say := func(contact, name string, n int) {
+			for range n {
+				s.notify(Event{Type: "chat.message", Name: name, Message: &client.Message{Contact: contact}})
+			}
+		}
+		check := func(want ...string) {
+			t.Helper()
+			synctest.Wait()
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+			got = nil
+		}
+		bob, b := "chat-"+alice, strings.Repeat("b", len(alice))
+		say(alice, "Bob", 1000)
+		say(b, "Carol", 1)
+		check(bob+": New message from Bob", "chat-"+b+": New message from Carol")
+		time.Sleep(noteEvery)
+		check(bob + ": 1000 new messages from Bob")
+		time.Sleep(time.Hour)
+		check()
+		// Reading starts again, and takes back a change that was about to be shown.
+		say(alice, "Bob", 2)
+		_ = s.MarkRead(alice) // the fake node doesn't know chat.read
+		check(bob + ": 1001 new messages from Bob")
+		time.Sleep(noteEvery)
+		check()
+		say(alice, "Bob", 1)
+		check(bob + ": New message from Bob")
+		s.notify(Event{Type: "chat.message", Message: &client.Message{Contact: b, File: &client.File{}}})
+		check("chat-" + b + ": 2 new messages from a contact")
+	})
 }
 
 func TestFileEventsAndNotifications(t *testing.T) {

@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"embed"
 	"encoding/hex"
 	"errors"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
@@ -32,7 +30,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// trayIcon is the app icon for now; the Balu icon set replaces it in G5 (plan §9).
+// trayIcon is the app icon (assets/brand/app-icon.svg).
 //
 //go:embed build/appicon.png
 var trayIcon []byte
@@ -64,7 +62,7 @@ func run(args []string) error {
 		return err
 	}
 	b := &Beluga{
-		svc: &desktop.Service{API: &client.Gate{}, SettingsPath: *settings}, notes: notifications.New(),
+		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings},
 		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs},
 	}
 	defer b.close()
@@ -76,6 +74,7 @@ func run(args []string) error {
 	app := application.New(application.Options{
 		Name:        "Beluga",
 		Description: "Private chat and file exchange, no server",
+		Icon:        trayIcon,
 		Services:    []application.Service{application.NewService(b)},
 		Assets: application.AssetOptions{
 			Handler:    withMedia(b.svc, application.AssetFileServerFS(assets)),
@@ -167,14 +166,8 @@ func newTray(app *application.App, win *application.WebviewWindow) *application.
 	return tray
 }
 
-func randID() string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
-
 // Beluga is the whole surface the frontend can call (plan §4: small IPC surface, no generic API passthrough).
-// The notification service is started here, not registered with Wails, so the page can't send notifications itself.
+// Notifications are started here, not registered with Wails, so the page can't send them itself.
 type Beluga struct {
 	svc    *desktop.Service
 	node   client.NodeOptions
@@ -182,27 +175,18 @@ type Beluga struct {
 	events client.Events // guarded by mu; nil until connected
 	stop   func()        // guarded by mu; ends the connections and a node the app started
 	up     bool          // guarded by mu; the app runs, so events can be relayed
-	notes  *notifications.NotificationService
+	notes  *notifier
 	app    *application.App
 	win    *application.WebviewWindow
 	tray   *application.SystemTray
 }
 
 // ServiceStartup starts the notification service and relays node events once the app runs.
-func (b *Beluga) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
-	if b.notes != nil {
-		if err := b.notes.ServiceStartup(ctx, opts); err != nil {
-			// Wails' Linux notifier leaves its D-Bus connection nil on startup error and panics in SendNotification.
-			slog.Debug("notifications unavailable", "err", err)
-			b.notes = nil
-			b.svc.Notify = nil
-		} else {
-			notes := b.notes
-			b.svc.Notify = func(title, body string) {
-				// Best effort: a desktop without a notification daemon just shows nothing.
-				_ = notes.SendNotification(notifications.NotificationOptions{ID: "beluga-" + randID(), Title: title, Body: body})
-			}
-		}
+func (b *Beluga) ServiceStartup(context.Context, application.ServiceOptions) error {
+	if n, err := newNotifier(); err != nil {
+		slog.Debug("notifications unavailable", "err", err)
+	} else {
+		b.notes, b.svc.Notify = n, n.show
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -327,7 +311,7 @@ func (b *Beluga) ServiceShutdown() error {
 	if b.notes == nil {
 		return nil
 	}
-	return b.notes.ServiceShutdown()
+	return b.notes.close()
 }
 
 func (b *Beluga) Info() (desktop.Info, error)                    { return b.svc.Info() }

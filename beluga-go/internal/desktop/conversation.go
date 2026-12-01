@@ -56,6 +56,7 @@ func (s *Service) MarkRead(short string) error {
 	if !shortRe.MatchString(short) {
 		return errors.New("not a contact ID")
 	}
+	s.notes.read(short)
 	return s.API.Call("chat.read", map[string]any{"contact": short}, nil)
 }
 

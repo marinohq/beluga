@@ -10,9 +10,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -71,7 +73,7 @@ type Event struct {
 type Service struct {
 	API        client.API
 	Emit       func(name string, data any)
-	Notify     func(title, body string)
+	Notify     func(id, title, body string) // the same id again replaces it
 	Focused    func() bool
 	OpenFolder func(path string) error
 	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
@@ -80,6 +82,7 @@ type Service struct {
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
 	files     files
+	notes     notes
 }
 
 func (s *Service) Info() (Info, error) {
@@ -169,6 +172,7 @@ func (s *Service) Forward(ev client.Events) {
 		}
 		if e.Type == "contact.removed" && e.Contact != nil {
 			s.files.drop(e.Contact.Short)
+			s.notes.read(e.Contact.Short)
 		}
 		if e.Type == "file.done" && e.Direction == "in" {
 			if p, _ := raw["path"].(string); p != "" {
@@ -242,21 +246,94 @@ func convert(raw map[string]any) (Event, bool) {
 }
 
 // notify shows a system notification for a new message or a file offer while the window is in the background.
-// Like the TUI's default it names the contact, never the text (plan §6): notifications show on the lock screen.
+// Like the TUI's default it names the contact, never the text (plan §6): notifications show on the lock screen. A contact
+// has one notification for what arrived since it was last read, at most one change every noteEvery.
 func (s *Service) notify(e Event) {
 	if s.Notify == nil || (s.Focused != nil && s.Focused()) {
 		return
 	}
 	switch e.Type {
 	case "chat.message":
-		if e.Message != nil && e.Message.File != nil {
-			s.Notify(cmp.Or(e.Name, "A contact")+" sent you a file", "")
-			return
-		}
-		s.Notify("New message from "+cmp.Or(e.Name, "a contact"), "")
+		s.notes.add(s.Notify, e)
 	case "file.offer":
-		s.Notify(cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
+		s.Notify("offer-"+e.Transfer, cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
 	}
+}
+
+const noteEvery = 2 * time.Second
+
+// notes are the open notifications about messages, by contact.
+type notes struct {
+	mu sync.Mutex
+	by map[string]*note // guarded by mu
+}
+
+type note struct {
+	name            string
+	messages, files int
+	last            time.Time
+	waiting         bool // a change will be shown later
+}
+
+func (n *note) title() string {
+	name := cmp.Or(n.name, "a contact")
+	switch {
+	case n.messages == 0 && n.files == 1:
+		return cmp.Or(n.name, "A contact") + " sent you a file"
+	case n.messages == 0:
+		return fmt.Sprintf("%d files from %s", n.files, name)
+	case n.messages+n.files == 1:
+		return "New message from " + name
+	}
+	return fmt.Sprintf("%d new messages from %s", n.messages+n.files, name)
+}
+
+func (ns *notes) add(show func(id, title, body string), e Event) {
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	if ns.by == nil {
+		ns.by = map[string]*note{}
+	}
+	key := ""
+	if e.Message != nil {
+		key = e.Message.Contact
+	}
+	n := ns.by[key]
+	if n == nil {
+		n = &note{}
+		ns.by[key] = n
+	}
+	n.name = e.Name
+	if e.Message != nil && e.Message.File != nil {
+		n.files++
+	} else {
+		n.messages++
+	}
+	if n.waiting {
+		return
+	}
+	if wait := noteEvery - time.Since(n.last); wait > 0 {
+		n.waiting = true
+		time.AfterFunc(wait, func() {
+			ns.mu.Lock()
+			defer ns.mu.Unlock()
+			n.waiting = false
+			if ns.by[key] == n { // not read meanwhile
+				n.last = time.Now()
+				show("chat-"+key, n.title(), "")
+			}
+		})
+		return
+	}
+	n.last = time.Now()
+	show("chat-"+key, n.title(), "")
+}
+
+// read forgets what a contact's notification counted.
+func (ns *notes) read(contact string) {
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	delete(ns.by, contact)
 }
 
 // num reads a JSON number (float64 after decoding) as an int64; anything else is 0.

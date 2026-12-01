@@ -151,7 +151,7 @@ func TestNamesThatCanBeSeen(t *testing.T) {
 		}
 	}
 	var told []string
-	s := &Service{Notify: func(title, _ string) { told = append(told, title) }}
+	s := &Service{Notify: func(_, title, _ string) { told = append(told, title) }}
 	for _, raw := range []map[string]any{
 		{"type": "chat.message", "name": "\u0301", "message": map[string]any{"id": "m", "contact": alice}},
 		{"type": "file.offer", "transfer": strings.Repeat("a", 16), "contact": alice, "from": "\u0301", "name": "x"},

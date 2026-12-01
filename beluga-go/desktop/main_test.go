@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
 )
@@ -25,8 +24,7 @@ func (f *testEvents) Next() (map[string]any, error) {
 	return e, nil
 }
 
-// Without a D-Bus session bus, Wails' Linux notifier leaves its connection nil and panics on SendNotification.
-// ServiceStartup must leave notifications disabled so incoming messages never crash the desktop app.
+// Without a D-Bus session bus, ServiceStartup must leave notifications disabled so incoming messages never crash the desktop app.
 func TestNotificationsUnavailableDoesNotPanic(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
 	_ = application.New(application.Options{Name: "Beluga"})
@@ -39,10 +37,6 @@ func TestNotificationsUnavailableDoesNotPanic(t *testing.T) {
 		events: &testEvents{evs: []map[string]any{
 			{"type": "chat.message", "name": "Bob", "message": map[string]any{"id": "m1", "contact": "0123456789abcdef", "text": "hi"}},
 		}},
-		notes: notifications.New(),
-	}
-	b.svc.Notify = func(title, body string) {
-		_ = b.notes.SendNotification(notifications.NotificationOptions{ID: "beluga-test", Title: title, Body: body})
 	}
 	if err := b.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("ServiceStartup: %v", err)

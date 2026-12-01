@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A Balu for each contact** (desktop and Android): one of eight poses on one of seven colours, from the contact's short
   ID, so it stays after a rename and is the same in both apps. Offline is paler with a hollow dot, beside the same words
   as before. It is not proof of identity, and the verification screen doesn't show it.
+- **An app icon** (desktop and Android): Balu and his signal, drawn from our own emote, in place of the framework's
+  placeholder; also in notifications on Linux.
+- **One notification per contact on the desktop**, counting what arrived since you last read it ("3 new messages from
+  Bob") and changing at most every two seconds, instead of one per message.
 - **A picture on the desktop's locked screen**: Balu under water guarding the lock, with the key while it opens, in the
   theme's colours and static.
 - **One colour-theme format for all three apps** (`assets/brand/themes/*.json`, `beluga-go/internal/theme`): named
