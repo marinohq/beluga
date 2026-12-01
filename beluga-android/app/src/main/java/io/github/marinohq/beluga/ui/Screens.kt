@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,9 +87,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marinohq.beluga.R
 import io.github.marinohq.beluga.core.AppState
+import io.github.marinohq.beluga.core.BackgroundRules
 import io.github.marinohq.beluga.core.Beluga
 import io.github.marinohq.beluga.core.Contact
 import io.github.marinohq.beluga.core.Message
@@ -771,10 +775,24 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
             val bg by beluga.background.prefs.collectAsStateWithLifecycle()
             Text("Background & notifications", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Toggle("Keep running in the background", bg.keepRunning) { beluga.setBackground(bg.copy(keepRunning = it)) }
-            Text("Keeps your node awake when Beluga is closed so messages and files arrive.", style = Type.caption, color = r.muted)
+            Text("Messages and files arrive while Beluga is closed.", style = Type.caption, color = r.muted)
             Toggle("Start when phone turns on", bg.startAtBoot && bg.keepRunning, enabled = bg.keepRunning) { beluga.setBackground(bg.copy(startAtBoot = it)) }
             Toggle("Notifications", bg.notify) { beluga.setBackground(bg.copy(notify = it)) }
-            Text("Notifications never show message text; on a locked screen, Android hides names only if sensitive content is hidden.", style = Type.caption, color = r.muted)
+            Text("They say who wrote, never what. To hide names on the lock screen, hide sensitive notifications in your phone's settings.", style = Type.caption, color = r.muted)
+            val context = LocalContext.current
+            var allowed by remember { mutableStateOf(true) }
+            LifecycleResumeEffect(Unit) { // also when coming back from the phone's settings
+                allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                onPauseOrDispose { }
+            }
+            if (BackgroundRules.notificationsBlocked(bg, allowed)) {
+                Text("Your phone doesn't let Beluga show notifications.", style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Secondary("Open phone settings", {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                })
+            }
             HorizontalDivider(color = r.line)
             Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Text("Nearby (Bluetooth) is coming to Android later: Android doesn't let apps share their Bluetooth address, so it needs a protocol change first.", style = Type.caption, color = r.muted)

@@ -35,7 +35,7 @@ class Background(private val context: Context) {
         store.edit().putBoolean("keep_running", p.keepRunning).putBoolean("start_at_boot", p.startAtBoot).putBoolean("notify", p.notify).apply()
         _prefs.value = p
         // Off means off: the system doesn't even wake the app at boot.
-        val state = if (p.startAtBoot) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        val state = if (BackgroundRules.bootReceiver(p)) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
         context.packageManager.setComponentEnabledSetting(ComponentName(context, BootReceiver::class.java), state, PackageManager.DONT_KILL_APP)
     }
 }

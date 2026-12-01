@@ -29,6 +29,18 @@ class BackgroundRulesTest {
         assertFalse(BackgroundRules.startsAtBoot(BackgroundPrefs(), onboarded = true))
     }
 
+    @Test fun bootReceiverFollowsBothSwitches() {
+        assertTrue(BackgroundRules.bootReceiver(BackgroundPrefs(startAtBoot = true)))
+        assertFalse("off means off", BackgroundRules.bootReceiver(BackgroundPrefs(keepRunning = false, startAtBoot = true)))
+        assertFalse(BackgroundRules.bootReceiver(BackgroundPrefs()))
+    }
+
+    @Test fun saysThatThePhoneBlocksNotifications() {
+        assertTrue(BackgroundRules.notificationsBlocked(BackgroundPrefs(), allowed = false))
+        assertFalse(BackgroundRules.notificationsBlocked(BackgroundPrefs(), allowed = true))
+        assertFalse("turned off in Beluga", BackgroundRules.notificationsBlocked(BackgroundPrefs(notify = false), allowed = false))
+    }
+
     @Test fun asksForNotificationsOnceAndWhenItMakesSense() {
         fun ask(sdk: Int = 35, granted: Boolean = false, asked: Boolean = false, contacts: Int = 1, prefs: BackgroundPrefs = BackgroundPrefs()) =
             BackgroundRules.askForNotifications(sdk, granted, asked, contacts, prefs)
