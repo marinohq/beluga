@@ -165,7 +165,7 @@ async def test_sweep_parts(tmp_path: Path) -> None:
     gone = write(own, part, time.time())
     kept = [
         write(own, n, old)
-        for n in ("mine.part", ".0123456789abcde.part", ".0123456789ABCDEF.part", "x" + part)
+        for n in ("mine.part", ".0123456789abcde.part", ".A123456789ABCDEF.part", "x" + part)
     ]
     shared = tmp_path / "shared"
     stale = write(shared, part, old)
