@@ -19,7 +19,7 @@ Releases have packages for Linux, macOS and Windows (see [Install](../../start/i
 | Ubuntu 24.04, Debian 13 and later | `sudo apt install ./beluga-desktop-…-amd64.deb` |
 | Fedora 40 and later | `sudo dnf install ./beluga-desktop-…-amd64.rpm` |
 | Arch | `sudo pacman -U beluga-desktop-…-amd64.pkg.tar.zst` |
-| Others | the AppImage: `chmod +x beluga-desktop-…AppImage`, then start it |
+| Others (glibc 2.39 or later) | the AppImage: `chmod +x beluga-desktop-…AppImage`, then start it. It brings GTK and WebKit; graphics drivers and fonts are your desktop's |
 
 The packages bring the node (`belugad`), the command line (`beluga`) and the terminal app (`beluga-tui`) too.
 
