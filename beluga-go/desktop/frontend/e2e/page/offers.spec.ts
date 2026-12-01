@@ -175,3 +175,21 @@ test("executable offers warn, and failed transfers can be dismissed", async ({ p
   await page.waitForTimeout(100);
   expect(await at_(page)).not.toBe("BODY");
 });
+
+test("an offer pushed under the pointer by the next one is not taken (round 3 review)", async ({ page }) => {
+  await start(page, { contacts: people, history: { [bob.short]: [] } });
+  await contact(page, /Bob/).click();
+  await emit(page, { type: "file.offer", transfer: "p1", short: bob.short, name: "first.zip", size: 5e7 });
+  await page.waitForTimeout(700); // the first one is past its own guard
+  await emit(page, { type: "file.offer", transfer: "p2", short: bob.short, name: "second.zip", size: 5e7 });
+  // Both moved: whatever was under the pointer a moment ago is something else now.
+  await page.evaluate(() => document.querySelectorAll<HTMLButtonElement>(".transfer button.primary").forEach((e) => e.click()));
+  await page.waitForTimeout(100);
+  expect(await answered(page)).toEqual([]);
+  await page.waitForTimeout(550);
+  await button(page, "Accept").click();
+  await expect.poll(() => answered(page)).toEqual(["p1 yes"]);
+  // The answer moved the second one's row on purpose: it can be answered at once.
+  await button(page, "Accept").click();
+  await expect.poll(() => answered(page)).toEqual(["p1 yes", "p2 yes"]);
+});

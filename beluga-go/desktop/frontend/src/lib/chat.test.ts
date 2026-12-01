@@ -157,11 +157,13 @@ describe("chat state", () => {
   });
 
   it("flags executable, script and installer filenames for extra caution", () => {
-    for (const ext of ["exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "sh", "appimage", "apk", "dmg", "pkg", "deb", "rpm", "jar", "run"]) {
+    for (const ext of ["exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "sh", "appimage", "apk", "dmg", "pkg", "deb", "rpm", "jar", "run", "desktop", "lnk", "pif", "hta", "js", "wsf", "msix", "reg", "py", "command", "flatpakref", "iso", "docm"]) {
       expect(isExecutableName(`file.${ext}`), ext).toBe(true);
       expect(isExecutableName(`FILE.${ext.toUpperCase()} `), ext.toUpperCase()).toBe(true);
     }
     expect(isExecutableName("invoice.pdf.exe")).toBe(true);
+    // Windows drops dots and spaces at the end; what can't be seen doesn't change what it is.
+    for (const sly of ["a.exe.", "a.exe. .", "a.exe\u200b", "a.exe\u00a0", "a.e\u00adxe"]) expect(isExecutableName(sly), JSON.stringify(sly)).toBe(true);
     for (const safe of ["photo.png", "holiday.zip", "notes.pdf", "shell.txt", "readme", "exe"]) {
       expect(isExecutableName(safe), safe).toBe(false);
     }
@@ -194,6 +196,22 @@ describe("chat state", () => {
     s = applyEvent(s, { type: "chat.deleted", short: alice.short, id: "m1", unread: 0 });
     expect(s.history[alice.short]).toEqual([]);
     expect(s.unread[alice.short]).toBeUndefined();
+  });
+
+  it("says why a message waits for someone who is online", () => {
+    for (const state of ["pending", "waiting"]) {
+      expect(stateLabel(msg("x", 1, { outgoing: true, state }), "Alice", true)).toBe("Waiting to be sent");
+      expect(stateLabel(msg("x", 1, { outgoing: true, state }), "Alice", false)).toBe("Waiting for Alice to come online");
+    }
+  });
+
+  it("counts a message in the open conversation when nobody looks", () => {
+    let s = select(emptyState(), alice.short);
+    s = applyEvent(s, { type: "chat.message", message: msg("m1", 1), unread: 1 }, true);
+    expect(s.unread[alice.short]).toBeUndefined();
+    s = applyEvent(s, { type: "chat.message", message: msg("m2", 2), unread: 2 }, false);
+    expect(s.unread[alice.short]).toBe(2);
+    expect(s.selected).toBe(alice.short);
   });
 
   it("explains pending instead of showing an error", () => {

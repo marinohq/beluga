@@ -22,7 +22,7 @@
     <p><strong>Save a recovery file.</strong> {words.nudge}</p>
   {/if}
   <span class="nudge-actions">
-    <button type="button" class="primary" disabled={busy} onclick={onsave}>{reminder ? "Save a new one" : "Save"}</button>
+    <button type="button" class="primary" disabled={busy} onclick={onsave}>{reminder ? "Save a new one" : "Save recovery file"}</button>
     {#if reminder}<button type="button" disabled={busy} onclick={onhave}>I have the code</button>{/if}
     <button type="button" disabled={busy} onclick={ondismiss}>Not now</button>
   </span>

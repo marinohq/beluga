@@ -184,11 +184,14 @@ export function dismissTransfer(s: ChatState, id: string): ChatState {
   return { ...s, transfers };
 }
 
-const EXECUTABLE_EXT = /\.(?:exe|msi|bat|cmd|com|scr|ps1|vbs|sh|appimage|apk|dmg|pkg|deb|rpm|jar|run)$/i;
+// Programs, scripts, installers, disk images, and documents that can carry macros.
+const EXECUTABLE_EXT =
+  /\.(?:exe|msi|msix|msixbundle|appx|bat|cmd|com|scr|pif|cpl|lnk|hta|reg|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|sh|bash|zsh|fish|command|app|desktop|appimage|flatpakref|flatpak|snap|apk|apkm|xapk|dmg|pkg|iso|img|deb|rpm|jar|run|py|pyw|pl|docm|xlsm|pptm)$/i;
 
 /** Whether a filename has a program, script or installer extension that warrants extra caution on an offer. */
 export function isExecutableName(name: string): boolean {
-  return EXECUTABLE_EXT.test(name.trim());
+  // Windows drops dots and spaces at the end, and nobody sees an invisible character.
+  return EXECUTABLE_EXT.test(name.replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/[\s.]+$/u, ""));
 }
 
 /** Contacts sorted for the sidebar: online first, then by name. */
@@ -221,7 +224,8 @@ export function upsertMessage(list: Message[], m: Message): Message[] {
 }
 
 /** Applies one node event and returns the new state (the input is not changed). */
-export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
+/** [looked]: someone looks at the window, so what arrives in the open conversation is seen. */
+export function applyEvent(s: ChatState, e: NodeEvent, looked = true): ChatState {
   switch (e.type) {
     case "contact.added":
       return e.contact ? upsertContact(s, e.contact) : s;
@@ -238,7 +242,7 @@ export function applyEvent(s: ChatState, e: NodeEvent): ChatState {
       const m = e.message;
       if (!m) return s;
       const next = { ...s, history: { ...s.history, [m.contact]: upsertMessage(s.history[m.contact] ?? [], m) } };
-      if (e.type === "chat.message" && m.contact !== s.selected) {
+      if (e.type === "chat.message" && (m.contact !== s.selected || !looked)) {
         const count = typeof e.unread === "number" && e.unread > 0 ? e.unread : (s.unread[m.contact] ?? 0) + 1;
         next.unread = { ...s.unread, [m.contact]: count };
       }
@@ -330,14 +334,14 @@ export function mergeHistory(s: ChatState, short: string, fetched: Message[], mo
 }
 
 /** The words under a message bubble. Pending is normal in Beluga, so it is explained, not shown as an error. */
-export function stateLabel(m: Message, contactName: string): string {
+export function stateLabel(m: Message, contactName: string, online = false): string {
   if (!m.outgoing) return "";
   switch (m.state) {
     case "delivered":
       return m.file ? "Sent" : "Delivered";
     case "pending":
     case "waiting":
-      return `Waiting for ${contactName} to come online`;
+      return online ? "Waiting to be sent" : `Waiting for ${contactName} to come online`;
     case "sending":
       return "Sending";
     case "failed":

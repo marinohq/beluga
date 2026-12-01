@@ -69,8 +69,7 @@
     applyWallpaper(settings.wallpaper, t);
   });
 
-  // What the node reports about locking its files (null: nothing, and then nothing is shown). The actions stay empty
-  // until the app has bindings for them.
+  // What the node reports about locking its files (null: nothing, and then nothing is shown).
   let protection: Protection | null = $state(null);
   const { protectionActions } = node;
   const flow = new ProtectionFlow(protectionActions, {
@@ -82,7 +81,9 @@
   });
   let codeLost = $state(false); // at start: the last recovery code was never confirmed
   const reminder = $derived(showCodeReminder(protection, codeLost && settings.recovery_pending, protectionActions));
-  const nudge = $derived(!reminder && showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions));
+  // A file that waits for an answer comes first: in a small window there is no room for both.
+  const asked = $derived(!!st.selected && transfersFor(st, st.selected).some((t) => t.status === "offered"));
+  const nudge = $derived(!reminder && showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions) && !asked);
   const notice = $derived((flow.step === "working" && flow.watchers === 0) || flow.unseen);
 
   async function change(c: Change) {
@@ -190,31 +191,51 @@
   onMount(() => {
     const off = node.onEvent((e) => {
       const before = st.contacts.length;
-      st = applyEvent(st, e);
-      if (e.type === "chat.message" && e.message && e.message.contact === st.selected) {
-        node.markRead(st.selected).catch(() => {});
-      }
+      const looked = looking();
+      st = applyEvent(st, e, looked);
+      if (looked && e.type === "chat.message" && e.message && e.message.contact === st.selected) seen(st.selected);
       if (ready && before === 0 && st.contacts.length === 1) hello = st.contacts[0].short;
     });
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
     darkQuery.addEventListener("change", scheme);
+    // Back in front: what arrived in the open conversation meanwhile is seen now.
+    const back = () => {
+      if (st.selected && st.unread[st.selected] && st.loaded[st.selected] && looking()) seen(st.selected);
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
     load().finally(() => (ready = true));
     return () => {
       off();
       darkQuery.removeEventListener("change", scheme);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
     };
   });
 
-  async function open(short: string) {
+  /** Someone looks at the window: it isn't hidden, in the tray or behind another one. The node's counts follow only that. */
+  const looking = () => document.visibilityState === "visible" && document.hasFocus();
+  function seen(short: string) {
     st = select(st, short);
     node.markRead(short).catch(() => {});
+  }
+
+  async function open(short: string) {
+    const unread = st.unread[short] ?? 0;
+    st = select(st, short);
     error = "";
     tick().then(() => document.getElementById("draft")?.focus()); // ready to write, wherever it was opened from
-    if (st.loaded[short]) return;
+    if (st.loaded[short]) {
+      seen(short);
+      return;
+    }
     try {
       const past = await node.history(short); // first: messages may arrive meanwhile
       st = mergeHistory(st, short, past, !!node.historyBefore && past?.length >= node.historyLimit);
+      if (st.selected === short && looking()) seen(short);
     } catch (e) {
+      // Nothing was shown, so nothing was read.
+      if (unread) st = { ...st, unread: { ...st.unread, [short]: Math.max(unread, st.unread[short] ?? 0) } };
       error = node.errorText(e);
     }
   }

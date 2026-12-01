@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import sad from "../../../../../assets/emotes/belu-sad.svg";
   import Icon from "./Icon.svelte";
   import { formatSize, percent } from "./format";
@@ -17,27 +18,27 @@
   let { transfers, name, onanswer, onshow, ondismiss = () => {}, ondone = () => {} }: Props = $props();
 
   // One answer for each offer. The keyboard goes on to the next offer's words, never to its Accept: one more Enter must
-  // not take a file nobody looked at (QA S7). Accept also ignores clicks/presses during the first 500 ms an offer is
-  // shown, so an offer appearing under the pointer cannot hijack a click meant for the log or paperclip (QA S8).
+  // not take a file nobody looked at (QA S7). Accept also ignores clicks/presses for 500 ms after the rows moved for any
+  // other reason than an answer: a new offer, or an older one that it pushes up, must not land under a click that was
+  // meant for something else (QA S8).
   const ACCEPT_GUARD_MS = 500;
-  const shownAt = new Map<string, number>();
-  function guardAccept(_el: HTMLElement, id: string) {
-    shownAt.set(id, performance.now());
-    return {
-      destroy() {
-        shownAt.delete(id);
-      },
-    };
-  }
-
   let answered: Record<string, boolean> = $state({});
+  let movedAt = 0;
+  let rows = new Map<string, Transfer["status"]>();
+  $effect.pre(() => {
+    const now = new Map(transfers.map((t) => [t.id, t.status]));
+    untrack(() => {
+      const ids = new Set([...rows.keys(), ...now.keys()]);
+      const ours = (id: string) => rows.get(id) === "offered" && answered[id];
+      if ([...ids].some((id) => rows.get(id) !== now.get(id) && !ours(id))) movedAt = performance.now();
+      rows = now;
+    });
+  });
+
   let list: HTMLElement | undefined = $state();
   async function answer(t: Transfer, accept: boolean) {
     if (answered[t.id]) return;
-    if (accept) {
-      const since = shownAt.get(t.id);
-      if (since === undefined || performance.now() - since < ACCEPT_GUARD_MS) return;
-    }
+    if (accept && performance.now() - movedAt < ACCEPT_GUARD_MS) return;
     answered[t.id] = true;
     if (list?.contains(document.activeElement)) {
       const left = transfers.filter((x) => x.status === "offered" && !answered[x.id]);
@@ -79,7 +80,7 @@
         <div class="t-actions">
           {#if t.status === "offered"}
             <button type="button" data-once disabled={answered[t.id]} onclick={() => answer(t, false)}>Decline</button>
-            <button type="button" class="primary" data-once disabled={answered[t.id]} use:guardAccept={t.id} onclick={() => answer(t, true)}>Accept</button>
+            <button type="button" class="primary" data-once disabled={answered[t.id]} onclick={() => answer(t, true)}>Accept</button>
           {:else if t.status === "done" && t.saved}
             <button type="button" onclick={() => onshow(t.id)}>Show in folder</button>
           {:else if t.status === "failed"}

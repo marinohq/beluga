@@ -15,6 +15,8 @@ export interface Stub {
   /** Older pages wait for this. */
   slow?: number;
   asked?: string[];
+  /** The conversations that were marked as read. */
+  read?: string[];
   /** Saves fail while set. */
   failing?: boolean;
   inviteUntil?: number;
@@ -57,7 +59,10 @@ export async function contacts(): Promise<Contact[]> {
   if (locked()) throw new Error("the key is missing");
   return stub.contacts ?? [];
 }
-export const history = async (short: string): Promise<Message[]> => stub.history?.[short] ?? [];
+export async function history(short: string): Promise<Message[]> {
+  if (stub.failing) throw new Error("The node is busy.");
+  return stub.history?.[short] ?? [];
+}
 export const historyLimit = stub.older ? 1 : 1000;
 export async function historyBefore(short: string, before: string): Promise<Page> {
   (stub.asked ??= []).push(before);
@@ -68,7 +73,7 @@ export async function historyBefore(short: string, before: string): Promise<Page
   const from = Math.max(0, end - (stub.pageSize ?? 200));
   return { messages: all.slice(from, end), more: from > 0 };
 }
-export const markRead = async (_short: string): Promise<void> => {};
+export const markRead = async (short: string): Promise<void> => void (stub.read ??= []).push(short);
 let seq = 0;
 export const send = async (short: string, text: string): Promise<Message> => ({
   id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered",

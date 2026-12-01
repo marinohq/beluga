@@ -152,3 +152,22 @@ for (const [width, height, text] of sizes) {
     }
   });
 }
+
+test("four offers push neither the conversation nor the field out of view", async ({ page }) => {
+  for (const [w, h] of [[560, 400], [360, 640], [960, 660]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await start(page, { contacts: people, history: { [bob.short]: allKinds() }, info: { protection: "passphrase", backup_made: false }, protect: true });
+    await page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ }).click();
+    await expect(page.locator(".nudge")).toBeVisible();
+    for (let i = 0; i < 4; i++) await emit(page, { type: "file.offer", transfer: `t${i}`, short: bob.short, name: "setup.exe", size: 5e7 });
+    await expect(page.locator(".transfer")).toHaveCount(4);
+    await expect(page.locator(".nudge")).toHaveCount(0); // the offers come first
+    await page.waitForTimeout(300);
+    const draft = (await page.locator("#draft").boundingBox())!;
+    expect(draft.y + draft.height, `${w}x${h}`).toBeLessThanOrEqual(h);
+    expect((await page.locator(".log-scroll").boundingBox())!.height, `${w}x${h}`).toBeGreaterThan(60);
+    // The last one is still reached.
+    await page.locator(".transfer").last().getByRole("button", { name: "Decline" }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { stub: { answered?: string[] } }).stub.answered)).toContain("t3 no");
+  }
+});
