@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/chacha20poly1305"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, registered as "sqlite"
@@ -135,7 +136,9 @@ func openDB(ctx context.Context, dir string, k keys) (*sql.DB, error) {
 	// last commits but never corrupts the file; a lost outgoing message is still pending at its sender, and a resent
 	// one is deduplicated (ADR 0013). secure_delete overwrites deleted rows in the database; until a checkpoint the WAL
 	// may still hold them, sealed like every row. SQLite gives -wal and -shm the database file's mode (0600).
-	db, err := sql.Open("sqlite", "file:"+path+
+	// The path is part of a URI: these three would end it or be decoded, and SQLite would open another file.
+	uri := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
+	db, err := sql.Open("sqlite", "file:"+uri+
 		"?_pragma=busy_timeout(5000)&_pragma=secure_delete(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)

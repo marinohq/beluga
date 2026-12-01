@@ -49,7 +49,8 @@ func disconnect(t *testing.T, a, b *Node) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("still connected")
+			t.Fatalf("still connected: %v, the other side %v",
+				a.host.Network().ConnsToPeer(b.host.ID()), b.host.Network().ConnsToPeer(a.host.ID()))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

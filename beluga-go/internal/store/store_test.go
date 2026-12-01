@@ -281,3 +281,28 @@ func TestRemoveDeletesContactAndConversation(t *testing.T) {
 		t.Fatal("other conversation lost")
 	}
 }
+
+// The data folder's name is the user's. Characters that mean something in a URI must not make SQLite open another file.
+func TestFolderNames(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	names := []string{"a#b", "a%41b", "aAb", "100%", "a b", "ä&c=d"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "a?b", "a?mode=memory")
+	}
+	for _, name := range names {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		s := open(t, dir, key(t))
+		if fi, err := os.Stat(filepath.Join(dir, "beluga.db")); err != nil || fi.Size() == 0 {
+			t.Errorf("%q: the database isn't in its folder: %v", name, err)
+		}
+		_ = s.Close()
+	}
+	des, err := os.ReadDir(root)
+	if err != nil || len(des) != len(names) {
+		t.Errorf("%d entries beside %d folders (%v)", len(des), len(names), err)
+	}
+}

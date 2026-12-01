@@ -101,6 +101,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A data folder with `#`, `?` or `%` in its path** (Go node): the database was opened at another path, possibly outside
+  the folder, and two such folders could share one. A node kept in such a folder starts with an empty database now; the
+  old file is where the path was cut off.
 - **A contact who went offline could stay shown as online** when a connection opened and closed at once (Go node): the
   later of two updates was not always the one kept.
 - **Desktop: unread counts are the node's and survive a restart**, and a message counts as read only in an open, loaded
