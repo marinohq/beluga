@@ -40,6 +40,8 @@ jobs:
           cache-dependency-path: beluga-web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # reads the newest release for the download button
       - uses: actions/upload-pages-artifact@v3
         with:
           path: beluga-web/dist

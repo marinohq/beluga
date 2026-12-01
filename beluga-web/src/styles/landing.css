@@ -2857,3 +2857,230 @@ html:has(.menu:popover-open) {
     display: none;
   }
 }
+
+/* ---------- Download: the system's pill, its packages and the button ---------- */
+.get {
+  max-width: 30rem;
+}
+.os {
+  position: relative;
+  display: inline-flex;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  max-width: 100%;
+}
+.os .pill {
+  position: absolute;
+  inset: 0.25rem auto 0.25rem 0;
+  width: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  opacity: 0;
+}
+.os .pill.placed {
+  opacity: 1;
+  transition:
+    transform 480ms cubic-bezier(0.3, 1.35, 0.5, 1),
+    width 320ms var(--ease);
+}
+.os label,
+.formats label {
+  position: relative;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.os label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+  transition: color 250ms ease;
+}
+.os label:has(input:checked) {
+  color: var(--sky-top);
+}
+/* Before the script has placed the pill, and without it. */
+.os:not(:has(.pill.placed)) label:has(input:checked) {
+  background: var(--ink);
+}
+.os input,
+.formats input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.os label:has(:focus-visible),
+.formats label:has(:focus-visible) {
+  outline: 2px solid var(--belu-signal);
+  outline-offset: 2px;
+}
+.os svg,
+.get .arrow {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.panel,
+.panel .file {
+  display: none;
+}
+.get:has(input[value="linux"]:checked) .p-linux,
+.get:has(input[value="mac"]:checked) .p-mac,
+.get:has(input[value="windows"]:checked) .p-windows,
+.get:has(input[value="android"]:checked) .p-android {
+  display: block;
+}
+.panel:not(:has(.formats)) .file,
+.get:has(input[value="appimage"]:checked) .f-appimage,
+.get:has(input[value="deb"]:checked) .f-deb,
+.get:has(input[value="rpm"]:checked) .f-rpm,
+.get:has(input[value="arch"]:checked) .f-arch {
+  display: block;
+}
+.panels {
+  display: grid;
+  align-items: start;
+  min-height: 8.4rem;
+  margin-top: 1rem;
+}
+.formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+.formats span {
+  display: block;
+  padding: 0.25rem 0.8rem;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, transparent);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+.formats label:hover span {
+  border-color: var(--ink);
+}
+.formats input:checked + span {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.plunge {
+  position: relative;
+  display: inline-block;
+}
+.get-btn .label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.get-btn .words {
+  display: grid;
+  overflow: clip;
+}
+.get-btn .words > span {
+  grid-area: 1 / 1;
+  transition:
+    transform 380ms var(--ease),
+    opacity 250ms ease;
+}
+.get-btn .went {
+  opacity: 0;
+  transform: translateY(110%);
+}
+.get-btn.gone .say {
+  opacity: 0;
+  transform: translateY(-110%);
+}
+.get-btn.gone .went {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .get-btn:hover .arrow path,
+  .get-btn:focus-visible .arrow path {
+    animation: fall 620ms var(--ease);
+  }
+}
+@keyframes fall {
+  40% {
+    translate: 0 6px;
+    opacity: 0;
+  }
+  41% {
+    translate: 0 -8px;
+    opacity: 0;
+  }
+}
+.diver {
+  position: absolute;
+  top: -0.5rem;
+  left: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+  opacity: 0;
+  pointer-events: none;
+}
+.drop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--belu-tide);
+  pointer-events: none;
+}
+.get .meta {
+  margin: 0.8rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+.get .more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.95rem;
+}
+.get .more a {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (max-width: 30rem) {
+  .os {
+    display: flex;
+  }
+  .os label {
+    flex: 1;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.45rem 0.2rem;
+    font-size: 0.78rem;
+  }
+  .os,
+  .os .pill,
+  .os label {
+    border-radius: 1.1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os .pill.placed,
+  .get-btn .words > span {
+    transition: none;
+  }
+}

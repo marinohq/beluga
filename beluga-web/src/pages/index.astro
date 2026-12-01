@@ -4,6 +4,7 @@
 // Static: no framework, no analytics, no third-party requests. Motion is CSS scroll-driven animation (Baseline since
 // Oct 2026) with a small IntersectionObserver fallback; the only other script copies the build command.
 // Every claim must match PRIVACY.md and docs/threat-model.md; unbuilt features say "Planned".
+import Download from "../components/Download.astro";
 import Logo from "../components/Logo.astro";
 import ThemeSelect from "../components/ThemeSelect.astro";
 import { Icon } from "@astrojs/starlight/components";
@@ -257,12 +258,7 @@ const faqGroups = [
             Beluga sends your messages and files straight from your device to your contacts' devices. There's no account
             to make and no company server in between.
           </p>
-          <div class="actions">
-            <a class="btn" href={to("docs/start/introduction/")}>
-              <span class="label">Read the docs</span><span class="blob" aria-hidden="true"></span>
-            </a>
-            <a class="text-link" href="#dive">See how a message travels</a>
-          </div>
+          <Download repoUrl={repoUrl} base={base} />
           <p class="fine">A university research project. It works, it hasn't been audited, and the docs say exactly what that means.</p>
         </div>
         <div class="surface-art" aria-hidden="true">

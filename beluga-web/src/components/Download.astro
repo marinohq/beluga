@@ -1,0 +1,121 @@
+---
+// The download for the visitor's system, which the script guesses and they can change. Works without the script: the
+// choices are radio buttons and CSS shows what belongs to the chosen one.
+import { newest, type File } from "../lib/release";
+import calf from "../assets/belu-calf.svg";
+
+const { repoUrl, base } = Astro.props as { repoUrl: string; base: string };
+const release = await newest(repoUrl);
+const to = (p: string) => base + p;
+
+interface Choice {
+  id: string;
+  label: string; // of the format, where there are several
+  file?: File;
+  hint: string;
+}
+interface System {
+  id: string;
+  name: string;
+  choices: Choice[];
+  note?: string;
+  guide?: { href: string; text: string };
+}
+const l = release?.linux ?? {};
+const systems: System[] = [
+  {
+    id: "linux",
+    name: "Linux",
+    choices: [
+      { id: "appimage", label: "AppImage", file: l.appimage, hint: "64-bit distributions from 2024 on: make it executable and start it" },
+      { id: "deb", label: ".deb", file: l.deb, hint: "Ubuntu 24.04, Debian 13 and later" },
+      { id: "rpm", label: ".rpm", file: l.rpm, hint: "Fedora 40 and later" },
+      { id: "arch", label: "Arch", file: l.arch, hint: "Arch Linux: pacman -U" },
+    ],
+  },
+  { id: "mac", name: "macOS", choices: [{ id: "mac", label: "", file: release?.mac, hint: "Apple silicon (M1 and later). Not signed yet: macOS asks before the first start" }] },
+  { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start" }] },
+  { id: "android", name: "Android", choices: [], note: "No packaged app yet, but you can build it.", guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" } },
+];
+// Our own line drawings, in the stroke of the interface icons (assets/brand/ui-icons).
+const icons: Record<string, string> = {
+  linux: "M8.2 10.3C8 6.2 9 3.4 12 3.4s4 2.8 3.8 6.9c1.5 2.2 2.7 4.5 2.4 7.2M8.2 10.3c-1.5 2.2-2.7 4.5-2.4 7.2M5.2 20.3c1.6.6 3 .4 4-.6h5.6c1 1 2.4 1.2 4 .6M10.4 7.2v.1M13.6 7.2v.1M10.8 9.7l1.2.9 1.2-.9",
+  mac: "M5 5.4h14v10H5zM3 18.8h18M10.4 18.6l.6-3M13.6 18.6l-.6-3",
+  windows: "M4.2 5.8l6.6-.9v6.5H4.2zM13 4.6l6.8-.9v7.7H13zM4.2 13.4h6.6v6.4l-6.6-.9zM13 13.4h6.8V21l-6.8-.9z",
+  android: "M7.6 3.4h8.8c.7 0 1.2.5 1.2 1.2v14.8c0 .7-.5 1.2-1.2 1.2H7.6c-.7 0-1.2-.5-1.2-1.2V4.6c0-.7.5-1.2 1.2-1.2zM10.8 18h2.4",
+};
+const first = (s: System) => s.choices.find((c) => c.file);
+---
+
+<div class="get" id="download">
+  <div class="os" role="radiogroup" aria-label="Your system">
+    <span class="pill" aria-hidden="true"></span>
+    {
+      systems.map((s, i) => (
+        <label>
+          <input type="radio" name="os" value={s.id} checked={i === 0} />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[s.id]} /></svg>
+          <span>{s.name}</span>
+        </label>
+      ))
+    }
+  </div>
+
+  <div class="panels">
+    {
+      systems.map((s) => (
+        <div class={`panel p-${s.id}`}>
+          {first(s) ? (
+            <>
+              {s.choices.filter((c) => c.file).length > 1 && (
+                <div class="formats" role="radiogroup" aria-label={`Package for ${s.name}`}>
+                  {s.choices.filter((c) => c.file).map((c, i) => (
+                    <label>
+                      <input type="radio" name="format" value={c.id} checked={i === 0} />
+                      <span>{c.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {s.choices.filter((c) => c.file).map((c) => (
+                <div class={`file f-${c.id}`}>
+                  <span class="plunge">
+                    <a class="btn get-btn" href={c.file!.url} rel="noopener">
+                      <span class="label">
+                        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2v11.2M7.2 11.1l4.8 4.9 4.8-4.9M5 20h14" /></svg>
+                        <span class="words"><span class="say">Download for {s.name}</span><span class="went" aria-hidden="true">On its way!</span></span>
+                      </span>
+                      <span class="blob" aria-hidden="true" />
+                    </a>
+                    <img class="diver" src={calf.src} width="56" height="56" alt="" aria-hidden="true" />
+                  </span>
+                  <p class="meta">{release!.version} · {c.file!.size} · {c.hint}</p>
+                </div>
+              ))}
+            </>
+          ) : (
+            <div class="file">
+              <a class="btn" href={s.guide?.href ?? to("docs/start/install/")}>
+                <span class="label">{s.guide?.text ?? `Build it for ${s.name}`}</span>
+                <span class="blob" aria-hidden="true" />
+              </a>
+              <p class="meta">{s.note ?? "The first packaged release is being prepared. Until then, it takes a few commands."}</p>
+            </div>
+          )}
+        </div>
+      ))
+    }
+  </div>
+  <p class="more">
+    {release && <a href={release.page}>All files</a>}
+    {release?.sums && <a href={release.sums}>Checksums</a>}
+    <a href={to("docs/start/introduction/")}>Read the docs</a>
+    <span class="sr-only" role="status" aria-live="polite"></span>
+  </p>
+</div>
+
+<script>
+  import { download } from "../scripts/download";
+  const el = document.querySelector<HTMLElement>(".get");
+  if (el) download(el);
+</script>
