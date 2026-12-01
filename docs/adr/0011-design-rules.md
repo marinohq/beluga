@@ -6,7 +6,7 @@
 get there" and "who is this person" are not available. Every option that exposes networking to the user (LAN
 beacons, relay scope, NAT flags) is a decision a non-technical person cannot make well. Signal's development
 ideology (more options is not the answer, the user doesn't know what a key is) and the research in
-`localspace/research/competitive-gap-analysis.md` both point the same way. These rules guide every later decision.
+the comparison with other messengers both point the same way. These rules guide every later decision.
 
 **Decision.** Beluga follows eight rules:
 

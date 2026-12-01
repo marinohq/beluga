@@ -3,6 +3,7 @@
 - { name: "area: go", color: "00add8", description: "Go node, CLI, terminal app (beluga-go)" }
 - { name: "area: python", color: "3572a5", description: "Python node (beluga-py)" }
 - { name: "area: desktop", color: "7ed3fc", description: "Desktop app (beluga-go/desktop, internal/desktop)" }
+- { name: "area: android", color: "3ddc84", description: "Android app (beluga-android, beluga-go/mobile)" }
 - { name: "area: tui", color: "5319e7", description: "Terminal app (beluga-go/internal/tui)" }
 - { name: "area: spec", color: "d93f0b", description: "App protocol, local API, test vectors" }
 - { name: "area: docs", color: "0075ca", description: "Docs, ADRs, website" }

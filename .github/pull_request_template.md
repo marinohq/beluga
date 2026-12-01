@@ -12,6 +12,7 @@
 
 - [ ] Lint and tests pass locally (`make check`, or the parts for what I touched) and CI is green
 - [ ] App-protocol change? `spec/app-protocol.md`, `spec/vectors/`, Go and Python all updated together (or not a protocol change)
+- [ ] Screenshots, if it changes what people see (made-up names and messages only)
 - [ ] Docs, `PRIVACY.md` and `docs/threat-model.md` match the code
 - [ ] `CHANGELOG.md` updated under `[Unreleased]` (if a user would notice)
 - [ ] Nothing logs keys, message text, invites or peer IPs; no secrets, build output or caches committed

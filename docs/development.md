@@ -1,0 +1,78 @@
+# Development guide
+
+Beluga is one repository: a shared app protocol, two nodes that speak it (Go on go-libp2p, Python on raw sockets, ADR
+0004), and the apps on top. This page says where a change belongs, how to check it, and the rules every change follows.
+[CONTRIBUTING.md](../CONTRIBUTING.md) says how it gets in.
+
+## Where to work
+
+| Change touches | Go to | Read first |
+|----------------|-------|------------|
+| Go node, CLI, terminal app | `beluga-go/` | [`beluga-go/DEVELOPMENT.md`](../beluga-go/DEVELOPMENT.md) |
+| Desktop app (Wails, Svelte) | `beluga-go/desktop/`, `beluga-go/internal/{client,desktop}` | the same |
+| Android app (Compose, gomobile) | `beluga-android/`, `beluga-go/mobile/` | [`beluga-android/README.md`](../beluga-android/README.md) |
+| Python node | `beluga-py/` | [`beluga-py/DEVELOPMENT.md`](../beluga-py/DEVELOPMENT.md) |
+| App protocol (messages, invites, identity) | `spec/` **and both nodes** | [`spec/README.md`](../spec/README.md) |
+| Local control API (apps and CLI to node) | `spec/local-api.md` **and both nodes** | [`spec/local-api.md`](../spec/local-api.md) |
+| Security and privacy claims | `docs/threat-model.md`, `PRIVACY.md` | keep both in sync with the code (in place or planned) |
+| Design system (type, spacing, colour roles) | `assets/brand/` | [`assets/brand/design-system.md`](../assets/brand/design-system.md) |
+| Landing page and docs site | `beluga-web/` | [`beluga-web/README.md`](../beluga-web/README.md) (the spec, privacy and threat-model pages are synced: never edit them there) |
+| Multi-node tests | `testbed/` | [`testbed/README.md`](../testbed/README.md) |
+
+## Commands
+
+```sh
+make setup && make check         # everything: every linter, every test, the desktop e2e
+make container-check             # the same inside the test container (.devcontainer/), nothing else installed
+cd beluga-go && make test        # go test -race ./...
+cd beluga-py && uv run pytest    # never bare pytest, python or pip
+cd beluga-py && uv run scripts/gen_vectors.py   # regenerate spec/vectors after an app-protocol change
+cd beluga-web && pnpm build                     # docs site (syncs spec/, PRIVACY.md and the threat model first)
+uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon and the contact portraits
+```
+
+## Guardrails
+
+- **App-protocol changes are atomic:** `spec/app-protocol.md` + `spec/vectors/` + `beluga-go` + `beluga-py` in the same change.
+- **No dedicated infrastructure** (§1.3): no servers, no default third-party relays. Relay service is opt-in for volunteer peers.
+- **No custom crypto, no telemetry.**
+- **tailcat** is a benchmark baseline only (`-tags tailcat`), never part of a node. See ADR 0002.
+- Never log keys, plaintext, invites or peer IPs.
+- Don't hand-edit generated `assets/` files: change the tool in `assets/tools/` and run it again. Ask before adding dependencies.
+
+## Repo hygiene
+
+- **Branch for every change.** `main` gets no direct commits. Branch from an
+  up-to-date `main` as `<type>/<topic>`: `feat/desktop-files`, `fix/py-slot-wait`, `docs/nat-guide`, `test/…`,
+  `chore/…`, `refactor/…`.
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) with the area as scope
+  (`feat(desktop): …`, `fix(py): …`, `docs(spec): …`); imperative subject ≤ 72 characters; the body says why. One
+  logical change per commit; app-protocol changes stay atomic (Guardrails) in one commit or one PR.
+- **Pull request for every change into `main`:** what and why, how it was tested (commands and results), and the
+  checklist: protocol atomic, docs and `PRIVACY.md`/threat model in sync, `CHANGELOG.md` under `[Unreleased]` for
+  anything a user would notice. Squash or rebase merge (linear history); delete the branch after.
+- **Lint and tests before every commit** for what you touched, all green (`make lint test` at the root runs them
+  all; `make check` adds the desktop e2e):
+
+  | Touched | Run |
+  |---------|-----|
+  | `beluga-go/` | `make vet lint test` (+ `make integration` for node, API or client changes) |
+  | `beluga-go/desktop/` | `pnpm run check && pnpm test` in `frontend/`, golangci-lint with `--build-tags server`, `bash frontend/e2e/run.sh` |
+  | `beluga-py/` | `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` |
+  | `beluga-web/` | `pnpm check && pnpm build` |
+  | `spec/` | `uv run scripts/gen_vectors.py`, then both implementations' tests |
+
+- **Shell scripts** are POSIX sh code (`shellcheck --shell=sh` in `make lint-repo`, whatever the shebang says)
+  with `#!/usr/bin/env bash` as the shebang. Use `#!/bin/sh` only where bash may be missing (package install hooks,
+  minimal containers). The testbed's evaluation scripts are the one exception: Bash, checked as Bash, converted when
+  each is next re-run.
+
+  ```sh
+  Bad:  #!/bin/bash                     Good: #!/usr/bin/env bash
+        pids+=($!); [[ -S $sock ]]            pids="$pids $!"; [ -S "$sock" ]
+        port=$((34200 + RANDOM % 700))        port=$((34200 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 700))
+  ```
+- **CI is mandatory:** a PR merges only when every job in `.github/workflows/ci.yml` is green. Never skip, disable or
+  weaken a check (`--no-verify`, `t.Skip`, `xfail`, lowering lint rules) to get green; fix the cause. Never force-push
+  `main`.
+- Check `git status` before each commit: no secrets, no build output or caches (add them to `.gitignore` instead).

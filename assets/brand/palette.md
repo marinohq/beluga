@@ -1,10 +1,10 @@
 # Beluga Brand Kit
 
-Source sheet (private, git-ignored): `localspace/brand-source/`. Every asset below, except the SVG-only emotes, is generated from it with
-`uv run --script assets/tools/slice_sheet.py localspace/brand-source/beluga-emotes-sheet.jpg assets`
+The source sheet isn't in the repository. Every asset below that the sheet holds is generated from it with
+`uv run --script assets/tools/slice_sheet.py <sheet.jpg> assets`
 (requires `potrace`). Preview: `brand/preview.png`. Segmentation check: `tools/_contact.png`.
 
-Mascot: **Balu** (placeholder; final name Balu/Balu TBD).
+Mascot: **Balu**.
 
 ## Palette (sampled from the sheet)
 | Token | Hex | Use |

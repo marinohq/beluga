@@ -2,7 +2,7 @@
 
 A Jetpack Compose app around the Go node. The node runs inside the app (`beluga-go/mobile`, bound with gomobile);
 the screens call the local API's methods in-process (`Node.call`) and get its events through a listener, so the
-phone speaks the same API as the desktop app and the CLI. Plan and limits: `localspace/notes/mobile.md` (private).
+phone speaks the same API as the desktop app and the CLI.
 
 ## Build and install
 

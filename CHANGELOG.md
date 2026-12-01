@@ -285,7 +285,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (one address: 255 characters, about 40 rows), and falls back to quarter blocks in narrow windows.
 - **TUI dialogs never trap you:** clicking outside a dialog closes it and does what was clicked; F1–F5 switch straight
   to another dialog. A previewed theme stays for the session; a file offer you click away from keeps waiting.
-- **Terminal app `beluga-tui`** (Go, Bubble Tea v2; milestone 1 of `localspace/plans/tui-research-and-plan.md`): a
+- **Terminal app `beluga-tui`** (Go, Bubble Tea v2): a
   client of the local API, so it drives the Go and the Python node. Contacts with unread counts and verified marks,
   conversations with day separators and "(waiting)" for pending messages, a composer (Enter sends, Alt+Enter or
   Shift+Enter for a new line), live updates from the event stream. Text from contacts is stripped of escape

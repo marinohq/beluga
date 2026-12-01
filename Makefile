@@ -35,7 +35,7 @@ lint-web:
 	cd beluga-web && pnpm check
 # Shell scripts: POSIX sh code everywhere except the testbed (checked as sh whatever the shebang says); the testbed
 # evaluation scripts are Bash. Shebangs: #!/usr/bin/env bash, or #!/bin/sh where bash may be missing (package hooks,
-# minimal containers). AGENTS.md "Shell scripts".
+# minimal containers). docs/development.md "Repo hygiene".
 SH_POSIX = $$(git ls-files '*.sh' ':!:testbed/**')
 SH_BASH  = $$(git ls-files 'testbed/*.sh' 'testbed/**/*.sh')
 lint-repo:

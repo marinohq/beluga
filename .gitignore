@@ -16,8 +16,5 @@ assets/tools/_contact.png
 .idea/
 .vscode/
 
-# Worktrees of parallel sessions
-.claude/worktrees/
-
-# Private thesis drafts and raw brand sources (local only)
+# Local notes and raw brand sources
 localspace/

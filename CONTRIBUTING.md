@@ -22,7 +22,7 @@ Open an issue (there are templates for bugs and feature ideas). For a security p
   and checks are never skipped or weakened to get there. `make check` at the repository root runs everything; the
   [test container](#dev-and-test-containers) does the same with all the tools installed.
 - **A review.** At least one approving review before merge.
-- **Good repo hygiene** (the full rules are in [AGENTS.md § Repo hygiene](AGENTS.md#repo-hygiene)):
+- **Good repo hygiene** (the full rules are in [the development guide](docs/development.md#repo-hygiene)):
   - one branch per change, named `<type>/<topic>` (`feat/desktop-files`, `fix/py-slot-wait`, `docs/nat-guide`);
   - [Conventional Commits](https://www.conventionalcommits.org/) with the area as scope (`feat(desktop): …`,
     `fix(py): …`), one logical change per commit, and a body that says why;
@@ -58,8 +58,8 @@ into the generated files.
 
 ## Where things are
 
-Start with [AGENTS.md](AGENTS.md): it maps each kind of change to the folder and the doc to read first. Each
-implementation has its own `AGENTS.md` (`beluga-go/`, `beluga-py/`) with its commands and style rules.
+Start with [docs/development.md](docs/development.md): it maps each kind of change to the folder and the doc to read
+first. Each node has its own `DEVELOPMENT.md` (`beluga-go/`, `beluga-py/`) with its commands and style rules.
 
 ## License
 

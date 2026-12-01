@@ -1,4 +1,4 @@
-# AGENTS.md — beluga-go
+# beluga-go: development
 
 Go implementation of Beluga on **go-libp2p** (production / migration target). Shares only the app protocol
 (`spec/app-protocol.md`) with `beluga-py`. The transport is libp2p (ADR 0004).
@@ -48,7 +48,7 @@ beluga-go/
 ## Style (Bad → Correct)
 
 ```go
-// Bad: routing/contact state mutated from many stream handlers (data race, thesis ref [7])
+// Bad: routing/contact state mutated from many stream handlers (data race)
 h.SetStreamHandler(chatID, func(s network.Stream) { contacts[s.Conn().RemotePeer()] = now })
 // Correct: mutex declared next to what it guards
 type Contacts struct {

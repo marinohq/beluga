@@ -1,4 +1,4 @@
-# AGENTS.md — beluga-py
+# beluga-py: development
 
 Python prototype of Beluga on **raw asyncio sockets** (thesis §1.4). Shares only the app protocol (`spec/app-protocol.md`) with `beluga-go`, which runs on go-libp2p. They do not interoperate on the wire (ADR 0004).
 
