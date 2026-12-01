@@ -23,6 +23,9 @@ def inner(svg: str) -> str:
 def logo(root: Path, dark: bool) -> str:
     # Without the bubbles: they are the colour of the sky, and here is none.
     balu = re.sub(r"<circle[^>]*/>", "", inner((root / "emotes/belu-hello.svg").read_text()))
+    # A bolder outline, as in the portraits, so he still reads in a page's header.
+    balu = balu.replace(f'fill="{INK}"', f'fill="{INK}" stroke="{INK}" stroke-width="2.6" stroke-linejoin="round"')
+    balu = re.sub(r'stroke-width="2\.[68]"(?=[^>]*stroke-linecap)', 'stroke-width="4.4"', balu)
     word = inner((root / "brand/wordmark.svg").read_text())
     if dark:  # his outline shows on white only; the lines beside his fin would be lost
         word = word.replace(f'fill="{INK}"', f'fill="{WHITE}"')

@@ -4,6 +4,7 @@
 // Static: no framework, no analytics, no third-party requests. Motion is CSS scroll-driven animation (Baseline since
 // Oct 2026) with a small IntersectionObserver fallback; the only other script copies the build command.
 // Every claim must match PRIVACY.md and docs/threat-model.md; unbuilt features say "Planned".
+import Logo from "../components/Logo.astro";
 import ThemeSelect from "../components/ThemeSelect.astro";
 import { Icon } from "@astrojs/starlight/components";
 import { getImage } from "astro:assets";
@@ -176,8 +177,7 @@ const faqGroups = [
 
     <header class="nav">
       <a class="brand" href={base}>
-        <img src={signal.src} width="50" height="40" alt="" />
-        <span>Beluga</span>
+        <Logo height={44} inline />
       </a>
       <nav class="links" aria-label="Main">
         <a href="#dive">How it works</a>
@@ -194,8 +194,7 @@ const faqGroups = [
       <div id="menu" class="menu" popover>
         <div class="menu-top">
           <a class="brand" href={base}>
-            <img src={signal.src} width="50" height="40" alt="" />
-            <span>Beluga</span>
+            <Logo height={44} inline />
           </a>
           <button class="menu-btn menu-close" type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu">
             <span></span><span></span>

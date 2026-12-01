@@ -134,7 +134,7 @@ body.landing {
 .rays,
 .jelly,
 .angler,
-.brand img {
+.brand svg {
   user-select: none;
   -webkit-user-select: none;
 }
@@ -310,8 +310,8 @@ a:hover {
   font-family: var(--display);
   font-size: 1.5rem;
 }
-.brand img {
-  height: 2.1rem;
+.brand svg {
+  height: 2.6rem;
   width: auto;
 }
 .nav .links {

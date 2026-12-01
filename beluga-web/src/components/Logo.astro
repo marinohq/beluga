@@ -1,0 +1,47 @@
+---
+// Balu and the wordmark (assets/brand/logo*.svg). Two pictures, for light and dark: CSS shows the one that fits
+// data-theme, so the right one paints with the first frame. Or drawn inline, with the letters in the colour of the text
+// around it (the landing page's navigation changes it with depth).
+import light from "../assets/logo.svg";
+import dark from "../assets/logo-dark.svg";
+import drawing from "../assets/logo.svg?raw";
+const { height = 40, inline = false } = Astro.props as { height?: number; inline?: boolean };
+const width = Math.round((light.width / light.height) * height);
+// Only what is dark outside Balu: the letters, and the lines beside his fin. His own outline belongs to his white.
+const follows = drawing
+  .replace(/fill="#1f2a3c"(\s+)stroke="none"/g, 'fill="currentColor"$1stroke="none"')
+  .replace(/fill="none" stroke="#1f2a3c"/g, 'fill="none" stroke="currentColor"')
+  .replace(/<svg[^>]*>/, `<svg viewBox="0 0 ${light.width} ${light.height}" width="${width}" height="${height}" aria-hidden="true">`);
+---
+
+<span class="logo" role="img" aria-label="Beluga" translate="no">
+  {
+    inline ? (
+      <Fragment set:html={follows} />
+    ) : (
+      <>
+        <img class="on-light" src={light.src} width={width} height={height} alt="" loading="eager" decoding="sync" />
+        <img class="on-dark" src={dark.src} width={width} height={height} alt="" loading="eager" decoding="sync" />
+      </>
+    )
+  }
+</span>
+
+<style>
+  .logo {
+    display: block;
+    line-height: 0;
+  }
+  img {
+    display: block;
+    width: auto;
+    max-width: none;
+  }
+  .on-light,
+  :global([data-theme="light"]) .on-dark {
+    display: none;
+  }
+  :global([data-theme="light"]) .on-light {
+    display: block;
+  }
+</style>
