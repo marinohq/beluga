@@ -64,7 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// File items in the conversation (localspace/plans/ux-audit-2026-11-28.md §2): pictures inline, other files as a
+// File items in the conversation: pictures inline, other files as a
 // compact bubble, progress inside the bubble, Retry on a failed send.
 
 /** A picture being decoded off the main thread: [done] once tried, [bitmap] null if it can't be shown. */
@@ -87,7 +87,7 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
     val picture = loading.bitmap
     Column(horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
         if (!loading.done) {
-            // Decoding: hold the space a picture takes, so nothing jumps when it appears (ux-audit §2.2).
+            // Decoding: hold the space a picture takes, so nothing jumps when it appears.
             Box(Modifier.width(240.dp).aspectRatio(4f / 3f).background(r.inBubble, shape))
         } else if (picture != null) {
             Image(

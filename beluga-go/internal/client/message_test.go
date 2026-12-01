@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// QA MF3: one number that doesn't fit must not take the whole conversation along (the node may be an older one).
+// One number that doesn't fit must not take the whole conversation along (the node may be an older one).
 func TestMessageOfAnyTime(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]int64{

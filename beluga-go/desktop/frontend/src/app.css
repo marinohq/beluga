@@ -105,7 +105,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .log-wrap { position: relative; overflow: hidden; flex: 1; min-height: 0; display: flex; }
 .log-scroll:focus-visible { outline-offset: -3px; }
 .log-scroll { flex: 1; min-width: 0; overflow-y: auto; animation: rise var(--belu-motion-base) var(--belu-ease-out); }
-/* The push-up moves the list inside this box, so it can't add to what the log scrolls over (QA T7). */
+/* The push-up moves the list inside this box, so it can't add to what the log scrolls over. */
 .log-clip { min-height: 100%; overflow: clip; display: flex; flex-direction: column; }
 .log { flex: 1; list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); display: flex; flex-direction: column; min-width: 0; }
 .log::before { content: ""; margin-top: auto; } /* a short conversation sits above the composer */
@@ -158,8 +158,8 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .slot.send.ready:active:not(:disabled) { transform: scale(0.92); }
 
 /* Reduced motion: the system setting, or Settings > Appearance > Reduce motion (data-motion). "none", not a short
-   duration: with the initial transition-property (all) a duration starts a transition on every element (QA T1).
-   ::backdrop isn't matched by * (QA T2). e2e/css.ts checks both. */
+   duration: with the initial transition-property (all) a duration starts a transition on every element.
+   ::backdrop isn't matched by *. e2e/css.ts checks both. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
@@ -475,7 +475,7 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 :root[data-compact] .msg.cont { margin-top: 0.1rem; }
 :root[data-compact] .bubble { padding: 0.3rem 0.65rem; }
 
-/* file items (localspace/plans/ux-audit-2026-11-28.md §2): pictures inline, other files as a compact bubble */
+/* file items: pictures inline, other files as a compact bubble */
 .pic {
   display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--bubble) var(--bubble) var(--bubble) var(--bubble-tail);
   overflow: hidden; background: var(--in-bubble); cursor: zoom-in; max-width: min(20rem, 100%);

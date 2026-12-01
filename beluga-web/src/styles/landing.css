@@ -1,4 +1,4 @@
-/* Landing page "the dive" (src/pages/index.astro). Plan: localspace notes (landing-v2-design).
+/* Landing page "the dive" (src/pages/index.astro).
    Scroll = depth. The surface follows the light/dark theme; below the waterline the water is always deep, so text
    there is always light. Motion: one load sequence, scroll-linked depth, Balu's emote swap, the diagram draw.
    Only opacity and transforms animate. Everything moving sits under prefers-reduced-motion: no-preference. */

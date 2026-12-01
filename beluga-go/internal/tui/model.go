@@ -1,6 +1,5 @@
 // Package tui is the Beluga terminal app: a client of a node's local API (spec/local-api.md), so it drives the Go
-// node and the Python node alike. It never holds protocol state; the node does. Plan:
-// localspace/plans/tui-research-and-plan.md.
+// node and the Python node alike. It never holds protocol state; the node does.
 package tui
 
 import (

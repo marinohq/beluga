@@ -21,7 +21,7 @@ export type Row = DayRow | MsgRow;
 const RUN_MS = 3 * 60_000;
 
 /**
- * A message's time in words, "" for one that is no time. It is whatever the sender wrote (QA MF3), and Intl throws on a
+ * A message's time in words, "" for one that is no time. It is whatever the sender wrote, and Intl throws on a
  * time that no calendar has; one thrown here would take every message after it away.
  */
 export function stamp(f: Intl.DateTimeFormat, ms: number): string {

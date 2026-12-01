@@ -30,7 +30,7 @@ func TestAnnounced(t *testing.T) {
 		"/ip4/10.0.0.7/udp/7401/quic-v1":        false,
 		"/ip4/172.17.0.1/tcp/7401":              false, // Docker
 		"/ip4/192.168.122.1/tcp/7401":           false, // libvirt
-		"/ip4/100.64.0.5/tcp/7401":             false, // Tailscale, carrier NAT
+		"/ip4/100.64.0.5/tcp/7401":              false, // Tailscale, carrier NAT
 		"/ip4/169.254.3.4/tcp/7401":             false,
 		"/ip6/fe80::1/tcp/7401":                 false,
 		"/ip6/fd7a:115c:a1e0::1/tcp/7401":       false, // ULA, Tailscale
@@ -57,7 +57,7 @@ func tcpPort(h host.Host) string {
 	return ""
 }
 
-// QA M2: what a stranger learns from identify has no build and no address of the local network, while the node's own
+// What a stranger learns from identify has no build and no address of the local network, while the node's own
 // invites still carry them.
 func TestStrangerLearnsNoLocalAddresses(t *testing.T) {
 	t.Parallel()
@@ -120,7 +120,7 @@ func TestStrangerLearnsNoLocalAddresses(t *testing.T) {
 	}
 }
 
-// QA M3: an invite or a contact's HINTS can't make this node look a name up (that would show the user to a DNS server of
+// An invite or a contact's HINTS can't make this node look a name up (that would show the user to a DNS server of
 // the contact's choice). Private addresses stay: that is how contacts on one network reach each other.
 func TestAddrsForTakesIPAddressesOnly(t *testing.T) {
 	t.Parallel()

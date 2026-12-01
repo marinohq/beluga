@@ -11,7 +11,7 @@
 #
 # Usage: bash testbed/bench.sh [lan|nat2|all] [--reps N] [--quick] [--no-build]      ENGINE=docker to use Docker.
 # Timings come from `beluga bench` inside the sender container, on open API connections, so CLI start-up is not
-# counted. Output never shows invites or addresses in full (AGENTS.md guardrails).
+# counted. Output never shows invites or addresses in full (docs/development.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 

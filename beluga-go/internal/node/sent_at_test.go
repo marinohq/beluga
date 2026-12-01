@@ -19,7 +19,7 @@ var hostileTimes = map[uint64]uint64{
 	9e15: store.MaxSentAtMS, 1 << 53: store.MaxSentAtMS, 1 << 63: store.MaxSentAtMS, math.MaxUint64: store.MaxSentAtMS,
 }
 
-// QA MF3: a message with an impossible time made its conversation unreadable for good: clients can't decode or show it.
+// A message with an impossible time made its conversation unreadable for good: clients can't decode or show it.
 func TestImpossibleTime(t *testing.T) {
 	t.Parallel()
 	a, b := newNode(t), newNode(t)

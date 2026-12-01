@@ -70,7 +70,7 @@ describe("chat state", () => {
     s = mergeHistory(s, alice.short, [msg("old", 10)]);
     expect(s.history[alice.short].map((m) => m.id)).toEqual(["old", "live"]);
     expect(s.loaded[alice.short]).toBe(true);
-    // The node's history is in order of arrival already, and stays so (QA S4).
+    // The node's history is in order of arrival already, and stays so.
     let o = applyEvent(emptyState(), { type: "chat.message", message: msg("live", 30) });
     o = mergeHistory(o, alice.short, [msg("from2100", Date.UTC(2100, 0)), msg("old", 10), msg("live", 30)]);
     expect(o.history[alice.short].map((m) => m.id)).toEqual(["from2100", "old", "live"]);

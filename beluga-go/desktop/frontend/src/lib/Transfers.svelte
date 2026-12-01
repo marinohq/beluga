@@ -18,9 +18,9 @@
   let { transfers, name, onanswer, onshow, ondismiss = () => {}, ondone = () => {} }: Props = $props();
 
   // One answer for each offer. The keyboard goes on to the next offer's words, never to its Accept: one more Enter must
-  // not take a file nobody looked at (QA S7). Accept also ignores clicks/presses for 500 ms after the rows moved for any
+  // not take a file nobody looked at. Accept also ignores clicks/presses for 500 ms after the rows moved for any
   // other reason than an answer: a new offer, or an older one that it pushes up, must not land under a click that was
-  // meant for something else (QA S8).
+  // meant for something else.
   const ACCEPT_GUARD_MS = 500;
   let answered: Record<string, boolean> = $state({});
   let movedAt = 0;

@@ -104,7 +104,7 @@ func (n *Node) admitOffer(pub []byte) (release func(), ok bool) {
 	}, true
 }
 
-// Chat budget per contact (QA M4): a backlog of tens of thousands of ordinary messages passes at once, a flood stops
+// Chat budget per contact: a backlog of tens of thousands of ordinary messages passes at once, a flood stops
 // after 16 MiB and then trickles. Messages above it are not acknowledged, so they wait on the sender's side.
 const (
 	chatBurst = 16 << 20 // bytes

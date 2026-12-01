@@ -4,7 +4,7 @@
 # bytes are the same as over RFCOMM. It is the one place where the two implementations talk to each other.
 #
 # Usage: bash testbed/nearby.sh [--no-build] [--down]      ENGINE=docker to use Docker.
-# Output never shows invites or addresses in full (AGENTS.md guardrails).
+# Output never shows invites or addresses in full (docs/development.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 

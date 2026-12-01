@@ -22,7 +22,7 @@ def _part(d: Path, i: int) -> Path:
     ["a" * 255, "a" * 251 + ".txt", "語" * 83 + ".pdf", "🐋" * 63 + "xyz", "." + "a" * 254],
 )
 def test_long_name_twice(tmp_path: Path, name: str) -> None:
-    """QA H2: no room for " (1)". Run in a thread, since the old code never returned."""
+    """No room for " (1)". Run in a thread, since the old code never returned."""
     out: list[Path] = []
     errors: list[BaseException] = []
 
@@ -70,7 +70,7 @@ def test_gives_up(tmp_path: Path) -> None:
 
 
 def test_same_name_in_parallel(tmp_path: Path) -> None:
-    """QA H4: files with one name arriving together all survive."""
+    """Files with one name arriving together all survive."""
     parts = [_part(tmp_path, i) for i in range(150)]
     with ThreadPoolExecutor(16) as pool:
         paths = list(pool.map(lambda p: save(p, tmp_path, "image.jpg"), parts))

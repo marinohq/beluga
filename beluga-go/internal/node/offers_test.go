@@ -32,7 +32,7 @@ func smallAutoAccept(t *testing.T) (a, b *Node, send func(name string, size int)
 	}
 }
 
-// QA M1: offers that wait for the user's answer don't hold the slots of files that need none.
+// Offers that wait for the user's answer don't hold the slots of files that need none.
 func TestUnansweredOffersDontBlockOtherFiles(t *testing.T) {
 	t.Parallel()
 	a, _, send := smallAutoAccept(t)
@@ -119,7 +119,7 @@ func TestFullDiskIsNotDeclined(t *testing.T) {
 	}
 }
 
-// QA L2: a transfer that ends after its contact was removed leaves nothing on the schedule and nothing in the store.
+// A transfer that ends after its contact was removed leaves nothing on the schedule and nothing in the store.
 func TestRemovedContactLeavesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -150,7 +150,7 @@ func TestRemovedContactLeavesNothing(t *testing.T) {
 	}
 }
 
-// QA M4: a contact can't fill the store: above its budget (or when the disk is short) messages aren't acknowledged, so
+// A contact can't fill the store: above its budget (or when the disk is short) messages aren't acknowledged, so
 // they wait on its side.
 func TestChatBudget(t *testing.T) {
 	t.Parallel()

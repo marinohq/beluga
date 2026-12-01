@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// QA MF3: what an earlier version stored is bounded when it is read, in every way to read it.
+// What an earlier version stored is bounded when it is read, in every way to read it.
 func TestStoredTimeIsBounded(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

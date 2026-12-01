@@ -7,7 +7,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
-// QA MF3: whatever a contact's clock said, the history can be printed.
+// Whatever a contact's clock said, the history can be printed.
 func TestClock(t *testing.T) {
 	t.Parallel()
 	last := time.UnixMilli(client.MaxSentAtMS).Format("15:04:05")

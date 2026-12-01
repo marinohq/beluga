@@ -1,4 +1,4 @@
-// What only a real browser can check: layout, scrolling, focus and motion (QA T1-T5, T7, T9). Called from chat.spec.ts
+// What only a real browser can check: layout, scrolling, focus and motion. Called from chat.spec.ts
 // with two people who are chatting, and from page/css.spec.ts on made-up data; every check is soft, so one failure doesn't hide the next.
 import { expect, type Page } from "@playwright/test";
 

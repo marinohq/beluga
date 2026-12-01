@@ -40,7 +40,7 @@ type page struct {
 	More     bool
 }
 
-// QA H1: any conversation can be opened. An answer stays under the line limit, and paging reaches the first message.
+// Any conversation can be opened. An answer stays under the line limit, and paging reaches the first message.
 func TestHistoryOfAnySizeOpens(t *testing.T) {
 	t.Parallel()
 	n, sock := start(t)

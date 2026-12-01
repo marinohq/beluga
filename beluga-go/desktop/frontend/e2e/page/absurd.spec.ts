@@ -1,4 +1,4 @@
-// QA MF3: whatever a message says about its time, the conversation is drawn to its end.
+// Whatever a message says about its time, the conversation is drawn to its end.
 import { expect, test } from "@playwright/test";
 import { bob, emit, mine, msg, people, start } from "./people";
 

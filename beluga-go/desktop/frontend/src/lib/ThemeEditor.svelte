@@ -78,7 +78,7 @@
 
   const changed = $derived(name !== firstName || Object.keys(typed).length > 0 || roleNames.some((r) => roles[r] !== start.roles[r]));
 
-  /** The keyboard goes on from where it was: the first of these that is there (QA T9). */
+  /** The keyboard goes on from where it was: the first of these that is there. */
   async function focusOn(...selectors: string[]) {
     await tick();
     for (const sel of selectors) {

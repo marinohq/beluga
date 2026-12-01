@@ -316,7 +316,7 @@ async def test_cancelled_file_send_waits(
 
 
 async def test_delivered_means_recorded(pair: tuple[Node, Node], tmp_path: Path) -> None:
-    """QA H3: FILE_DONE comes after the file is saved and recorded."""
+    """FILE_DONE comes after the file is saved and recorded."""
     a, b = pair
     await _befriend(a, b)
     src = tmp_path / "notes.txt"

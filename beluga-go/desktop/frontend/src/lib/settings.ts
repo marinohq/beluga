@@ -55,7 +55,7 @@ export function applyAppearance(s: Settings, root: HTMLElement = document.docume
   set("data-compact", s.compact ? "" : null);
 }
 
-/** What a save sends: only what changed, so a window with an old view can't undo another's change (QA T8). */
+/** What a save sends: only what changed, so a window with an old view can't undo another's change. */
 export type Change = Partial<Omit<Settings, "version" | "custom">>;
 export interface Save {
   change?: Change;

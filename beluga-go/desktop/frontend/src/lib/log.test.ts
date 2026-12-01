@@ -101,7 +101,7 @@ it("keeps the rows that didn't change", () => {
   expect(rows([a, { ...b, state: "pending", outgoing: true }], noon)[2]).not.toBe(one[2]);
 });
 
-describe("absurd times (QA MF3)", () => {
+describe("absurd times", () => {
   // Whatever a message says about its time, nothing throws and nothing after it is lost.
   const absurd = [9e15, 2 ** 63, 2 ** 64, -9e15, -1, 8.64e15, -8.64e15, NaN, Infinity, -Infinity, null, undefined, "soon", {}, 10n ** 30n] as unknown as number[];
   const noon = at(2026, 11, 28);

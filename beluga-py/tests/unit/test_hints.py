@@ -1,4 +1,4 @@
-"""QA M3: addresses from invites and contacts are IP addresses; names are never looked up."""
+"""Addresses from invites and contacts are IP addresses; names are never looked up."""
 
 from __future__ import annotations
 

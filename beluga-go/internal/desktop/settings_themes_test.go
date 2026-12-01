@@ -71,7 +71,7 @@ func TestCustomThemesRoundTrip(t *testing.T) {
 	}
 }
 
-// QA T8: own themes must survive everything that isn't "delete this theme".
+// Own themes must survive everything that isn't "delete this theme".
 func TestCustomThemesSurviveOtherSaves(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "desktop.toml")
@@ -204,7 +204,7 @@ func TestUnreadableSettingsAreKept(t *testing.T) {
 	if !svc.Settings().Compact {
 		t.Fatal("not saved")
 	}
-	// QA S5: right TOML, wrong types. Saves must work again, and no earlier broken file may be written over.
+	// Right TOML, wrong types. Saves must work again, and no earlier broken file may be written over.
 	for i, body := range []string{"compact = \"yes\"\n", "theme = 1\n", "version = \"one\"\n", "version = -1\ntheme = []\n"} {
 		write(body)
 		if got := svc.Settings(); got.Theme != "system" || got.Compact {

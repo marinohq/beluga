@@ -15,7 +15,7 @@ test("the log follows", async ({ page }) => {
   await following(page, theySay(page));
 });
 
-test("a burst of file offers keeps the log at the bottom (QA S9)", async ({ page }) => {
+test("a burst of file offers keeps the log at the bottom", async ({ page }) => {
   const many = Array.from({ length: 40 }, (_, i) => msg({ text: `msg ${i} ` + "words ".repeat(6) }));
   for (const spacing of [0, 5, 16]) {
     await start(page, { contacts: people, history: { [bob.short]: many } });

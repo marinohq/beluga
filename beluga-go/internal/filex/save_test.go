@@ -27,7 +27,7 @@ func writePart(t *testing.T, dir, body string) string {
 	return f.Name()
 }
 
-// QA H2: a name at the file system's limit leaves no room for " (1)". The second file must be saved under a shorter
+// A name at the file system's limit leaves no room for " (1)". The second file must be saved under a shorter
 // name, not looked for forever.
 func TestSaveLongNameTwice(t *testing.T) {
 	t.Parallel()
@@ -105,7 +105,7 @@ func TestSaveGivesUp(t *testing.T) {
 	}
 }
 
-// QA H4: files with one name arriving together all survive, each under its own name.
+// Files with one name arriving together all survive, each under its own name.
 func TestSaveSameNameInParallel(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

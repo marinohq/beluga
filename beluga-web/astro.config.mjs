@@ -1,5 +1,5 @@
 // @ts-check
-// Static site only: no analytics, no third-party fonts or CDNs (localspace notes: web-deployment).
+// Static site only: no analytics, no third-party fonts or CDNs.
 // BELUGA_SITE / BELUGA_BASE / BELUGA_REPO_URL configure the deployment without hardcoded paths.
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";

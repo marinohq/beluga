@@ -1,4 +1,4 @@
-"""sent_at_ms is the sender's clock: whatever it is, the conversation stays readable (QA MF3; the Go
+"""sent_at_ms is the sender's clock: whatever it is, the conversation stays readable (the Go
 node has the same tests)."""
 
 from __future__ import annotations

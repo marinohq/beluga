@@ -55,7 +55,7 @@ func empty(t *testing.T, dir string) {
 	}
 }
 
-// QA H3: the sender hears FILE_DONE only after the file has its name and the caller has kept it.
+// The sender hears FILE_DONE only after the file has its name and the caller has kept it.
 func TestDoneAfterSaveAndKeep(t *testing.T) {
 	t.Parallel()
 	dest := t.TempDir()

@@ -14,7 +14,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Attachments on the phone (localspace/plans/ux-audit-2026-11-28.md §2).
+ * Attachments on the phone.
  *
  * Outgoing: a picked file is copied into the app's own storage, where it stays for previews and Retry. Photos are
  * re-encoded on the way: at most [SEND_EDGE] pixels on the long edge, and without their metadata (EXIF location,
@@ -69,7 +69,7 @@ object Media {
      * Copies what the user picked into its own folder under filesDir/outgoing/<contact> (so two picks with the same
      * name never overwrite each other, and removing the contact removes them) and returns the file to send. Photos are recognised by their bytes, not by what the
      * provider says they are, and re-encoded, which drops their metadata; a photo that can't be re-encoded here is
-     * refused rather than sent with its location (review H1). Runs on a background thread.
+     * refused rather than sent with its location. Runs on a background thread.
      */
     fun prepareOutgoing(context: Context, contact: String, uri: Uri): File {
         val resolver = context.contentResolver
@@ -104,7 +104,7 @@ object Media {
             if (!raw.renameTo(out)) throw BelugaError("That file could not be prepared.")
             return out
         } catch (e: Exception) {
-            dir.deleteRecursively() // no half copies left behind (review M6)
+            dir.deleteRecursively() // no half copies left behind
             throw e
         }
     }
@@ -152,7 +152,7 @@ object Media {
         return fit(bitmap, edge, rotation).also { cache.put(key, it) }
     }
 
-    /** Between edge/2 and edge, so a decode never holds more than edge² pixels (review M5). */
+    /** Between edge/2 and edge, so a decode never holds more than edge² pixels. */
     fun sample(w: Int, h: Int, edge: Int): Int = MediaRules.sample(w, h, edge)
 
     private fun fit(b: Bitmap, edge: Int, rotation: Int): Bitmap {

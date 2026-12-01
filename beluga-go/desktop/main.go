@@ -35,7 +35,7 @@ var assets embed.FS
 //go:embed build/appicon.png
 var trayIcon []byte
 
-// csp allows only the bundled frontend (plan §4): no remote content, no inline scripts, no eval.
+// csp allows only the bundled frontend: no remote content, no inline scripts, no eval.
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -166,7 +166,7 @@ func newTray(app *application.App, win *application.WebviewWindow) *application.
 	return tray
 }
 
-// Beluga is the whole surface the frontend can call (plan §4: small IPC surface, no generic API passthrough).
+// Beluga is the whole surface the frontend can call (small IPC surface, no generic API passthrough).
 // Notifications are started here, not registered with Wails, so the page can't send them itself.
 type Beluga struct {
 	svc    *desktop.Service

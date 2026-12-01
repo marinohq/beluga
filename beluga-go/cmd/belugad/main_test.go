@@ -94,7 +94,7 @@ func TestResolveKeyWithoutKeyring(t *testing.T) {
 	}
 }
 
-// QA M5: a second belugad on the same folder ends at once and leaves the first one's socket alone.
+// A second belugad on the same folder ends at once and leaves the first one's socket alone.
 func TestSecondNodeLeavesTheSocket(t *testing.T) {
 	t.Setenv("BELUGA_KEYRING", "off")
 	dir, err := os.MkdirTemp("", "bgd") // short: the socket path is limited

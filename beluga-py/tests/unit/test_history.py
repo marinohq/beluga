@@ -40,7 +40,7 @@ def _fill(n: Node, count: int, text: str) -> None:
 
 
 async def test_history_of_any_size_opens(api: tuple[Node, Client]) -> None:
-    """QA H1: an answer stays under the line limit, and paging reaches the first message."""
+    """An answer stays under the line limit, and paging reaches the first message."""
     n, cl = api
     _fill(n, 150, "ü" * 8000)  # JSON writes six bytes for each
     seen: list[str] = []

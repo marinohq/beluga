@@ -93,7 +93,7 @@
   let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
   let fresh: Set<string> = $state(new Set());
   let stuck = true; // the log is at (or near) its end
-  let lastTop = 0; // last scrollTop seen, to tell user scroll-up from container shrink (QA S9)
+  let lastTop = 0; // last scrollTop seen, to tell user scroll-up from container shrink
   let behind = $state(0); // messages that arrived while reading further up
 
   $effect.pre(() => {
@@ -178,7 +178,7 @@
   function scrolled() {
     if (!log) return;
     const top = log.scrollTop;
-    // Clear stuck only when scrollTop moved up (user scrolled), not when the scroll box shrank from incoming offers/banners (QA S9).
+    // Clear stuck only when scrollTop moved up (user scrolled), not when the scroll box shrank from incoming offers/banners.
     if (atBottom(log)) {
       stuck = true;
       behind = 0;

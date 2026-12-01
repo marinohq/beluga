@@ -189,7 +189,7 @@ func TestEverySettingCanBeSetAlone(t *testing.T) {
 	}
 }
 
-// What the window shows names no folder and no system call (QA 10.2); the cause stays for whoever debugs it.
+// What the window shows names no folder and no system call; the cause stays for whoever debugs it.
 func TestSettingsErrorsArePlain(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "conf", "desktop.toml")

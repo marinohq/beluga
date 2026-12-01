@@ -1,10 +1,10 @@
-// The keyboard never loses its place (QA T9). A control that is used often goes away with it: an answered offer, a
+// The keyboard never loses its place. A control that is used often goes away with it: an answered offer, a
 // dismissed banner, a dialog that closed because its work is done. A browser then drops focus to the body, and Tab starts
 // from the top; this puts it on what is nearest to where it was.
 
 const candidates = "a[href], button, input, select, textarea, summary, [tabindex]";
 
-/** Never where one more Enter would answer, send or delete something nobody looked at (QA S7). */
+/** Never where one more Enter would answer, send or delete something nobody looked at. */
 const binding = ".primary, .danger, [type=submit], [data-once]";
 
 const usable = (e: HTMLElement): boolean =>

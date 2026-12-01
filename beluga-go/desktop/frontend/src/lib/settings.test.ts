@@ -17,7 +17,7 @@ describe("settings", () => {
   });
 });
 
-describe("saving settings (QA T8)", () => {
+describe("saving settings", () => {
   const onDisk: Settings = { ...defaults, theme: "dark", custom: [{ id: "mine-1", name: "Sea", dark: true, roles: {} }] };
 
   it("names only what changed and never sends a theme list", () => {

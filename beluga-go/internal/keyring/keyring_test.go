@@ -391,7 +391,7 @@ func (b *blocked) Get(string) (string, error) {
 
 func (b *blocked) Durable() (Store, error) { <-b.release; return nil, ErrUnavailable }
 
-// QA S1: an entry that a cut off protect left behind, when the identity was then encrypted with the user's passphrase,
+// An entry that a cut off protect left behind, when the identity was then encrypted with the user's passphrase,
 // doesn't shut out the passphrase that was remembered. Only a key that opens the identity is used.
 func TestStaleEntry(t *testing.T) {
 	t.Parallel()

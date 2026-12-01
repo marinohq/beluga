@@ -823,7 +823,7 @@ class Node:
 
         try:
             stream = await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
-        except Exception:  # any way of not reaching the contact: wait for it (review M2)
+        except Exception:  # any way of not reaching the contact: wait for it
             end("waiting")
             return waiting
         except asyncio.CancelledError:
@@ -858,7 +858,7 @@ class Node:
             if end("waiting", broke=True) == "failed":
                 raise NodeError(f"transfer failed: {e}") from e
             return waiting
-        except Exception as e:  # a broken transfer of any kind is retried (review M2)
+        except Exception as e:  # a broken transfer of any kind is retried
             if end("waiting", broke=True) == "failed":
                 raise NodeError(f"transfer failed; {who} could not take it") from e
             return waiting

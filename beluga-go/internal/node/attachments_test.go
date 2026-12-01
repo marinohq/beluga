@@ -244,7 +244,7 @@ func TestResendOfStaleItemIsRefused(t *testing.T) {
 	}
 }
 
-// QA H3: a file the receiver couldn't record isn't done. The sender keeps it waiting, nothing stays on the receiver's
+// A file the receiver couldn't record isn't done. The sender keeps it waiting, nothing stays on the receiver's
 // disk, and the next attempt makes one item.
 func TestUnstoredFileIsSentAgain(t *testing.T) {
 	t.Parallel()

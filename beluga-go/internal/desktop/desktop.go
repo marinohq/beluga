@@ -1,8 +1,8 @@
 // Package desktop is the logic of the Beluga desktop app (beluga-go/desktop, Wails): the few actions its screens
 // need, each checking its arguments, and the node's events turned into UI events. It does not import Wails, so it is
-// tested here with a fake node; the Wails module only binds these methods. Plan: localspace/plans/gui-research-and-plan.md.
+// tested here with a fake node; the Wails module only binds these methods.
 //
-// Security (plan §4): the frontend gets no generic "call any API method"; every string a contact controls is cleaned
+// Security: the frontend gets no generic "call any API method"; every string a contact controls is cleaned
 // (client.Clean) before it reaches the webview, which renders it as text only.
 package desktop
 
@@ -246,7 +246,7 @@ func convert(raw map[string]any) (Event, bool) {
 }
 
 // notify shows a system notification for a new message or a file offer while the window is in the background.
-// Like the TUI's default it names the contact, never the text (plan §6): notifications show on the lock screen. A contact
+// Like the TUI's default it names the contact, never the text: notifications show on the lock screen. A contact
 // has one notification for what arrived since it was last read, at most one change every noteEvery.
 func (s *Service) notify(e Event) {
 	if s.Notify == nil || (s.Focused != nil && s.Focused()) {

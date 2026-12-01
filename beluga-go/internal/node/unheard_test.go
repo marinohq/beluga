@@ -92,7 +92,7 @@ func tellHints(t *testing.T, b, a *Node) {
 	}
 }
 
-// QA L1: the file was saved and recorded, and the sender doesn't know it. It is offered again and isn't received a second
+// The file was saved and recorded, and the sender doesn't know it. It is offered again and isn't received a second
 // time, once; after that end in good order the same file is a new one.
 func TestLostDoneMakesNoSecondCopy(t *testing.T) {
 	t.Parallel()

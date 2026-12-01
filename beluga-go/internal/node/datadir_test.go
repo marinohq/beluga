@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// QA M5: a second node on the same data folder doesn't start; the folder is free again once the first one closed.
+// A second node on the same data folder doesn't start; the folder is free again once the first one closed.
 func TestOneNodePerDataDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -39,7 +39,7 @@ func TestOneNodePerDataDir(t *testing.T) {
 	_ = c.Close()
 }
 
-// QA M7: parts of transfers that a crash cut off are removed at the next start, and nothing else is.
+// Parts of transfers that a crash cut off are removed at the next start, and nothing else is.
 func TestSweepParts(t *testing.T) {
 	t.Parallel()
 	const part = ".0123456789abcdef.part"

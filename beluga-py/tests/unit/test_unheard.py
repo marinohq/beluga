@@ -1,4 +1,4 @@
-"""QA L1: a received file whose sender may not know that it arrived makes no second copy."""
+"""A received file whose sender may not know that it arrived makes no second copy."""
 
 from __future__ import annotations
 

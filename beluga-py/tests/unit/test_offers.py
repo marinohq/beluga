@@ -1,4 +1,4 @@
-"""Offers, limits and the data folder (QA M1, M4, M5, M7, L2). The Go node has the same tests."""
+"""Offers, limits and the data folder. The Go node has the same tests."""
 
 from __future__ import annotations
 

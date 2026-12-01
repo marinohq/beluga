@@ -159,7 +159,7 @@ func TestModelLoadsSendsAndCountsUnread(t *testing.T) {
 	}
 }
 
-// An incoming file is announced once (the file notice) and never as a message without words (review M8).
+// An incoming file is announced once (the file notice) and never as a message without words.
 func TestFileItemNotification(t *testing.T) {
 	t.Parallel()
 	for _, withText := range []bool{false, true} {

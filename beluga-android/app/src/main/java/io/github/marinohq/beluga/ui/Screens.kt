@@ -347,7 +347,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
         beluga.open = short
         runCatching { beluga.loadHistory(short) }.onFailure { error = it.message }
     }
-    // Every way out of the chat closes it for the unread count (ux-audit §1 #2).
+    // Every way out of the chat closes it for the unread count.
     DisposableEffect(short) { onDispose { if (beluga.open == short) beluga.open = null } }
     val slack = with(LocalDensity.current) { 64.dp.roundToPx() }
     LaunchedEffect(list, short) {

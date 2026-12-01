@@ -1,4 +1,4 @@
-// QA S7: one press answers one offer, the one that was looked at.
+// One press answers one offer, the one that was looked at.
 import { expect, test, type Page } from "@playwright/test";
 import { at_, bob, carol, emit, people, start } from "./people";
 
@@ -8,7 +8,7 @@ async function offers(page: Page) {
   await contact(page, /Bob/).click();
   for (let i = 1; i <= 4; i++) await emit(page, { type: "file.offer", transfer: `b${i}`, short: bob.short, name: `bob${i}.zip`, size: 5e7 });
   await emit(page, { type: "file.offer", transfer: "c1", short: carol.short, name: "carol.zip", size: 5e7 });
-  // Past the 500 ms accidental-click guard (QA S8) so these S7 tests exercise deliberate answers.
+  // Past the 500 ms accidental-click guard so these tests exercise deliberate answers.
   await page.waitForTimeout(550);
 }
 const answered = (p: Page) => p.evaluate(() => (window as unknown as { stub: { answered?: string[] } }).stub.answered ?? []);
@@ -119,7 +119,7 @@ test("an answer that failed can be given again", async ({ page }) => {
   expect(await answered(page)).toEqual(["b1 yes"]);
 });
 
-test("Accept ignores a click in the same frame an offer appears, and works after (QA S8)", async ({ page }) => {
+test("Accept ignores a click in the same frame an offer appears, and works after", async ({ page }) => {
   await start(page, { contacts: people, history: { [bob.short]: [] } });
   await contact(page, /Bob/).click();
   // Click Accept the instant the offer card enters the DOM (same frame as it appears).

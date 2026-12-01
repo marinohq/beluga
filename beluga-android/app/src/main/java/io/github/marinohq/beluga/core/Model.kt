@@ -67,7 +67,7 @@ data class Progress(val done: Long, val total: Long) {
     val percent: Int get() = if (total <= 0) 0 else ((done * 100) / total).toInt().coerceAtMost(99)
 }
 
-/** The words under an outgoing bubble (one table for every state, ux-audit §1 #1). */
+/** The words under an outgoing bubble (one table for every state). */
 fun stateLabel(m: Message, contact: String): String = when {
     !m.outgoing -> ""
     m.state == "pending" || m.state == "waiting" -> "Waiting for $contact to come online"

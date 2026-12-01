@@ -6,7 +6,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
 
-// QA MF3: an event's time is another person's clock, and the node may be an older one that doesn't bound it.
+// An event's time is another person's clock, and the node may be an older one that doesn't bound it.
 func TestEventOfAnyTime(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[float64]int64{

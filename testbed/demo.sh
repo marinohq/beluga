@@ -10,7 +10,7 @@
 # Every run starts from fresh containers (new identities, no contacts), so runs are repeatable.
 # ENGINE=docker bash testbed/demo.sh       to use Docker instead of Podman.
 #
-# Output never shows an invite or an address in full (AGENTS.md guardrails): invites are cut to their prefix.
+# Output never shows an invite or an address in full (docs/development.md): invites are cut to their prefix.
 set -euo pipefail
 cd "$(dirname "$0")"
 

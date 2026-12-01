@@ -210,7 +210,7 @@ func TestUntrustedKeyring(t *testing.T) {
 	_ = n.Close()
 }
 
-// QA S2: while the keyring doesn't answer, the node does.
+// While the keyring doesn't answer, the node does.
 func TestInfoDuringProtect(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -254,7 +254,7 @@ func (k *slowKeyring) Durable() (keyring.Store, error) {
 	return k.memKeyring.Durable()
 }
 
-// QA S3: a passphrase of the user's own takes the place of a key that was made and not used here. A copy of the folder has
+// A passphrase of the user's own takes the place of a key that was made and not used here. A copy of the folder has
 // the same record, and its data may need that key: the entry stays.
 func TestProtectWithPassphraseKeepsTheKeyOfACopy(t *testing.T) {
 	t.Parallel()
