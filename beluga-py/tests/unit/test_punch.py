@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,6 +76,27 @@ async def test_file_moves_to_a_punched_connection(
     assert a.ident.short in c.info()["punched"]
     got = (tmp_path / "c" / "dl" / "photo.bin").read_bytes()
     assert got == src.read_bytes()
+
+
+async def test_punch_when_the_other_side_is_early(
+    trio: tuple[Node, Node, Node], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """c connects the moment it hears SYNC. a, which still waits, must not take that for an
+    ordinary connection: nobody would speak on it, and it holds the addresses."""
+    a, c, r = trio
+    await _setup(a, c, r)
+    connect = a._punch_connect
+
+    async def late(*args: Any) -> Any:
+        await asyncio.sleep(0.5)
+        return await connect(*args)
+
+    monkeypatch.setattr(a, "_punch_connect", late)
+    src = tmp_path / "photo.bin"
+    src.write_bytes(b"x" * 1000)
+    await a.send_file("c", src)
+    assert c.ident.short in a.info()["punched"]
+    assert a.ident.short in c.info()["punched"]
 
 
 async def test_relay_still_works_without_punching(

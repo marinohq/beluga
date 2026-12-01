@@ -17,7 +17,7 @@ import secrets
 import shutil
 import time
 from asyncio import FIRST_COMPLETED
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -182,6 +182,16 @@ def load_identity(data_dir: Path, passphrase: bytes | None = None) -> Identity:
     if not passphrase:
         log.warning("new identity saved without encryption; set BELUGA_PASSPHRASE to encrypt it")
     return ident
+
+
+@dataclass(slots=True)
+class _Expected:
+    """Connections a punch waits for: one future per address. `released` ends the handler that
+    accepted one, and `taken` says that the punch uses it."""
+
+    futs: list[asyncio.Future[TcpConn]]
+    released: asyncio.Event
+    taken: bool = False
 
 
 @dataclass
@@ -1082,31 +1092,40 @@ class Node:
         own = [h for h in self.hints if not h.startswith(("relay:", "bt:", "/"))]
         return (seen or own)[: punch.MAX_ADDRS]
 
-    async def _punch_connect(self, addrs: tuple[str, ...]) -> Conn | None:
+    @contextlib.contextmanager
+    def _punch_expect(self, addrs: tuple[str, ...]) -> Iterator[_Expected]:
+        """While this lasts, a connection from one of these addresses that our listener accepts
+        is the punch. It starts before the other side may connect: one that came earlier would be
+        taken for an ordinary connection, and would occupy the addresses the punch needs."""
+        loop = asyncio.get_running_loop()
+        exp = _Expected([loop.create_future() for _ in addrs], asyncio.Event())
+        for a, fut in zip(addrs, exp.futs, strict=True):
+            self._punch_waiters[a] = (fut, exp.released)
+        try:
+            yield exp
+        finally:
+            for a in addrs:
+                self._punch_waiters.pop(a, None)
+            if not exp.taken:
+                exp.released.set()  # accepted, and not needed: its handler closes it
+
+    async def _punch_connect(self, addrs: tuple[str, ...], exp: _Expected) -> Conn | None:
         """Dial every address from the listen port and also take a connection from one of them
         that our listener accepts: whichever comes first is the punched connection."""
-        loop = asyncio.get_running_loop()
-        released = asyncio.Event()
-        futs: list[asyncio.Future[TcpConn]] = []
-        for a in addrs:
-            fut: asyncio.Future[TcpConn] = loop.create_future()
-            self._punch_waiters[a] = (fut, released)
-            futs.append(fut)
         dialing = asyncio.ensure_future(punch.simultaneous_dial(addrs, self._port))
-        waiting: list[asyncio.Future[Any]] = [dialing, *futs]
+        waiting: list[asyncio.Future[Any]] = [dialing, *exp.futs]
         try:
             done, _ = await asyncio.wait(
                 waiting, timeout=punch.PUNCH_TIMEOUT + 1, return_when=FIRST_COMPLETED
             )
-            for fut in futs:
+            for fut in exp.futs:
                 if fut in done:
-                    return punch.Borrowed(fut.result(), released)
+                    exp.taken = True
+                    return punch.Borrowed(fut.result(), exp.released)
             if dialing in done:
                 return dialing.result()
             return None
         finally:
-            for a in addrs:
-                self._punch_waiters.pop(a, None)
             if not dialing.done():
                 dialing.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -1128,9 +1147,11 @@ class Node:
                 await ctl.send_message(punch.connect_msg(self._punch_addrs()))
                 theirs = punch.parse_connect(await ctl.recv_message())
                 rtt = time.monotonic() - t0
-                await ctl.send_message(punch.sync_msg())
-            await asyncio.sleep(rtt / 2)
-            conn = await self._punch_connect(theirs)
+            with self._punch_expect(theirs) as exp:
+                async with asyncio.timeout(punch.PUNCH_TIMEOUT):
+                    await ctl.send_message(punch.sync_msg())
+                await asyncio.sleep(rtt / 2)
+                conn = await self._punch_connect(theirs, exp)
             if conn is None:
                 log.debug("hole punch to %s failed", short_pub(pub))
                 return None
@@ -1151,9 +1172,11 @@ class Node:
         punched connection then carries the dialer's stream, with us as Noise responder."""
         async with asyncio.timeout(punch.PUNCH_TIMEOUT):
             theirs = punch.parse_connect(await ctl.recv_message())
-            await ctl.send_message(punch.connect_msg(self._punch_addrs()))
-            punch.parse_sync(await ctl.recv_message())
-        conn = await self._punch_connect(theirs)
+        with self._punch_expect(theirs) as exp:
+            async with asyncio.timeout(punch.PUNCH_TIMEOUT):
+                await ctl.send_message(punch.connect_msg(self._punch_addrs()))
+                punch.parse_sync(await ctl.recv_message())
+            conn = await self._punch_connect(theirs, exp)
         await ctl.close()
         if conn is None:
             return
