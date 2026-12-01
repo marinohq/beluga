@@ -1,7 +1,7 @@
 ---
 title: Use the terminal app
 description: beluga-tui, the full-screen terminal app you can use with the mouse alone, plus a plain mode for screen readers.
-sidebar: { order: 4 }
+sidebar: { order: 6 }
 ---
 
 `beluga-tui` is a terminal app for your contacts and conversations. It talks to your running node, the Go node or

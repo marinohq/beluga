@@ -6,6 +6,7 @@ src/content/docs/docs/reference/
 public/brand/
 src/assets/belu-*.png
 src/assets/belu-*.svg
+src/assets/logo*.svg
 src/styles/tokens.css
 src/styles/system.css
 src/assets/BeluHand-Regular.woff

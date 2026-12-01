@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Linux packages of the desktop app**: deb, rpm, Arch and AppImage, with the node and the command line in them, a menu
   entry and icons; and a guide to the app with pictures in the docs.
+- **Balu's calf on the website** swims after the cursor, or after you as you scroll on a phone; off under reduced motion.
 - **A Balu for each contact** (desktop and Android): one of eight poses on one of seven colours, from the contact's short
   ID, so it stays after a rename and is the same in both apps. Offline is paler with a hollow dot, beside the same words
   as before. It is not proof of identity, and the verification screen doesn't show it.
@@ -103,6 +104,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The privacy page and the threat model said that the lookup network and relaying are off until turned on.** Both are on by
+  default (relaying for your own contacts only), as the code and the guides say. The website's landing page, questions and
+  docs describe what is built, including the desktop and Android apps.
+- **The website on phones** no longer scrolls sideways, its terminal fits, and a tap on a jellyfish shows no box.
 - **Python: a waiting message could go 30 seconds late** when its contact came back just as an attempt at the old address
   failed.
 - **Python hole punching could miss a connection that came early**: the side that says when to start wasn't watching for

@@ -1,9 +1,23 @@
-# Beluga - Private P2P Chat and File Exchange
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo.svg" alt="Beluga" width="520">
+  </picture>
+</h1>
 
-<div>
 <p align="center">
-  <img src="assets/emotes/belu-signal.png" alt="Balu, the Beluga mascot, sending signal waves" width="240">
+  <strong>Private chat and files, straight from your device to your friends'.</strong><br>
+  No accounts, no phone numbers, no servers.
 </p>
+
+<p align="center">
+  <a href="https://marinohq.github.io/beluga/">Website</a> ·
+  <a href="https://marinohq.github.io/beluga/docs/">Docs</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
 <p align="center">
   <a href="https://github.com/marinohq/beluga/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marinohq/beluga/ci.yml?branch=main&style=flat-square" alt="CI Status"></a>
   <a href="beluga-go/"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg?style=flat-square&logo=go&logoColor=white" alt="Go 1.26"></a>
@@ -17,34 +31,43 @@
   <img src="https://img.shields.io/badge/telemetry-none-7ED3FC.svg?style=flat-square" alt="No telemetry">
   <img src="https://img.shields.io/badge/status-research%20prototype-70B4DD.svg?style=flat-square" alt="Status: research prototype">
 </p>
-</div>
-<hr>
-<br>
 
-## Table of Contents
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="beluga-web/src/assets/desktop-dark.png">
+    <img src="beluga-web/src/assets/desktop-light.png" alt="The desktop app: contacts with a Balu each on the left, a conversation with Bob on the right" width="820">
+  </picture>
+</p>
 
-- [Beluga - Private P2P Chat and File Exchange](#beluga---private-p2p-chat-and-file-exchange)
-  - [Table of Contents](#table-of-contents)
-  - [Features](#features)
-  - [Installation](#installation)
-    - [Prerequisites](#prerequisites)
-    - [Go Node](#go-node)
-    - [Python Prototype](#python-prototype)
-    - [Multi-Node Testbed](#multi-node-testbed)
-  - [Usage](#usage)
-  - [How it works (high-level)](#how-it-works-high-level)
-  - [Roadmap](#roadmap)
-  - [Changelog](#changelog)
-  - [Documentation](#documentation)
-    - [Architecture Decision Records](#architecture-decision-records)
-  - [Repository Layout](#repository-layout)
-  - [Meet Balu](#meet-balu)
-  - [Privacy](#privacy)
-  - [Disclaimer](#disclaimer)
-  - [Contributing](#contributing)
-  - [Maintainer](#maintainer)
-  - [Credits](#credits)
-  - [License](#license)
+| Without the key, messages stay locked | Themes, wallpapers, your own colours |
+|:---:|:---:|
+| <img src="beluga-web/src/assets/desktop-locked.png" alt="The locked screen: Balu under water guards a lock" width="400"> | <img src="beluga-web/src/assets/desktop-themes.png" alt="The same conversation in four themes: Blueprint, Woodcut, Lagoon and Dusk" width="400"> |
+
+<details>
+<summary>Table of contents</summary>
+
+- [Features](#features)
+- [Installation](#installation)
+  - [Prerequisites](#prerequisites)
+  - [Go Node](#go-node)
+  - [Python Prototype](#python-prototype)
+  - [Multi-Node Testbed](#multi-node-testbed)
+- [Usage](#usage)
+- [How it works (high-level)](#how-it-works-high-level)
+- [Roadmap](#roadmap)
+- [Changelog](#changelog)
+- [Documentation](#documentation)
+  - [Architecture Decision Records](#architecture-decision-records)
+- [Repository Layout](#repository-layout)
+- [Meet Balu](#meet-balu)
+- [Privacy](#privacy)
+- [Disclaimer](#disclaimer)
+- [Contributing](#contributing)
+- [Maintainer](#maintainer)
+- [Credits](#credits)
+- [License](#license)
+
+</details>
 
 Beluga is a peer-to-peer messenger for chat and file exchange. It has no central messaging server, account provider,
 or telemetry service: your device talks to your contacts' devices directly.

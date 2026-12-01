@@ -1,0 +1,88 @@
+// Balu's calf follows you down: the cursor, or on a touch screen a place at the side and where you last tapped. It lives in
+// page coordinates, so scrolling leaves it behind and it swims after. No work while it rests, none under reduced motion.
+
+export function followMe(pod: HTMLElement): void {
+  const calf = pod.querySelector<HTMLElement>(".calf");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (!calf) return;
+
+  const REST = 84; // how far behind the cursor it stays, so it never lies under what you point at
+  let x = innerWidth * 0.8, y = scrollY - 80; // it comes in from above
+  let vx = 0, vy = 0, side = 1, wag = 0;
+  // Where to, in the window. Until the cursor moves (or on a touch screen): the right-hand side.
+  let tx = innerWidth * 0.84, ty = innerHeight * 0.5, pointing = false;
+  let raf = 0, last = 0, breath = 0, next = 0;
+
+  const air = Array.from({ length: 8 }, () => {
+    const b = document.createElement("i");
+    b.className = "air";
+    pod.append(b);
+    return b;
+  });
+  function bubble(): void {
+    const b = air[next++ % air.length];
+    const s = 0.5 + Math.random() * 0.9;
+    const at = (dy: number, k: number) => `translate(${x - side * 26 + (Math.random() - 0.5) * 8}px, ${y + dy}px) scale(${k})`;
+    b.animate([{ transform: at(-6, s * 0.6), opacity: 0.9 }, { transform: at(-70 - Math.random() * 40, s), opacity: 0 }], {
+      duration: 1300 + Math.random() * 500,
+      easing: "ease-out",
+    });
+  }
+
+  function frame(now: number): void {
+    const dt = Math.min(0.04, (now - last) / 1000 || 0.016);
+    last = now;
+    // Far out of sight, it waits just outside the window instead of crossing the whole page.
+    y = Math.max(scrollY - 100, Math.min(scrollY + innerHeight + 100, y));
+
+    let dx = tx - x, dy = ty + scrollY - y;
+    const far = Math.hypot(dx, dy);
+    const stop = pointing ? REST : 12;
+    const go = Math.max(0, far - stop);
+    if (far > 1) (dx /= far), (dy /= far);
+    const speed = Math.min(620, go * 2.4);
+    const ease = 1 - Math.exp(-dt * 4.5);
+    vx += (dx * speed - vx) * ease;
+    vy += (dy * speed - vy) * ease;
+    x += vx * dt;
+    y += vy * dt;
+
+    const v = Math.hypot(vx, vy);
+    if (Math.abs(vx) > 24) side = vx > 0 ? 1 : -1; // not at every little drift
+    wag += dt * (3 + v / 45);
+    const nose = Math.max(-38, Math.min(38, (Math.atan2(vy, Math.abs(vx) + 60) * 180) / Math.PI));
+    const roll = Math.sin(wag) * Math.min(7, v / 40);
+    calf!.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scaleX(${side}) rotate(${(nose + roll).toFixed(1)}deg)`;
+
+    if (v > 130 && (breath += dt) > 0.22) (breath = 0), bubble();
+    pod.classList.toggle("swims", v > 45);
+    raf = v > 4 || go > 4 ? requestAnimationFrame(frame) : 0;
+  }
+  function wake(): void {
+    if (reduced.matches || raf) return;
+    pod.classList.add("awake");
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return; // that is scrolling
+    (tx = e.clientX), (ty = e.clientY), (pointing = true);
+    wake();
+  }, { passive: true });
+  addEventListener("click", (e) => {
+    if (!matchMedia("(hover: none)").matches || !e.clientX) return;
+    (tx = e.clientX), (ty = e.clientY), (pointing = true);
+    wake();
+  });
+  addEventListener("scroll", () => {
+    // On a touch screen it goes back to the side: the last tap has nothing to do with what is read now.
+    if (matchMedia("(hover: none)").matches) (tx = innerWidth * 0.84), (ty = innerHeight * 0.5), (pointing = false);
+    wake();
+  }, { passive: true });
+  addEventListener("resize", () => {
+    if (!pointing) (tx = innerWidth * 0.84), (ty = innerHeight * 0.5);
+    wake();
+  });
+  wake();
+}

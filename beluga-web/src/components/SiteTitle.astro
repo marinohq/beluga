@@ -1,15 +1,11 @@
 ---
-// Header logo: the layered SVG trace of Balu (assets/tools/slice_sheet.py), crisp at any DPR and small
-// enough (about 7 KB) to paint with the first frame. alt is empty: the visible "Beluga" text names the link.
-import belu from "../assets/belu-signal.svg";
-const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
-const height = 40;
-const width = Math.round((belu.width / belu.height) * height);
+// Header logo: Balu and the wordmark, which names the link.
+import Logo from "./Logo.astro";
+const { siteTitleHref } = Astro.locals.starlightRoute;
 ---
 
 <a href={siteTitleHref} class="site-title sl-flex">
-  <img src={belu.src} width={width} height={height} alt="" loading="eager" decoding="sync" fetchpriority="high" />
-  <span translate="no">{siteTitle}</span>
+  <Logo />
 </a>
 
 <style>
@@ -23,19 +19,15 @@ const width = Math.round((belu.width / belu.height) * height);
     white-space: nowrap;
     min-width: 0;
   }
-  span {
-    overflow: hidden;
-  }
-  img {
+  .site-title :global(img) {
     height: calc(var(--sl-nav-height) - 2 * var(--sl-nav-pad-y));
-    width: auto;
     transition: transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  .site-title:hover img {
-    transform: rotate(-6deg) translateY(-2px);
+  .site-title:hover :global(img) {
+    transform: translateY(-2px);
   }
   @media (prefers-reduced-motion: reduce) {
-    img {
+    .site-title :global(img) {
       transition: none;
     }
   }

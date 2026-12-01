@@ -68,6 +68,8 @@ async function syncAssets() {
   }
   await copyFile(join(repo, "assets/fonts/BeluHand-Regular.woff"), join(web, "src/assets/BeluHand-Regular.woff"));
   await copyFile(join(repo, "assets/brand/wordmark.svg"), join(brand, "wordmark.svg"));
+  for (const f of ["logo.svg", "logo-dark.svg"]) await copyFile(join(repo, "assets/brand", f), join(web, "src/assets", f));
+  await copyFile(join(repo, "assets/brand/portraits/swim.svg"), join(web, "src/assets/belu-calf.svg"));
   // Emotes also go to src/assets/ so astro:assets can optimize them (hero images, error pages).
   for (const f of await readdir(join(repo, "assets/emotes"))) {
     await copyFile(join(repo, "assets/emotes", f), join(web, "src/assets", f));

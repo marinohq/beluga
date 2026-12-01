@@ -28,15 +28,15 @@ the originals in the repository, never the generated pages.
 
 ## Layout
 
-- `/` is the landing page: `src/pages/index.astro` with `src/styles/landing.css`. Plain Astro and CSS; the only
-  script copies the build command. Unbuilt features carry a "Planned" chip, and the "Who can see what" cards
-  follow `PRIVACY.md`, so update them together.
+- `/` is the landing page: `src/pages/index.astro` with `src/styles/landing.css`. Plain Astro and CSS with
+  small scripts (`src/scripts/`): Balu's calf that swims after you, the menu, the copy button, the terminal. Unbuilt
+  features carry a "Planned" chip. The "Who can see what" table follows `PRIVACY.md` and the status list follows
+  `docs/architecture.md`, so update them together.
 - `/docs/` is Starlight. Hand-written pages live in `src/content/docs/docs/` (`start/`, `guides/`, `concepts/`).
 - Error pages sit at the root of `src/content/docs/`. Brand overrides are in
 `src/styles/brand.css`; the palette itself comes from `assets/brand/tokens.css`.
-Starlight component overrides live in `src/components/`: a branded theme toggle (`ThemeSelect`), an optimized header
-logo (`SiteTitle`) and a hero that never upscales Balu (`Hero`). Motion is CSS-only and switches off under
-`prefers-reduced-motion`. The error pages are `src/content/docs/<code>.md`.
+Starlight component overrides live in `src/components/`: a branded theme toggle (`ThemeSelect`), the logo in the header
+(`SiteTitle`, `Logo`) and a hero that never upscales Balu (`Hero`). All motion switches off under `prefers-reduced-motion`. The error pages are `src/content/docs/<code>.md`.
 
 ## Error pages
 

@@ -55,6 +55,8 @@ holds copies: `appicon.png` (1024 px) and `linux/icons/` (48 to 256 px, also in 
 ## Wordmark
 `assets/brand/wordmark.svg` (two-tone: `belu-abyss` text + `belu-signal` arc) and `wordmark.png`.
 
+`assets/brand/logo.svg` and `logo-dark.svg` put Balu beside it, for light and dark pages (`assets/tools/draw_logo.py`).
+
 ## Typography: **Belu Hand** (custom lettering)
 - `assets/fonts/BeluHand-Regular.{otf,woff}`: font built from the traced lettering (UPM 1000, cap height 700).
 - Glyphs: `A–Z a–z 0–9 ; : ? ! @ # ~ ´ $ % / \ - _ ` " * +` and space. `.` is derived from the dot of `i`, `,` from the tail of `;`.

@@ -114,6 +114,14 @@ body.landing {
   line-height: 1.6;
   overflow-x: clip;
 }
+/* Scenery may reach past the edge. It is cut off here, not only at the body: what the body clips still widens the page
+   on phones, which then scrolls sideways. clip makes no scroll container, so sticky parts and timelines still work. */
+.landing > main,
+.landing > footer,
+.landing > .sea,
+.landing > .snow {
+  overflow-x: clip;
+}
 /* Selection reads like light through water: a translucent sky tint that keeps the text's own colour, instead of a
    hard block. On the daytime surface (light sky) it's a soft signal blue so dark ink stays readable. */
 ::selection {
@@ -134,7 +142,7 @@ body.landing {
 .rays,
 .jelly,
 .angler,
-.brand img {
+.brand svg {
   user-select: none;
   -webkit-user-select: none;
 }
@@ -310,8 +318,8 @@ a:hover {
   font-family: var(--display);
   font-size: 1.5rem;
 }
-.brand img {
-  height: 2.1rem;
+.brand svg {
+  height: 2.6rem;
   width: auto;
 }
 .nav .links {
@@ -1094,6 +1102,14 @@ main h2 {
   font-size: 0.875rem;
   line-height: 1.75;
   color: var(--on-water);
+}
+@media (max-width: 48rem) {
+  .terminal pre {
+    padding: 1.25rem;
+    font-size: 0.8125rem;
+    white-space: pre-wrap; /* no sideways scrolling inside a page that scrolls down */
+    overflow-wrap: anywhere;
+  }
 }
 .terminal .p {
   color: var(--belu-sky);
@@ -2419,6 +2435,10 @@ html:has(.menu:popover-open) {
 .jelly {
   z-index: 1;
 }
+.jelly,
+.sleeper {
+  -webkit-tap-highlight-color: transparent; /* it would be drawn as a box around the whole picture */
+}
 .jelly .jb {
   pointer-events: visiblePainted;
   cursor: pointer;
@@ -2776,6 +2796,7 @@ html:has(.menu:popover-open) {
 }
 .hood-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* the terminal's long lines must not widen it */
   gap: 1.5rem;
   min-width: 0;
 }
@@ -2789,6 +2810,50 @@ html:has(.menu:popover-open) {
 @media (max-width: 56rem) {
   .deep-belu,
   .dev-belu {
+    display: none;
+  }
+}
+
+/* ---------- Balu's calf swims after you (src/scripts/calf.ts). Behind the words, in the water, in page coordinates: when
+   you scroll, it has to follow. Moved by transform only, and nothing runs once it has caught up. ---------- */
+.pod {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: clip;
+  pointer-events: none;
+  contain: strict;
+}
+.pod .calf,
+.pod .air {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+.pod .calf {
+  width: 4.5rem;
+  height: 4.5rem;
+  margin: -2.25rem 0 0 -2.25rem;
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+/* At rest it is a shadow in the water: words may lie over it and must stay readable. */
+.pod.awake .calf {
+  opacity: 0.2;
+}
+.pod.swims .calf {
+  opacity: 1;
+}
+.pod .air {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1.5px solid rgb(167 228 253 / 0.8);
+  border-radius: 50%;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .pod {
     display: none;
   }
 }

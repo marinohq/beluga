@@ -1,7 +1,7 @@
 ---
 title: Add a contact
 description: Create a one-time invite and redeem it on the other device.
-sidebar: { order: 2 }
+sidebar: { order: 3 }
 ---
 
 Beluga has no usernames or directory. You add someone by giving them an **invite**, a link that carries your public

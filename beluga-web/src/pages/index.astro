@@ -4,9 +4,11 @@
 // Static: no framework, no analytics, no third-party requests. Motion is CSS scroll-driven animation (Baseline since
 // Oct 2026) with a small IntersectionObserver fallback; the only other script copies the build command.
 // Every claim must match PRIVACY.md and docs/threat-model.md; unbuilt features say "Planned".
+import Logo from "../components/Logo.astro";
 import ThemeSelect from "../components/ThemeSelect.astro";
 import { Icon } from "@astrojs/starlight/components";
 import { getImage } from "astro:assets";
+import calf from "../assets/belu-calf.svg";
 import signal from "../assets/belu-signal.svg";
 import singing from "../assets/belu-singing.svg";
 import sleeping from "../assets/belu-sleeping.svg";
@@ -48,14 +50,14 @@ const chapters = [
   { emote: singing, title: "Talk directly", mood: "singing", doing: "on a direct line", today: true,
     text: "Your devices connect to each other and encrypt everything with Noise. Messages and files never pass through a server.",
     link: "Chat and send files", href: "docs/guides/chat-and-files/" },
-  { emote: sonar, title: "Find each other on Wi-Fi", mood: "listening", doing: "pinging the Wi-Fi", today: false,
-    text: "Contacts on the same network will find each other automatically, even after their addresses change.",
-    link: "Read the design", href: "docs/concepts/how-it-works/" },
-  { emote: sad, title: "Get past routers", mood: "stuck", doing: "behind a router", today: false,
-    text: "When a router blocks the way, peers will try hole punching first. If that fails, a contact's device relays, and it only ever sees ciphertext.",
+  { emote: sonar, title: "Find each other on Wi-Fi", mood: "listening", doing: "pinging the Wi-Fi", today: true,
+    text: "Contacts on the same network find each other by themselves, even after their addresses change. Only contacts can tell whose signal it is.",
+    link: "How contacts are found", href: "docs/concepts/how-it-works/" },
+  { emote: sad, title: "Get past routers", mood: "stuck", doing: "behind a router", today: true,
+    text: "When a router blocks the way, your devices try to punch through together. If that fails, a contact's device passes the messages on, and only ever sees ciphertext.",
     link: "What a relay can see", href: "docs/reference/threat-model/" },
-  { emote: sleeping, title: "No internet at all", mood: "asleep", doing: "offline, still reachable nearby", today: false,
-    text: "Two laptops within Bluetooth range will still be able to chat. Beluga never makes your device discoverable.",
+  { emote: sleeping, title: "No internet at all", mood: "asleep", doing: "offline, still reachable nearby", today: true,
+    text: "Two Linux laptops in Bluetooth range can chat with no network. It's off until you turn it on, never makes your device discoverable, and still waits for its test on real radios.",
     link: "Nearby mode and privacy", href: "docs/reference/privacy/" },
 ];
 
@@ -63,9 +65,10 @@ const chapters = [
 const parties = [
   { who: "Your contact", sees: "Your messages and files, your Beluga key, and your IP address on a direct connection", hidden: "Anything you didn't send them" },
   { who: "Someone watching the network", sees: "That you use encrypted connections, and your traffic timing", hidden: "Contents. Message sizes are padded, so lengths reveal less" },
-  { who: "A relay peer", planned: true, sees: "That two IP addresses are talking, when, and roughly how much", hidden: "Contents, or who you are beyond your IP" },
-  { who: "Peers in the lookup network (if you turn it on)", sees: "That an encrypted record exists, when it is stored or fetched, and your IP address", hidden: "Your messages, your addresses, whose record it is, or who is being looked for" },
-  { who: "Devices on your local network (if you turn it on)", sees: "That a Beluga node is running, its Beluga key and its port", hidden: "Your name, who you talk to, or what you send" },
+  { who: "A relay (one of your contacts)", sees: "That two IP addresses are talking, when, and roughly how much", hidden: "Contents, or who you are beyond your IP" },
+  { who: "Peers in the lookup network", sees: "That an encrypted record exists, when it is stored or fetched, and your IP address", hidden: "Your messages, your addresses, whose record it is, or who is being looked for" },
+  { who: "Devices on your local network", sees: "That a Beluga node is running at your IP, its port, and roughly how many contacts you have", hidden: "Your Beluga key, your name, who you talk to, or what you send" },
+  { who: "Bluetooth devices in range (if you turn it on)", sees: "Your device's Bluetooth address", hidden: "Contents, or who you talk to" },
   { who: "The Beluga developer", sees: "Nothing", hidden: "Everything. There is nothing to see" },
 ];
 const inv = inviteVectors.vectors.find((v) => v.name === "two_hints")!;
@@ -76,21 +79,25 @@ const expires = new Date(inv.exp * 1000).toISOString().replace("T", " ").replace
 const tradeoffs = [
   { topic: "To sign up you give", them: "A phone number, email or username, depending on the app", us: "Nothing. A key pair is made on your device" },
   { topic: "People can find you through", them: "That identifier, or a directory", us: "Only an invite you hand out" },
-  { topic: "Messages travel through", them: "The provider's servers", us: "A direct connection between the two devices" },
+  { topic: "Messages travel through", them: "The provider's servers", us: "A direct connection, or encrypted through a contact's device when there is none" },
   { topic: "Your contact list is kept", them: "By the app, sometimes on the provider's servers too", us: "Only on your device" },
-  { topic: "When your contact is offline", them: "The server holds the message until they're back", us: "Sending fails for now. Delivery through trusted contacts is planned", worse: true },
-  { topic: "Where it runs", them: "Apps for phones and computers", us: "A command-line tool for computers. No phone app yet", worse: true },
+  { topic: "When your contact is offline", them: "The server holds the message until they're back", us: "It waits on your device and goes when they're back. Your device has to be on then, too", worse: true },
+  { topic: "Where it runs", them: "Apps for phones and computers", us: "Computers (Linux, macOS, Windows), Android, and a terminal. No iPhone app", worse: true },
+  { topic: "The same account on two devices", them: "Usually yes", us: "Not yet. Moving to another device comes first", worse: true },
 ];
 
-// docs/architecture.md phases, in order.
+// docs/architecture.md, "Roadmap".
 const roadmap = [
   { title: "Protocol, identity and invites", state: "done", text: "One spec, golden test vectors, both implementations pass them." },
-  { title: "Chat and file transfer", state: "done", text: "Go on go-libp2p, Python on raw sockets, each with a local API and a CLI." },
-  { title: "Finding contacts", state: "done", text: "Opt-in local network discovery, and a lookup network seeded only from contacts whose records are blinded and encrypted." },
-  { title: "Getting past routers", state: "done", text: "Relays run only by your own contacts, in both implementations; the Go node also maps ports and punches holes." },
-  { title: "Metadata hardening", state: "planned", text: "Tighter relay rules and less traffic that gives away who talks to whom." },
-  { title: "Bluetooth nearby mode", state: "next", text: "Built in both implementations, and the only channel where Go and Python nodes meet. Next: the test on two real laptops." },
-  { title: "Offline delivery", state: "later", text: "Contacts you trust hold encrypted messages while you're away. Future work after the thesis." },
+  { title: "Chat and files", state: "done", text: "Files are part of the conversation. Both wait for a friend who is offline, and go when they're back." },
+  { title: "Finding contacts", state: "done", text: "Local signals only contacts recognise, and a lookup network seeded from contacts, with blinded and encrypted records." },
+  { title: "Getting past routers", state: "done", text: "Port mapping, hole punching, and relays run only by your own contacts." },
+  { title: "Encrypted on your device", state: "done", text: "New installs lock messages and contacts with a key in your system's password store. A recovery file brings them back." },
+  { title: "Apps", state: "done", text: "Desktop, Android, terminal and command line, all clients of one small local interface." },
+  { title: "Bluetooth nearby mode", state: "next", text: "Built in both implementations, and the only place where Go and Python nodes meet. Next: the test on two real laptops." },
+  { title: "First release", state: "next", text: "Linux packages are ready. A usability study comes before the thesis is done." },
+  { title: "Replies, reactions, edits", state: "planned", text: "The next protocol version, together with files that resume where they stopped." },
+  { title: "More devices, calls, groups", state: "later", text: "One account on several devices, a mailbox on a device of your own, calls and small groups. After the thesis." },
 ];
 const stateLabel: Record<string, string> = { done: "Done", next: "In progress", planned: "Planned", later: "Future work" };
 
@@ -99,11 +106,11 @@ const faqGroups = [
     title: "Why this and not that",
     items: [
       { q: "Why peer-to-peer and not a server?", a: "A server sees who talks to whom and when, even when it can't read the messages, and someone has to run and pay for it. With no server, there's nothing in the middle to log that metadata, hack or shut down." },
-      { q: "Why invites and not usernames or phone numbers?", a: "A directory of names is something to search, scrape and leak. An invite is handed over directly, by link or QR code, and works once: only the person you gave it to can use it to reach you, and only before it expires." },
+      { q: "Why invites and not usernames or phone numbers?", a: "A directory of names is something to search, scrape and leak. An invite is handed over directly, by link or QR code, and works once: whoever opens it first becomes your contact, and only before it expires. Comparing safety numbers proves it was your friend." },
       { q: "Why the Noise protocol and not something new?", a: "Writing your own cryptography is how messengers get broken. Noise is formally analysed and already used by WireGuard and libp2p. The Go node also uses TLS 1.3 when it connects over QUIC, as go-libp2p requires." },
       { q: "Why Go and Python, and not one language?", a: "The thesis compares two ways to build the same thing: Go on go-libp2p, a mature networking library, and Python on plain sockets, where every step is written by hand. Both follow one protocol and pass the same test vectors." },
       { q: "Do the Go and Python nodes talk to each other?", a: "Over the internet, no: they share messages, invites and identities, but libp2p has its own handshakes and connection setup. Over Bluetooth, yes: nearby mode uses the Python transport in both, and the Go node reproduces it byte for byte." },
-      { q: "Why relay only through my contacts?", a: "A relay sees both IP addresses and the timing of the traffic. Keeping relays inside your own circle means that metadata stays with people you already know. Relaying for anyone is a separate opt-in." },
+      { q: "Why relay only through my contacts?", a: "A relay sees both IP addresses and the timing of the traffic. Keeping relays inside your own circle means that metadata stays with people you already know. Your node relays for your own contacts by default, and you can turn that off." },
       { q: "Why Bluetooth Classic and not Bluetooth Low Energy?", a: "Classic Bluetooth gives a plain stream socket on Linux, fast enough for chat and small files. Low Energy is slower and harder to serve from Python. Beluga dials a contact's address from the invite and never makes your device discoverable." },
     ],
   },
@@ -112,25 +119,25 @@ const faqGroups = [
     items: [
       { q: "How does adding a contact work?", a: "Your node makes an invite that holds your public key, where to reach you, a one-time secret and an expiry date. Your friend's node connects, both keys are checked during the encrypted handshake, the secret is checked in constant time, and the invite is marked used." },
       { q: "How are messages protected on the way?", a: "Every connection is encrypted end to end between the two devices, and each side proves it holds the key from the invite. Messages are padded to fixed sizes (256 bytes up to 64 KiB), so their length gives less away." },
-      { q: "How does file transfer work?", a: "The sender offers the file with its size and a BLAKE3 hash. The receiver accepts and pulls it in chunks, then checks the hash of the whole file before keeping it. Nothing arrives that you didn't accept." },
-      { q: "How do contacts find each other when addresses change?", a: "Two opt-in ways. On a local network, nodes announce their key and use what they hear only to update existing contacts; strangers are ignored. Across the internet, the Go node publishes its addresses for each contact in a private lookup network seeded only from contacts. Each record sits under a key only that contact can work out and is encrypted for them, so the network can't tell whose it is or who is asking." },
-      { q: "How is my identity kept safe on disk?", a: "With a passphrase, your secret key is encrypted using Argon2id and ChaCha20-Poly1305. Without one it is stored readable only by your user account. Contacts and pending invites aren't encrypted yet." },
-      { q: "How do the CLI and the node fit together?", a: "The node runs in the background and offers a small JSON-RPC interface on a local socket that only your user can open. The beluga command-line tool is its first client, and a desktop app could use the same interface later." },
+      { q: "How does file transfer work?", a: "The sender offers the file with its size and a BLAKE3 hash. The receiver pulls it in chunks and checks the hash of the whole file before keeping it. Files up to 25 MiB from a contact arrive on their own; bigger ones wait until you accept them. Contacts only: strangers can't send you anything." },
+      { q: "How do contacts find each other when addresses change?", a: "Two ways, both on by default. On a local network, nodes send signals that only their contacts can recognise, and use what they hear only for contacts they already have. Across the internet, the Go node publishes its addresses for each contact in a private lookup network seeded only from contacts. Each record sits under a key only that contact can work out and is encrypted for them, so the network can't tell whose it is or who is asking." },
+      { q: "How is my identity kept safe on disk?", a: "A new install makes a random key, keeps it in your system's password store, and encrypts your identity, contacts and messages with it (Argon2id and ChaCha20-Poly1305). Where there is no such store, the app says so, and you can choose a passphrase. Files you send or receive stay ordinary files. The Python prototype encrypts only the identity, with a passphrase." },
+      { q: "How do the CLI and the node fit together?", a: "The node runs in the background and offers a small JSON-RPC interface on a local socket that only your user can open. The command-line tool, the terminal app and the desktop app are its clients. On Android the app and the node are one program." },
     ],
   },
   {
     title: "Using it",
     items: [
       { q: "Do I need a phone number or an email address?", a: "No. Your identity is a key pair your device makes. You add people by sending them an invite link." },
-      { q: "What happens if my contact is offline?", a: "Right now the message isn't delivered and you'll see an error. Holding messages with contacts you trust is planned, but nobody else will ever store them." },
-      { q: "Can I use it on my phone?", a: "Not yet. Today Beluga is a node you run on a computer and control with a command-line tool. A desktop app may follow." },
+      { q: "What happens if my contact is offline?", a: "It waits on your device and goes when they come back, as long as your node is running then. Files wait the same way. Nobody else holds anything for them." },
+      { q: "Can I use it on my phone?", a: "On Android, yes: the app runs its own node. For now you build it from source. There is no iPhone app." },
       { q: "Does it work behind my home router?", a: "Connecting out always works. To be reached from outside, the Go node asks your router to forward a port, tries hole punching, and otherwise uses a relay run by one of your contacts. The Python prototype uses a contact's relay." },
     ],
   },
   {
     title: "Trust",
     items: [
-      { q: "Who runs the servers?", a: "Nobody. There's no Beluga server. When a direct connection fails, a relay will be one of your own contacts' devices, and only if they turn that on." },
+      { q: "Who runs the servers?", a: "Nobody. There's no Beluga server. When a direct connection fails, one of your own contacts' devices passes the encrypted messages on." },
       { q: "Does Beluga collect anything?", a: "No. There are no accounts, no analytics and no crash reports, and the project has no server that could receive them." },
       { q: "Is it safe to rely on?", a: "Not yet. Beluga is research software and hasn't had a security audit. Use it to learn and experiment, not where your safety depends on it." },
     ],
@@ -168,6 +175,7 @@ const faqGroups = [
     <a class="skip" href="#main">Skip to content</a>
     <div class="sea" aria-hidden="true"></div>
     <div class="snow" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+    <div class="pod" aria-hidden="true"><img class="calf" src={calf.src} width="72" height="72" alt="" /></div>
 
     <div class="gauge" aria-hidden="true">
       <span class="gauge-track"><span class="gauge-mark"></span></span>
@@ -176,8 +184,7 @@ const faqGroups = [
 
     <header class="nav">
       <a class="brand" href={base}>
-        <img src={signal.src} width="50" height="40" alt="" />
-        <span>Beluga</span>
+        <Logo height={44} inline />
       </a>
       <nav class="links" aria-label="Main">
         <a href="#dive">How it works</a>
@@ -194,8 +201,7 @@ const faqGroups = [
       <div id="menu" class="menu" popover>
         <div class="menu-top">
           <a class="brand" href={base}>
-            <img src={signal.src} width="50" height="40" alt="" />
-            <span>Beluga</span>
+            <Logo height={44} inline />
           </a>
           <button class="menu-btn menu-close" type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu">
             <span></span><span></span>
@@ -421,8 +427,7 @@ const faqGroups = [
           <h2>Who can see what</h2>
           <p>
             Metadata counts as much as messages. This is what each party can learn, from the{" "}
-            <a href={to("docs/reference/privacy/")}>privacy page</a>. Rows marked planned describe features that
-            aren't built yet.
+            <a href={to("docs/reference/privacy/")}>privacy page</a>.
           </p>
         </div>
         <table class="ledger">
@@ -432,7 +437,7 @@ const faqGroups = [
           <tbody>
             {parties.map((p) => (
               <tr>
-                <th scope="row">{p.who}{p.planned && <em> planned</em>}</th>
+                <th scope="row">{p.who}</th>
                 <td>{p.sees}</td>
                 <td>{p.hidden}</td>
               </tr>
@@ -441,8 +446,8 @@ const faqGroups = [
         </table>
         <p class="limits">
           Beluga reduces what others can learn about you. It doesn't make you invisible: a direct connection shows your
-          IP address to your contact, only your identity key is encrypted at rest (with a passphrase), and nothing has
-          been audited.{" "}
+          IP address to your contact, a computer without a password store isn't encrypted until you protect it, and nothing
+          has been audited.{" "}
           <a href={to("docs/reference/threat-model/")}>Read the threat model</a>.
         </p>
       </section>
@@ -503,8 +508,8 @@ const faqGroups = [
           <div>
             <h2>Build it yourself</h2>
             <p>
-              Two independent implementations of one open protocol, checked against the same test vectors. There are no
-              packaged releases yet.
+              Two independent implementations of one open protocol, checked against the same test vectors. The
+              first packaged release is being prepared.
             </p>
             <div class="install">
               <code>{install}</code>
@@ -513,6 +518,8 @@ const faqGroups = [
             </div>
             <dl class="impls">
               <div><dt><a href={to("docs/guides/running-a-node/")}>Go node</a></dt><dd>go-libp2p with TCP, QUIC and Noise, a local API and a CLI.</dd></div>
+              <div><dt><a href={to("docs/guides/desktop-app/")}>Desktop app</a></dt><dd>Contacts, conversations and files in one window. Starts a node by itself.</dd></div>
+              <div><dt><a href={to("docs/guides/android-app/")}>Android app</a></dt><dd>The same, with the node inside.</dd></div>
               <div><dt><a href={to("docs/reference/py-transport/")}>Python prototype</a></dt><dd>Raw asyncio sockets with Noise XX and IK. Small enough to read in an afternoon.</dd></div>
               <div><dt><a href={to("docs/reference/app-protocol/")}>The protocol</a></dt><dd>Messages, invites and file transfer, with golden test vectors.</dd></div>
             </dl>
@@ -523,7 +530,7 @@ const faqGroups = [
 <span class="ln cmd"><span class="p">$</span> <span class="t">beluga invite</span></span>
 <span class="ln out">beluga://invite/…</span>
 <span class="ln c"># your contact's device</span>
-<span class="ln cmd"><span class="p">$</span> <span class="t">beluga add 'beluga://invite/…' --name sara</span></span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga add 'beluga://invite/…' ‑‑name sara</span></span>
 <span class="ln out">added sara</span>
 <span class="ln cmd"><span class="p">$</span> <span class="t">beluga send sara "sending the slides"</span></span>
 <span class="ln out">delivered</span>
@@ -611,6 +618,7 @@ const faqGroups = [
     </footer>
 
     <script>
+      import { followMe } from "../scripts/calf";
       import { rippleMenu } from "../scripts/menu-close";
       // Copy the build command. The button and its toast use the same word.
       document.querySelectorAll<HTMLButtonElement>("button[data-copy]").forEach((btn) => {
@@ -716,6 +724,9 @@ const faqGroups = [
           bubbles.classList.add("rise");
         }
       };
+      const pod = document.querySelector<HTMLElement>(".pod");
+      if (pod) followMe(pod);
+
       // Fish eyes follow the cursor (mouse and pen only; touch keeps the resting gaze). Each entry is an SVG, where
       // its eye sits inside it (fractions of the box), and how far the pupil may move in SVG units.
       const lookers = [
