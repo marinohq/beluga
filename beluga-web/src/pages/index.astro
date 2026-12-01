@@ -8,6 +8,7 @@ import Logo from "../components/Logo.astro";
 import ThemeSelect from "../components/ThemeSelect.astro";
 import { Icon } from "@astrojs/starlight/components";
 import { getImage } from "astro:assets";
+import calf from "../assets/belu-calf.svg";
 import signal from "../assets/belu-signal.svg";
 import singing from "../assets/belu-singing.svg";
 import sleeping from "../assets/belu-sleeping.svg";
@@ -169,6 +170,7 @@ const faqGroups = [
     <a class="skip" href="#main">Skip to content</a>
     <div class="sea" aria-hidden="true"></div>
     <div class="snow" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+    <div class="pod" aria-hidden="true"><img class="calf" src={calf.src} width="72" height="72" alt="" /></div>
 
     <div class="gauge" aria-hidden="true">
       <span class="gauge-track"><span class="gauge-mark"></span></span>
@@ -522,7 +524,7 @@ const faqGroups = [
 <span class="ln cmd"><span class="p">$</span> <span class="t">beluga invite</span></span>
 <span class="ln out">beluga://invite/…</span>
 <span class="ln c"># your contact's device</span>
-<span class="ln cmd"><span class="p">$</span> <span class="t">beluga add 'beluga://invite/…' --name sara</span></span>
+<span class="ln cmd"><span class="p">$</span> <span class="t">beluga add 'beluga://invite/…' ‑‑name sara</span></span>
 <span class="ln out">added sara</span>
 <span class="ln cmd"><span class="p">$</span> <span class="t">beluga send sara "sending the slides"</span></span>
 <span class="ln out">delivered</span>
@@ -610,6 +612,7 @@ const faqGroups = [
     </footer>
 
     <script>
+      import { followMe } from "../scripts/calf";
       import { rippleMenu } from "../scripts/menu-close";
       // Copy the build command. The button and its toast use the same word.
       document.querySelectorAll<HTMLButtonElement>("button[data-copy]").forEach((btn) => {
@@ -715,6 +718,9 @@ const faqGroups = [
           bubbles.classList.add("rise");
         }
       };
+      const pod = document.querySelector<HTMLElement>(".pod");
+      if (pod) followMe(pod);
+
       // Fish eyes follow the cursor (mouse and pen only; touch keeps the resting gaze). Each entry is an SVG, where
       // its eye sits inside it (fractions of the box), and how far the pupil may move in SVG units.
       const lookers = [
