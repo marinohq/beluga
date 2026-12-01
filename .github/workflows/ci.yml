@@ -94,6 +94,12 @@ jobs:
           flags=()
           [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui)
           go build -tags production "${flags[@]}" -o bin/ .
+      - name: Linux packages (the AppImage only in a release)
+        if: runner.os == 'Linux'
+        run: |
+          bash build/linux/package.sh deb rpm archlinux
+          sudo apt-get install -y ./dist/*.deb
+          beluga version && command -v belugad beluga-desktop
 
   desktop:
     # The desktop app in Wails server mode (no GTK/WebKit needed): bindings, frontend checks and unit tests, lint,

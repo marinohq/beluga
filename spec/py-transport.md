@@ -94,7 +94,7 @@ prototype opens one connection per stream, so a punch pays off only for long str
 
 1. The dialer sends PUNCH_CONNECT with its public addresses (those its relays observe; its own TCP hints if it
    has none) and times the reply, the peer's PUNCH_CONNECT. That is one round trip, `rtt`.
-2. The dialer starts to accept a connection from these addresses, sends PUNCH_SYNC and waits `rtt / 2`; the peer
+2. The dialer starts to accept a connection from the peer's addresses, sends PUNCH_SYNC and waits `rtt / 2`; the peer
    starts on receiving it. Both now connect to each of the other's addresses **from their listen port**, retrying for
    up to 5 s. When the SYNs cross, each NAT already has the mapping that lets the other's SYN in.
 3. Whichever connection forms first wins, including one that a listener accepted from the partner's address. The

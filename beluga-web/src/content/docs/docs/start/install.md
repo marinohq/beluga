@@ -1,17 +1,19 @@
 ---
 title: Install
-description: Build the Go node or set up the Python prototype.
+description: Packages for the desktop app, or build from source.
 sidebar: { order: 2 }
 ---
 
-There are no packaged releases yet. Build from source.
+The [releases page](https://github.com/marinohq/beluga/releases) has the desktop app for Linux (deb, rpm, Arch,
+AppImage), macOS and Windows, and the node and command line for more systems. Until the first release is there, build
+from source. How to use the app: [Use the desktop app](../../guides/desktop-app/).
 
 ## Go node
 
 Needs [Go](https://go.dev/dl/) 1.26.11 or newer and `make`.
 
 ```sh
-git clone <repository-url> beluga
+git clone https://github.com/marinohq/beluga.git
 cd beluga/beluga-go
 make build        # writes bin/belugad (the node) and bin/beluga (the CLI)
 make test         # unit tests with the race detector

@@ -1,0 +1,62 @@
+---
+title: Use the desktop app
+description: Install Beluga on your computer, add a friend, send files, and protect what is stored.
+sidebar: { order: 1 }
+---
+
+The desktop app has everything in one window: your contacts, your conversations and your files. It starts a node by
+itself and stops it when you quit. If a node is already running for the same data folder, it uses that one and leaves
+it running.
+
+![The Beluga window: contacts with a Balu each on the left, a conversation with Bob on the right](../../../../assets/desktop-light.png)
+
+## Install
+
+Releases have packages for Linux, macOS and Windows (see [Install](../../start/install/)). On Linux:
+
+| System | Package |
+|--------|---------|
+| Ubuntu 24.04, Debian 13 and later | `sudo apt install ./beluga-desktop-…-amd64.deb` |
+| Fedora 40 and later | `sudo dnf install ./beluga-desktop-…-amd64.rpm` |
+| Arch | `sudo pacman -U beluga-desktop-…-amd64.pkg.tar.zst` |
+| Others (glibc 2.39 or later) | the AppImage: `chmod +x beluga-desktop-…AppImage`, then start it. It brings GTK and WebKit; graphics drivers and fonts are your desktop's |
+
+The packages bring the node (`belugad`), the command line (`beluga`) and the terminal app (`beluga-tui`) too.
+
+## Your first friend
+
+1. Choose the name your friends will see. You can change it later in **Settings > You**.
+2. **Invite** makes a link that works once. Send it over a channel you trust, or show its QR code.
+3. Or paste a link you were sent under **Add contact**.
+4. **Verify** shows your safety number. Compare it with your friend, in person or on a call. A ✓ says you did.
+
+Each contact gets a Balu of their own, so you can tell people apart quickly. It proves nothing: only the safety number
+does. Paler with an empty dot means offline. Messages and files for someone offline wait on your computer and go when
+they come back.
+
+## Files
+
+Drop a file on the conversation, or use the paper clip. Pictures show in the conversation. Files up to 25 MiB arrive on
+their own; for a bigger one you choose **Accept** or **Decline**. A program asks you to look twice: open it only if you
+expected it.
+
+## Protect this computer
+
+New installs lock your messages and contacts with a key in your system's password store. **Settings > Protection** says
+how it stands, and saves a **recovery file** with a code to write down. Files you send or receive are not locked: they
+stay ordinary files.
+
+If the key can't be had, the window says so and offers the ways back in.
+
+![The locked screen: Balu under water guards a lock, beside "Welcome back" and the button "Try again"](../../../../assets/desktop-locked.png)
+
+## Make it yours
+
+**Settings > Appearance** has light and dark themes, wallpapers, bubble shapes and text sizes, and **Make your own
+theme**. **Reduce motion** turns every animation off.
+
+![The same window in the dark theme](../../../../assets/desktop-dark.png)
+
+## Notifications
+
+While the window is in the background, a notification says who wrote, never what. Each contact has one, which counts.

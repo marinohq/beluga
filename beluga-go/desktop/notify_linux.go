@@ -12,7 +12,7 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-//go:embed build/notifyicon.png
+//go:embed build/linux/icons/128.png
 var notifyIcon []byte
 
 // notifier shows notifications over the desktop's own D-Bus interface: Wails' sends no icon there.
