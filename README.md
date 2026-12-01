@@ -239,6 +239,7 @@ rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga
 | [0011](docs/adr/0011-design-rules.md) | Beluga design rules |
 | [0012](docs/adr/0012-protocol-evolution.md) | Protocol evolution through versioned protocol IDs |
 | [0013](docs/adr/0013-encrypted-store-keyed-from-identity.md) | An encrypted SQLite store, keyed from the identity |
+| [0014](docs/adr/0014-account-and-device-keys.md) | One account on several devices: move first, then linked devices (not built) |
 | [0017](docs/adr/0017-encrypted-by-default.md) | New installs are encrypted by default, with the key in the system keyring |
 
 ## Repository Layout
