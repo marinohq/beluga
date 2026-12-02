@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **The website's bar is quieter:** only the section being read has a line under it, a short blue wave, instead of a grey
+  wave under every link.
 - **The website is calmer on phones:** each step of "Follow one message down" has its own small Balu instead of one pinned
   over the words, the depth meter is gone from small screens, and the calf is smaller and keeps to the edge.
 
