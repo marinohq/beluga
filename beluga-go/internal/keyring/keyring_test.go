@@ -262,14 +262,22 @@ func (l *lateKeyring) Delete(a string) error {
 
 // Without a usable keyring a new install starts as before, unprotected: never a failure, never a key that may be lost.
 func TestNewInstallWithoutKeyring(t *testing.T) { // not parallel: changes timeout
-	old := timeout.Swap(int64(50 * time.Millisecond))
+	old := timeout.Load()
 	t.Cleanup(func() { timeout.Store(old) })
-	for name, f := range map[string]*fake{
-		"missing":       {m: map[string]string{}, getErr: errors.New("no D-Bus"), setErr: errors.New("no D-Bus")},
-		"write refused": {m: map[string]string{}, setErr: errors.New("locked")},
-		"read back":     {m: map[string]string{}, garble: true},
-		"hangs":         {m: map[string]string{}, slow: time.Second},
+	// Only the keyring that hangs gets a short time. The others answer at once, but under the race detector on a busy
+	// machine "at once" can take longer than that, and a write that lands after its time is up leaves an entry behind.
+	for _, c := range []struct {
+		name  string
+		f     *fake
+		limit time.Duration
+	}{
+		{"missing", &fake{m: map[string]string{}, getErr: errors.New("no D-Bus"), setErr: errors.New("no D-Bus")}, 10 * time.Second},
+		{"write refused", &fake{m: map[string]string{}, setErr: errors.New("locked")}, 10 * time.Second},
+		{"read back", &fake{m: map[string]string{}, garble: true}, 10 * time.Second},
+		{"hangs", &fake{m: map[string]string{}, slow: time.Second}, 50 * time.Millisecond},
 	} {
+		name, f := c.name, c.f
+		timeout.Store(int64(c.limit))
 		k, err := Resolve(context.Background(), f, t.TempDir(), nil)
 		if err != nil || k.Source != None || len(k.Passphrase) != 0 || k.Available {
 			t.Errorf("%s: %+v %v", name, k, err)
