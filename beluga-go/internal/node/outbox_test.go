@@ -162,16 +162,27 @@ func TestSendChatDuringStalledFlushHonoursContext(t *testing.T) {
 }
 
 // onChat replaces bob's chat handler: on runs for every message before its ACK goes out.
-func onChat(bob *Node, on func(text string)) (streams func() int) {
-	var opened atomic.Int32
+// onChat counts the chat streams bob is opened: all of them, and those that carried a message. A node also tells a
+// contact it just reached its addresses, on a chat stream of their own with no message (addrbook.go); when that one
+// comes depends on the runner's speed.
+func onChat(bob *Node, on func(text string)) (opened, carried func() int) {
+	var all, msgs atomic.Int32
 	bob.host.SetStreamHandler(p2p.ProtoChat, func(raw network.Stream) {
-		opened.Add(1)
+		all.Add(1)
 		s := p2pStream{raw}
 		s.ExtendDeadline()
-		_ = chat.Serve(s, func(_ []byte, msg *wire.ChatMsg) error { on(msg.Text); return nil }, func([]string) {})
+		first := true
+		_ = chat.Serve(s, func(_ []byte, msg *wire.ChatMsg) error {
+			if first {
+				first = false
+				msgs.Add(1)
+			}
+			on(msg.Text)
+			return nil
+		}, func([]string) {})
 		_ = raw.Close()
 	})
-	return func() int { return int(opened.Load()) }
+	return func() int { return int(all.Load()) }, func() int { return int(msgs.Load()) }
 }
 
 func addPending(t *testing.T, n *Node, pub []byte, text string) {
@@ -194,7 +205,7 @@ func TestFlushSendsMessageStoredWhileSending(t *testing.T) {
 	pub := bob.id.PublicKey()
 	var mu sync.Mutex
 	var got []string
-	streams := onChat(bob, func(text string) {
+	_, streams := onChat(bob, func(text string) {
 		mu.Lock()
 		defer mu.Unlock()
 		got = append(got, text)

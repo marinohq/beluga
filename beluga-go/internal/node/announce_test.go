@@ -117,7 +117,7 @@ func TestHintsAreNotRepeated(t *testing.T) {
 	ctx := context.Background()
 	alice, bob := newNode(t), newNode(t)
 	befriend(t, alice, bob)
-	streams := onChat(alice, func(string) {})
+	streams, _ := onChat(alice, func(string) {})
 	if err := bob.host.Connect(ctx, peer.AddrInfo{ID: alice.PeerID()}); err != nil {
 		t.Fatal(err)
 	}
