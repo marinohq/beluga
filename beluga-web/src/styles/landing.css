@@ -3316,6 +3316,81 @@ html:has(.menu:popover-open) {
   font-size: 0.875rem;
   color: var(--ink-muted);
 }
+.get .next {
+  position: relative;
+  max-width: 30rem;
+  margin: 0.8rem 0 0;
+  padding: 0.65rem 2.6rem 0.7rem 0.9rem;
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  scroll-margin-bottom: 6.5rem; /* clear of the dock on small screens */
+}
+.get .next[hidden] {
+  display: none;
+}
+.get .next p {
+  margin: 0;
+}
+.get .next code {
+  display: block;
+  margin: 0.4rem 0 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow-x: auto;
+  user-select: all;
+}
+.get .next a {
+  display: inline-block;
+  margin-top: 0.4rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.next-close {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.next-close:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+.next-close svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .get .next:not([hidden]) {
+    animation: next-in 420ms var(--ease) both;
+  }
+}
+@keyframes next-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
 .get .more {
   display: flex;
   flex-wrap: wrap;

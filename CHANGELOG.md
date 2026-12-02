@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
 - **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
   of the window instead of swimming down from the top edge, under the browser's bar.
+- **The website says what comes after the download:** a small card under the button, with the install step for your
+  system (the command on Linux) and a link to the guide. It can be closed.
 
 ### Fixed
 
