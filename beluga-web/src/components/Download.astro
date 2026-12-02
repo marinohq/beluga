@@ -35,7 +35,13 @@ const systems: System[] = [
   },
   { id: "mac", name: "macOS", choices: [{ id: "mac", label: "", file: release?.mac, hint: "Apple silicon (M1 and later). Not signed yet: macOS asks before the first start" }] },
   { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start" }] },
-  { id: "android", name: "Android", choices: [], note: "No packaged app yet, but you can build it.", guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" } },
+  {
+    id: "android",
+    name: "Android",
+    choices: [{ id: "android", label: "", file: release?.android, hint: "Android 8 and later. Not in a store yet: your phone asks before it installs" }],
+    note: "No packaged app yet, but you can build it.",
+    guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" },
+  },
 ];
 // Our own line drawings, in the stroke of the interface icons (assets/brand/ui-icons).
 const icons: Record<string, string> = {
