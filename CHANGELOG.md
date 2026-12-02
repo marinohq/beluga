@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **The Android app is a fifth of the download:** about 19 MB instead of 106 MB. Releases now carry one APK per
+  processor (`-arm64` for nearly every phone, `-arm` for older 32-bit ones) with a compressed Go core without debug
+  symbols. The website offers the 64-bit one and lets you pick the other.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

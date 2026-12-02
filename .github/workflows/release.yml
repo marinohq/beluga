@@ -175,11 +175,20 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::no ANDROID_KEYSTORE_B64 secret: an unsigned APK can't be installed"; exit 1; fi
           export BELUGA_KEYSTORE="$RUNNER_TEMP/release.p12"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$BELUGA_KEYSTORE"
-          ./gradlew --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
+          ./gradlew --no-daemon assembleRelease -PabiSplits=true -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
           rm -f "$BELUGA_KEYSTORE"
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk "../dist/beluga-android-${VERSION}.apk"
-          "$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)/apksigner" verify --print-certs "../dist/beluga-android-${VERSION}.apk" | grep SHA-256
+          apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)/apksigner"
+          # One APK per processor: arm64 for nearly every phone, arm for older 32-bit ones. Each must carry its own Go
+          # core (Gradle makes an APK for every listed processor, even one the core wasn't built for) and our signature.
+          for pair in arm64-v8a:arm64 armeabi-v7a:arm; do
+            abi=${pair%%:*} name=${pair#*:}
+            out="../dist/beluga-android-${VERSION}-${name}.apk"
+            cp "app/build/outputs/apk/release/app-${abi}-release.apk" "$out"
+            unzip -l "$out" | grep -q "lib/${abi}/libgojni.so" || { echo "::error::$out has no Go core"; exit 1; }
+            "$apksigner" verify --print-certs "$out" | grep SHA-256
+            ls -l "$out"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android

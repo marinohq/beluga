@@ -28,7 +28,7 @@ export function download(box: HTMLElement): void {
   const g = guess(nav.userAgent, nav.userAgentData?.platform ?? nav.platform);
   const os = pick("os", g.os);
   if (os) os.checked = true;
-  const format = g.format && pick("format", g.format);
+  const format = g.format && pick(`format-${g.os}`, g.format);
   if (format) format.checked = true;
 
   function place(): void {
@@ -51,7 +51,7 @@ export function download(box: HTMLElement): void {
       slide(box.querySelector(`.p-${i.value}`), now > was ? 1 : -1);
       hop(i.parentElement?.querySelector("svg"));
       was = now;
-    } else if (i.name === "format") {
+    } else if (i.name.startsWith("format-")) {
       slide(box.querySelector(`.f-${i.value}`), 1);
     }
   });
