@@ -82,6 +82,16 @@ func (f *fake) del(account string) error {
 	return nil
 }
 
+// limit sets the keyring's time limit until the test ends. A short one belongs only around a call that is meant to run out
+// of time: under the race detector on a busy CI runner, a call that answers at once can still take longer than that.
+func limit(t *testing.T, d time.Duration) {
+	t.Helper()
+	old := timeout.Swap(int64(d))
+	t.Cleanup(func() { timeout.Store(old) })
+}
+
+const ample = 10 * time.Second
+
 func saveIdentity(t *testing.T, dir string, pass string) {
 	t.Helper()
 	id, err := identity.Generate()
@@ -185,15 +195,15 @@ func TestUnfinishedProtect(t *testing.T) {
 // A Set that hangs past the timeout and completes later leaves an entry nothing refers to: it can't overwrite the key
 // of a later, successful try, and no later start takes it for a key.
 func TestLateSetIsHarmless(t *testing.T) { // not parallel: changes timeout
-	old := timeout.Swap(int64(30 * time.Millisecond))
-	defer timeout.Store(old)
 	dir := t.TempDir()
 	saveIdentity(t, dir, "")
 	f := &lateKeyring{fake: newFake(), release: make(chan struct{}), done: make(chan struct{})}
+	limit(t, 30*time.Millisecond)
 	if _, err := NewKey(context.Background(), f, dir); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("%v", err)
 	}
 	f.hang.Store(false)
+	limit(t, ample)
 	key, err := NewKey(context.Background(), f, dir) // the user tries again, and it works
 	if err != nil {
 		t.Fatal(err)
@@ -208,9 +218,11 @@ func TestLateSetIsHarmless(t *testing.T) { // not parallel: changes timeout
 
 	dir2 := t.TempDir() // the same for a new install that gave up and started unprotected
 	g := &lateKeyring{fake: newFake(), release: make(chan struct{}), done: make(chan struct{})}
+	limit(t, 30*time.Millisecond)
 	if k, err := Resolve(context.Background(), g, dir2, nil); err != nil || k.Source != None {
 		t.Fatalf("%+v %v", k, err)
 	}
+	limit(t, ample)
 	saveIdentity(t, dir2, "")
 	g.hang.Store(false)
 	close(g.release)
@@ -262,22 +274,19 @@ func (l *lateKeyring) Delete(a string) error {
 
 // Without a usable keyring a new install starts as before, unprotected: never a failure, never a key that may be lost.
 func TestNewInstallWithoutKeyring(t *testing.T) { // not parallel: changes timeout
-	old := timeout.Load()
-	t.Cleanup(func() { timeout.Store(old) })
-	// Only the keyring that hangs gets a short time. The others answer at once, but under the race detector on a busy
-	// machine "at once" can take longer than that, and a write that lands after its time is up leaves an entry behind.
+	// Only the keyring that hangs gets a short time: a write that lands after its time is up leaves an entry behind.
 	for _, c := range []struct {
 		name  string
 		f     *fake
 		limit time.Duration
 	}{
-		{"missing", &fake{m: map[string]string{}, getErr: errors.New("no D-Bus"), setErr: errors.New("no D-Bus")}, 10 * time.Second},
-		{"write refused", &fake{m: map[string]string{}, setErr: errors.New("locked")}, 10 * time.Second},
-		{"read back", &fake{m: map[string]string{}, garble: true}, 10 * time.Second},
+		{"missing", &fake{m: map[string]string{}, getErr: errors.New("no D-Bus"), setErr: errors.New("no D-Bus")}, ample},
+		{"write refused", &fake{m: map[string]string{}, setErr: errors.New("locked")}, ample},
+		{"read back", &fake{m: map[string]string{}, garble: true}, ample},
 		{"hangs", &fake{m: map[string]string{}, slow: time.Second}, 50 * time.Millisecond},
 	} {
 		name, f := c.name, c.f
-		timeout.Store(int64(c.limit))
+		limit(t, c.limit)
 		k, err := Resolve(context.Background(), f, t.TempDir(), nil)
 		if err != nil || k.Source != None || len(k.Passphrase) != 0 || k.Available {
 			t.Errorf("%s: %+v %v", name, k, err)
@@ -345,8 +354,6 @@ func TestUntrustedKeyringStillOpens(t *testing.T) {
 // A locked keyring whose question nobody answers: one question, one time limit for the whole start, and the error that
 // lets an app offer the passphrase.
 func TestUnansweredQuestion(t *testing.T) { // not parallel: changes timeout
-	old := timeout.Swap(int64(300 * time.Millisecond))
-	defer timeout.Store(old)
 	dir := t.TempDir()
 	f := newFake()
 	key, err := NewKey(context.Background(), f, dir)
@@ -354,6 +361,7 @@ func TestUnansweredQuestion(t *testing.T) { // not parallel: changes timeout
 		t.Fatal(err)
 	}
 	saveIdentity(t, dir, string(key))
+	limit(t, 300*time.Millisecond)
 	abs, _ := filepath.Abs(dir)
 	b := &blocked{fake: newFake(), release: make(chan struct{})}
 	defer close(b.release)
@@ -454,8 +462,7 @@ func TestExplicitPassphraseWins(t *testing.T) {
 
 // A protected install whose key is gone doesn't start, and says what helps.
 func TestKeyMissing(t *testing.T) { // not parallel: changes timeout
-	old := timeout.Swap(int64(50 * time.Millisecond))
-	t.Cleanup(func() { timeout.Store(old) })
+	limit(t, 50*time.Millisecond)
 	dir := t.TempDir()
 	saveIdentity(t, dir, "secret")
 	before, _ := os.ReadFile(filepath.Join(dir, "identity.cbor")) //nolint:gosec // test file
@@ -471,6 +478,7 @@ func TestKeyMissing(t *testing.T) { // not parallel: changes timeout
 	if string(before) != string(after) {
 		t.Fatal("the identity file changed")
 	}
+	limit(t, ample)
 	f := newFake()
 	abs, _ := filepath.Abs(dir)
 	f.m[abs] = "secret"
