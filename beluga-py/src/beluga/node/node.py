@@ -1069,12 +1069,14 @@ class Node:
         If that port can't be used right now, an ordinary dial still attaches."""
         try:
             conn: TcpConn = await punch.dial_from(addr, self._port, DIAL_STAGGER * 20)
-        except OSError:
+        except OSError as e:
+            # The relay will then see another port, and hole punching to us can't work.
+            log.debug("attach not from the listen port: %s", type(e).__name__)
             return await self._dial_relay(addr, relay_pub)
         try:
             return await initiate(conn, self.ident, PROTO_RELAY, remote_pub=relay_pub)
         except BaseException:
-            await conn.close()
+            conn.abort()  # from our listen port: keep the pair free for a punch
             raise
 
     async def _dial_relay(self, addr: str, relay_pub: bytes) -> SecureStream:
@@ -1213,7 +1215,10 @@ class Node:
             stream = await respond(conn, self.ident, self._authorize)
         except (HandshakeError, TimeoutError, asyncio.IncompleteReadError, ConnectionError) as e:
             log.debug("inbound handshake failed: %s", type(e).__name__)
-            await conn.close()
+            if isinstance(conn, TcpConn):
+                conn.abort()  # a refused attach from a contact's listen port: keep that pair free
+            else:
+                await conn.close()
             return
         finally:
             self._handshakes -= 1

@@ -110,3 +110,24 @@ async def test_relay_still_works_without_punching(
     await a.send_file("c", src)
     assert a.info()["punched"] == []
     assert (await a.send_chat("c", "chat stays on the relay")).state == "delivered"
+
+
+async def test_a_refused_attach_leaves_the_ports_free(tmp_path: Path) -> None:
+    """c tries every contact as a relay, from its listen port. a, no relay, refuses. That
+    connection must not leave the pair of listen ports in TIME_WAIT: a punch between the two needs
+    exactly that pair, and macOS refuses it for half a minute (CI run 46953450105)."""
+    a = await _node(tmp_path / "a")
+    c = await _node(tmp_path / "c", behind_nat=True)
+    try:
+        await a.add_contact(c.create_invite(), name="c")
+        for _ in range(100):  # c's attach to a was tried, and refused
+            if c._attach is not None and c._attach._retry_at:
+                break
+            await asyncio.sleep(0.05)
+        assert c._attach is not None
+        assert c._attach._retry_at, "c never tried a"
+        conn = await punch.dial_from(f"127.0.0.1:{c._port}", a._port, 2.0)
+        await conn.close()
+    finally:
+        await a.close()
+        await c.close()

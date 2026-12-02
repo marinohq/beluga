@@ -18,6 +18,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **The website is calmer on phones:** each step of "Follow one message down" has its own small Balu instead of one pinned
   over the words, the depth meter is gone from small screens, and the calf is smaller and keeps to the edge.
 
+### Fixed
+
+- **Hole punching in the Python node on macOS:** a contact that refused to relay left the two nodes' ports blocked for
+  about half a minute, so a punch between them failed. A refused connection is now reset.
+
 ## [0.1.0-alpha.1] - 2026-12-02
 
 ### Added

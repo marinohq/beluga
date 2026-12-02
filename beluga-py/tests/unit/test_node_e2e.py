@@ -79,7 +79,8 @@ async def test_non_contact_is_refused(pair: tuple[Node, Node]) -> None:
     a, _ = pair
     stranger = Identity.generate()
     conn = await dial(a.hints[0])
-    with pytest.raises((HandshakeError, asyncio.IncompleteReadError)):
+    # refused: the connection ends, or is reset (a refusal leaves no TIME_WAIT behind)
+    with pytest.raises((HandshakeError, asyncio.IncompleteReadError, ConnectionResetError)):
         await initiate(conn, stranger, PROTO_CHAT, remote_pub=a.ident.public_key)
     await conn.close()
 
