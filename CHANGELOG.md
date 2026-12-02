@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **The website's light theme reaches the bottom:** below the waterline the home page is now sunlit water with dark text
+  in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
+- **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
+  of the window instead of swimming down from the top edge, under the browser's bar.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added
