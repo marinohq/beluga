@@ -13,6 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
   of the window instead of swimming down from the top edge, under the browser's bar.
 
+### Fixed
+
+- **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
+  nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

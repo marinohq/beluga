@@ -139,13 +139,16 @@ body.landing {
 .landing > .snow {
   overflow-x: clip;
 }
-/* Selection reads like light through water: a translucent sky tint that keeps the text's own colour, instead of a
-   hard block. On the daytime surface (light sky) it's a soft signal blue so dark ink stays readable. */
+/* Selection sets the text colour too: kept as it was, grey words and links nearly vanished into the tint. Signal blue
+   under white at night, a pale periwinkle under the ink by day (cyan would vanish into the sky). Solid, so overlapping
+   lines don't stack. */
 ::selection {
-  background: #35647f; /* sky over deep water, solid so overlapping lines don't stack; no color: text keeps its own */
+  background: #2563c9;
+  color: #fff;
 }
-:root[data-theme="light"] .surface ::selection {
-  background: #a3d3fb; /* signal blue over the day sky */
+:root[data-theme="light"] ::selection {
+  background: #a8c6ff;
+  color: var(--belu-abyss);
 }
 /* Drawn scenery and Balu are decoration: selecting the page selects words, not pictures. */
 .sky,
