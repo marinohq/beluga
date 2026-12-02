@@ -12,13 +12,29 @@ android {
         applicationId = "io.github.marinohq.Beluga"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        // The release workflow passes both (-PversionName=0.1.0-alpha.2 -PversionCode=<run number>); a local build is a dev one.
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = findProperty("versionName") as String? ?: "0.1.0-dev"
+    }
+
+    // The release key lives only in the release workflow's secrets (and the maintainer's backup): every update must be
+    // signed with the same key, or phones refuse it. Without BELUGA_KEYSTORE the release build stays unsigned.
+    val keystore = System.getenv("BELUGA_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("BELUGA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BELUGA_KEY_ALIAS")
+                keyPassword = System.getenv("BELUGA_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

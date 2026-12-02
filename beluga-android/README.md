@@ -6,6 +6,11 @@ phone speaks the same API as the desktop app and the CLI.
 
 ## Build and install
 
+Releases carry a signed `beluga-android-<version>.apk` (the release workflow's `android` job: phones only, 64- and 32-bit
+ARM). Its key is in the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`;
+`./gradlew assembleRelease` signs with it when `BELUGA_KEYSTORE` and the passwords are set, and builds unsigned otherwise.
+To build and install your own:
+
 ```sh
 beluga-android/build-core.sh                       # Go core -> app/libs/beluga-core.aar (gomobile, Android NDK)
 cd beluga-android && ./gradlew assembleDebug       # -> app/build/outputs/apk/debug/app-debug.apk
