@@ -13,10 +13,12 @@ export function followMe(pod: HTMLElement): Calf | null {
   if (!calf) return null;
 
   const REST = 84; // how far behind the cursor it stays, so it never lies under what you point at
+  // Its place at the side. In a small window the words fill the width: there it keeps to the very edge.
+  const sideX = () => (innerWidth < 768 ? innerWidth - 22 : innerWidth * 0.84);
   let x = innerWidth * 0.8, y = scrollY - 80; // it comes in from above
   let vx = 0, vy = 0, side = 1, wag = 0;
   // Where to, in the window. Until the cursor moves (or on a touch screen): the right-hand side.
-  let tx = innerWidth * 0.84, ty = innerHeight * 0.5, pointing = false;
+  let tx = sideX(), ty = innerHeight * 0.5, pointing = false;
   let raf = 0, last = 0, breath = 0, next = 0, called = false;
 
   const air = Array.from({ length: 8 }, () => {
@@ -83,11 +85,11 @@ export function followMe(pod: HTMLElement): Calf | null {
   });
   addEventListener("scroll", () => {
     // On a touch screen it goes back to the side: the last tap has nothing to do with what is read now.
-    if (matchMedia("(hover: none)").matches) (tx = innerWidth * 0.84), (ty = innerHeight * 0.5), (pointing = false);
+    if (matchMedia("(hover: none)").matches) (tx = sideX()), (ty = innerHeight * 0.5), (pointing = false);
     wake();
   }, { passive: true });
   addEventListener("resize", () => {
-    if (!pointing) (tx = innerWidth * 0.84), (ty = innerHeight * 0.5);
+    if (!pointing) (tx = sideX()), (ty = innerHeight * 0.5);
     wake();
   });
   wake();
