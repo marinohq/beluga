@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import ipaddress
 import socket
+import struct
 from collections.abc import Awaitable, Callable
 
 DIAL_TIMEOUT = 10.0
@@ -48,6 +49,16 @@ class TcpConn:
         self._writer.close()
         with contextlib.suppress(ConnectionError, OSError):
             await self._writer.wait_closed()
+
+    def abort(self) -> None:
+        """Close with a reset: no TIME_WAIT is left for this pair of addresses. For connections
+        that failed or were refused: a hole punch between the same two listen ports needs that
+        pair, and macOS refuses it while it is in TIME_WAIT (about half a minute)."""
+        sock = self._writer.get_extra_info("socket")
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        self._writer.transport.abort()
 
     @property
     def remote_addr(self) -> str:

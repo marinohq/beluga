@@ -52,6 +52,9 @@ peers run their own Noise handshake through it and the relay forwards only their
 
 - Protocol `/beluga/relay/0.1.0`, Noise IK like any known-contact stream. A node accepts it only when it runs the relay
   service (`beluga run --relay contacts`) and the peer is a contact; otherwise the handshake is refused.
+  A refused or failed handshake ends with a reset (`SO_LINGER` 0), as does an attach that fails on the dialer's side: the
+  attach comes from the dialer's listen port, and a TIME_WAIT left on that pair of ports would block a later hole punch
+  between the same two nodes (macOS refuses the pair for about half a minute).
 - Messages use the app-protocol envelope and framing (§3) with Python-only types:
 
 | t | name | body | direction |
