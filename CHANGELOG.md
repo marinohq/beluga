@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **An Android app to download:** releases now carry a signed APK, and the website's download box offers it to Android
+  phones, like the desktop files to computers.
+
 ### Changed
 
 - **The website's bar is quieter:** only the section being read has a line under it, a short blue wave, instead of a grey

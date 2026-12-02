@@ -13,6 +13,7 @@ export interface Release {
   linux: { appimage?: File; deb?: File; rpm?: File; arch?: File };
   mac?: File;
   windows?: File;
+  android?: File;
 }
 
 interface Asset {
@@ -58,8 +59,9 @@ export async function newest(repoUrl: string): Promise<Release | null> {
         },
         mac: file(/^beluga-desktop-.*-macos-arm64\.tar\.gz$/),
         windows: file(/^beluga-desktop-.*-windows-amd64\.zip$/),
+        android: file(/^beluga-android-.*\.apk$/),
       };
-      if (out.mac || out.windows || Object.values(out.linux).some(Boolean)) return out;
+      if (out.mac || out.windows || out.android || Object.values(out.linux).some(Boolean)) return out;
     }
   } catch (e) {
     console.warn(`[download] no release on the page: ${e instanceof Error ? e.message : e}`);

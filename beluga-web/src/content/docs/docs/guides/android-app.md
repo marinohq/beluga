@@ -5,11 +5,27 @@ sidebar: { order: 2 }
 ---
 
 The Android app holds a whole Go node. There is nothing else to install and no account to make. It needs Android 8 or later
-on a 64-bit ARM phone.
+on an ARM phone (64- or 32-bit, which is nearly every phone).
 
-## Build and install
+## Install
 
-There is no packaged app yet. You need the Android SDK and an NDK, JDK 17 or later, Go, and gomobile:
+Download `beluga-android-<version>.apk` from the [download box on the home page](../../../#download) or from the newest
+[release](https://github.com/marinohq/beluga/releases). Beluga isn't in a store yet, so the first time your phone asks
+whether your browser may install apps. Allow it for this one install.
+
+Every release is signed with the same key, so later versions install over this one and keep your identity. To check that
+the file is ours, its signing certificate's SHA-256 fingerprint is:
+
+```text
+FF:D2:99:97:C8:D0:3A:A5:AF:AE:24:B4:57:A8:E2:07:F3:4A:F9:01:39:91:0A:D0:E8:7B:D0:0C:10:E7:81:E0
+```
+
+(`apksigner verify --print-certs beluga-android-<version>.apk` shows it; `SHA256SUMS` in the release has the file's own
+checksum.)
+
+## Build it yourself
+
+You need the Android SDK and an NDK, JDK 17 or later, Go, and gomobile:
 
 ```sh
 go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest
