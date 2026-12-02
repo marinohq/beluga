@@ -11,6 +11,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
+	ma "github.com/multiformats/go-multiaddr"
 )
 
 func newRelayNode(t *testing.T, cfg Config) *Node {
@@ -92,10 +93,37 @@ func TestRelayRefusesNonContacts(t *testing.T) {
 	befriend(t, r, c)
 	befriend(t, c, s)
 	hint := circuitHint(t, c, r)
+	// C, behind its NAT, asks each new contact for a relay slot, and asking dials it directly. S has none to give, but
+	// a connection opened after onlyThrough would carry the message directly, past the relay this is about.
+	asked(t, c, s)
 	onlyThrough(t, s, c, hint)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if m, err := s.SendChat(ctx, identity.Short(c.id.NodeID()), "let me through"); err != nil || m.State != store.StatePending {
-		t.Fatal("a contacts-only relay carried a stranger's circuit")
+	m, err := s.SendChat(ctx, identity.Short(c.id.NodeID()), "let me through")
+	if err != nil {
+		t.Fatalf("send: %v", err)
 	}
+	conns := s.host.Network().ConnsToPeer(c.host.ID())
+	for _, cn := range conns {
+		if _, err := cn.RemoteMultiaddr().ValueForProtocol(ma.P_CIRCUIT); err == nil {
+			t.Fatal("a contacts-only relay carried a stranger's circuit")
+		}
+	}
+	if m.State != store.StatePending {
+		t.Fatalf("delivered (%s) over %v: S and C were not kept apart", m.State, conns)
+	}
+}
+
+// asked waits until c has asked its contact s for a relay slot and been turned down.
+func asked(t *testing.T, c, s *Node) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		c.mu.Lock()
+		_, done := c.relays.retryAt[s.host.ID()]
+		c.mu.Unlock()
+		if done {
+			return
+		}
+	}
+	t.Fatal("c never asked s for a relay slot")
 }
