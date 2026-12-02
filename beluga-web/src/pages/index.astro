@@ -345,6 +345,7 @@ const faqGroups = [
         <ol class="chapters">
           {chapters.map((c, i) => (
             <li class="chapter" data-ch={i + 1}>
+              <img class="ch-belu" src={c.emote.src} alt="" width="88" height={Math.round((c.emote.height / c.emote.width) * 88)} loading="lazy" />
               <span class="n">{i + 1}</span>
               <h3>{c.title}</h3>
               <p class:list={["state", { planned: !c.today }]}>

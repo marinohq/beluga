@@ -264,17 +264,9 @@ a:hover {
     --depth: 1000;
   }
 }
+/* Small windows: one thing less to look at; the dock already says where you are. */
 @media (max-width: 50rem) {
   .gauge {
-    top: auto;
-    bottom: 0.75rem;
-    right: 0.75rem;
-    translate: none;
-    padding: 0.2rem 0.5rem;
-    border-radius: 0.3rem;
-    background: rgb(6 11 20 / 0.7);
-  }
-  .gauge-track {
     display: none;
   }
 }
@@ -1150,6 +1142,9 @@ main h2 {
   min-height: 72vh;
   max-width: 30rem;
 }
+.ch-belu {
+  display: none;
+}
 .chapter .n {
   font-family: var(--display);
   font-size: 1.1rem;
@@ -1457,33 +1452,25 @@ main h2 {
     max-width: 19rem;
     margin: 0 auto 1.25rem;
   }
-  /* Dive on phones: Balu pinned small at the top, chapters scroll underneath. */
+  /* Dive on phones: no pinned Balu (a small window has no room for one beside the words, and words sliding under
+     it can't be read). Each chapter carries its own small one instead. */
   .dive {
     grid-template-columns: 100%;
   }
   .stage {
-    top: 3.75rem;
-    z-index: 5;
-    height: 24vh;
-    margin-inline: calc(-1 * var(--gutter));
+    display: none;
   }
-  /* A frosted pane, not a solid colour: it hides the chapter text sliding underneath but takes on the water's own
-     shade at every depth (the sea darkens down the page), so there's no band. Faded out at the bottom edge. */
-  .stage::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: rgb(12 30 49 / 0.86); /* close to the water's shade through the dive, so no band either way */
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    mask-image: linear-gradient(to bottom, #000 72%, transparent);
-  }
-  .e img {
-    max-height: 20vh;
+  .ch-belu {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 6.5rem;
+    max-height: 5rem;
+    margin-bottom: 0.75rem;
   }
   .chapter {
-    min-height: 62vh;
+    min-height: auto;
+    padding-block: 2rem;
   }
   .foot-inner {
     flex-direction: column;
@@ -3103,6 +3090,17 @@ html:has(.menu:popover-open) {
   border: 1.5px solid rgb(167 228 253 / 0.8);
   border-radius: 50%;
   opacity: 0;
+}
+/* Small windows: smaller and fainter, so it keeps you company without pulling the eye off the words. */
+@media (max-width: 48rem) {
+  .pod .calf {
+    width: 3rem;
+    height: 3rem;
+    margin: -1.5rem 0 0 -1.5rem;
+  }
+  .pod.swims .calf {
+    opacity: 0.55;
+  }
 }
 @media (prefers-reduced-motion: reduce), print {
   .pod {
