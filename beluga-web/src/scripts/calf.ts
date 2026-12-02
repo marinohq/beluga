@@ -1,17 +1,23 @@
 // Balu's calf follows you down: the cursor, or on a touch screen a place at the side and where you last tapped. It lives in
 // page coordinates, so scrolling leaves it behind and it swims after. No work while it rests, none under reduced motion.
 
-export function followMe(pod: HTMLElement): void {
+export interface Calf {
+  /** It swims up towards this place at the top edge of the window and stays out of sight, until let go from there. */
+  call(x: number): void;
+  release(x: number): void;
+}
+
+export function followMe(pod: HTMLElement): Calf | null {
   const calf = pod.querySelector<HTMLElement>(".calf");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  if (!calf) return;
+  if (!calf) return null;
 
   const REST = 84; // how far behind the cursor it stays, so it never lies under what you point at
   let x = innerWidth * 0.8, y = scrollY - 80; // it comes in from above
   let vx = 0, vy = 0, side = 1, wag = 0;
   // Where to, in the window. Until the cursor moves (or on a touch screen): the right-hand side.
   let tx = innerWidth * 0.84, ty = innerHeight * 0.5, pointing = false;
-  let raf = 0, last = 0, breath = 0, next = 0;
+  let raf = 0, last = 0, breath = 0, next = 0, called = false;
 
   const air = Array.from({ length: 8 }, () => {
     const b = document.createElement("i");
@@ -66,12 +72,12 @@ export function followMe(pod: HTMLElement): void {
   }
 
   addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch") return; // that is scrolling
+    if (e.pointerType === "touch" || called) return; // touch: that is scrolling
     (tx = e.clientX), (ty = e.clientY), (pointing = true);
     wake();
   }, { passive: true });
   addEventListener("click", (e) => {
-    if (!matchMedia("(hover: none)").matches || !e.clientX) return;
+    if (called || !matchMedia("(hover: none)").matches || !e.clientX) return;
     (tx = e.clientX), (ty = e.clientY), (pointing = true);
     wake();
   });
@@ -85,4 +91,20 @@ export function followMe(pod: HTMLElement): void {
     wake();
   });
   wake();
+
+  return {
+    call(at) {
+      called = true;
+      pod.classList.add("called");
+      (tx = at), (ty = -110), (pointing = false);
+      wake();
+    },
+    release(at) {
+      if (!called) return;
+      called = false;
+      pod.classList.remove("called");
+      (x = at), (y = scrollY - 30), (vx = 0), (vy = 160);
+      wake();
+    },
+  };
 }

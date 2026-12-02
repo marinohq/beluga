@@ -44,3 +44,10 @@ Each page has its own Balu emote and is built as a flat `dist/<code>.html`: 400,
 504. GitHub Pages and Codeberg Pages only use `404.html`. The others are there for hosts that let you map status codes
 (nginx `error_page 503 /503.html;`, Caddy `handle_errors`, Apache `ErrorDocument`). To add one, copy an existing
 page, change `errorCode`, the copy and the emote. Error pages are excluded from search and marked `noindex`.
+
+## Download button
+
+`src/lib/release.ts` reads the newest GitHub release while the site is built (`src/components/Download.astro` shows it), so a
+visitor's browser asks nobody else. Without a release or a network the button offers the build from source. To try it
+with made-up releases, point `BELUGA_RELEASES` at a JSON file shaped like GitHub's release list:
+`BELUGA_RELEASES=releases.json pnpm build`. Publishing a release rebuilds the site (`.github/workflows/release.yml`).

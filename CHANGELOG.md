@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **A new bar on the website:** it marks the section being read, shows how far down the page is, makes room while reading,
+  and brings the download along; on small screens a dock keeps the sections within reach. The roadmap line now ends at the
+  last finished step.
+- **A download button on the website** that guesses the visitor's system, with the Linux packages to choose from. It reads the
+  newest release when the site is built, so a visitor's browser asks nobody else; a release rebuilds the site.
 - **Linux packages of the desktop app**: deb, rpm, Arch and AppImage, with the node and the command line in them, a menu
   entry and icons; and a guide to the app with pictures in the docs.
 - **Balu's calf on the website** swims after the cursor, or after you as you scroll on a phone; off under reduced motion.

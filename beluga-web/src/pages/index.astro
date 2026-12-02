@@ -4,6 +4,7 @@
 // Static: no framework, no analytics, no third-party requests. Motion is CSS scroll-driven animation (Baseline since
 // Oct 2026) with a small IntersectionObserver fallback; the only other script copies the build command.
 // Every claim must match PRIVACY.md and docs/threat-model.md; unbuilt features say "Planned".
+import Download from "../components/Download.astro";
 import Logo from "../components/Logo.astro";
 import ThemeSelect from "../components/ThemeSelect.astro";
 import { Icon } from "@astrojs/starlight/components";
@@ -189,10 +190,18 @@ const faqGroups = [
       <nav class="links" aria-label="Main">
         <a href="#dive">How it works</a>
         <a href="#privacy">Privacy</a>
+        <a href="#status">Status</a>
+        <a href="#faq">Questions</a>
         <a href={to("docs/")}>Docs</a>
-        <a class="icon-link" href={repoUrl} aria-label="Source code"><Icon name="github" size="1.2rem" /></a>
+        <span class="lane" aria-hidden="true">
+          <svg viewBox="0 0 400 8" preserveAspectRatio="none"><path d={"M-10 4" + " q5 -4.5 10 0 t10 0".repeat(21)}></path></svg>
+          <span class="swell"></span>
+        </span>
+        <span class="lane-calf" aria-hidden="true"><img src={calf.src} width="32" height="32" alt="" /></span>
       </nav>
+      <a class="icon-link" href={repoUrl} aria-label="Source code"><Icon name="github" size="1.2rem" /></a>
       <ThemeSelect />
+      <a class="nav-get" href="#download">Download</a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Open menu">
         <span></span><span></span>
       </button>
@@ -224,6 +233,15 @@ const faqGroups = [
         </div>
       </div>
     </header>
+
+    <nav class="dock" aria-label="Sections">
+      <span class="blob" aria-hidden="true"></span>
+      <a href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2v11.2M7.2 11.1l4.8 4.9 4.8-4.9M5 20h14"></path></svg>Get it</a>
+      <a href="#dive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.6c3-3.2 6 3.2 9 0s6 3.2 9 0M3 15.4c3-3.2 6 3.2 9 0s6 3.2 9 0"></path></svg>How</a>
+      <a href="#privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 11h11.6v9H6.2zM8.6 11V7.9a3.4 3.4 0 0 1 6.8 0V11"></path></svg>Privacy</a>
+      <a href="#faq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.8 9a3.2 3.2 0 1 1 4.4 3c-.9.4-1.2 1-1.2 2.2M12 18.2v.1"></path></svg>FAQ</a>
+      <a href={to("docs/")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8h8l3.6 3.8v12.6H6.2zM9.2 12h5.6M9.2 15.8h4"></path></svg>Docs</a>
+    </nav>
 
     <main id="main">
       <!-- Surface -->
@@ -257,12 +275,7 @@ const faqGroups = [
             Beluga sends your messages and files straight from your device to your contacts' devices. There's no account
             to make and no company server in between.
           </p>
-          <div class="actions">
-            <a class="btn" href={to("docs/start/introduction/")}>
-              <span class="label">Read the docs</span><span class="blob" aria-hidden="true"></span>
-            </a>
-            <a class="text-link" href="#dive">See how a message travels</a>
-          </div>
+          <Download repoUrl={repoUrl} base={base} />
           <p class="fine">A university research project. It works, it hasn't been audited, and the docs say exactly what that means.</p>
         </div>
         <div class="surface-art" aria-hidden="true">
@@ -485,7 +498,7 @@ const faqGroups = [
       </section>
 
       <!-- Questions -->
-      <section class="faq">
+      <section id="faq" class="faq">
         <h2>Questions</h2>
         <div class="faq-groups">
           {faqGroups.map((g) => (
@@ -619,6 +632,7 @@ const faqGroups = [
 
     <script>
       import { followMe } from "../scripts/calf";
+      import { navbar } from "../scripts/navbar";
       import { rippleMenu } from "../scripts/menu-close";
       // Copy the build command. The button and its toast use the same word.
       document.querySelectorAll<HTMLButtonElement>("button[data-copy]").forEach((btn) => {
@@ -701,7 +715,7 @@ const faqGroups = [
       // (the full-screen sheet would otherwise stay open over the desktop nav).
       const menu = document.getElementById("menu");
       if (menu) rippleMenu(menu, document.querySelectorAll('[popovertarget="menu"]'), { links: true });
-      matchMedia("(min-width: 40.01rem)").addEventListener("change", (e) => {
+      matchMedia("(min-width: 60.01rem)").addEventListener("change", (e) => {
         if (e.matches && menu?.matches(":popover-open")) menu.hidePopover();
       });
 
@@ -725,7 +739,7 @@ const faqGroups = [
         }
       };
       const pod = document.querySelector<HTMLElement>(".pod");
-      if (pod) followMe(pod);
+      navbar(document.querySelector<HTMLElement>(".nav")!, document.querySelector<HTMLElement>(".dock")!, pod ? followMe(pod) : null);
 
       // Fish eyes follow the cursor (mouse and pen only; touch keeps the resting gaze). Each entry is an SVG, where
       // its eye sits inside it (fractions of the box), and how far the pupil may move in SVG units.

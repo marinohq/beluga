@@ -166,6 +166,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: write # to start pages.yml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -185,6 +186,10 @@ jobs:
           flags=(--generate-notes --verify-tag)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" dist/* --title "Beluga $GITHUB_REF_NAME" "${flags[@]}"
+      - name: Rebuild the website, whose download button reads the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
 
   pypi:
     # Opt-in: set the repository variable PUBLISH_PYPI to "true" once trusted publishing is configured on PyPI for
