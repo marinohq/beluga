@@ -344,27 +344,23 @@ a:hover {
   overflow: hidden;
   pointer-events: none;
 }
+/* Only the section being read gets a line: a short wave in the brand blue, under its link. A wave under every link read
+   as noise (like a spell-checker's), so the rest of the water stays out of sight. */
 .lane svg {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  height: 8px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  opacity: 0.28;
+  display: none;
 }
 .lane .swell {
   position: absolute;
-  inset: 2.5px auto auto 0;
-  width: 1px;
-  height: 3px;
-  border-radius: 3px;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 8px;
   background: var(--belu-signal);
-  transform-origin: 0 50%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='8'%3E%3Cpath d='M0 4q5-4.5 10 0t10 0' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+    repeat-x 0 0 / 20px 8px;
   opacity: 0;
   transition:
     transform 560ms cubic-bezier(0.3, 1.25, 0.5, 1),
+    width 560ms cubic-bezier(0.3, 1.25, 0.5, 1),
     opacity 200ms ease;
 }
 .lane-calf {

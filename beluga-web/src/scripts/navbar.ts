@@ -35,7 +35,12 @@ export function navbar(nav: HTMLElement, dock: HTMLElement, calf: Calf | null): 
     }
     const a = links.find((x) => x.ariaCurrent);
     swell.style.opacity = a ? "1" : "0";
-    if (a?.offsetWidth) swell.style.transform = `translateX(${a.offsetLeft + 12}px) scaleX(${a.offsetWidth - 24})`;
+    if (a?.offsetWidth) {
+      // Sized by width, not scaled (a scaled wave is stretched), in whole waves so both ends match, centred on the link.
+      const w = Math.max(20, Math.floor((a.offsetWidth - 20) / 20) * 20);
+      swell.style.width = `${w}px`;
+      swell.style.transform = `translateX(${a.offsetLeft + (a.offsetWidth - w) / 2}px)`;
+    }
     const d = docked.find((x) => x.ariaCurrent);
     blob.style.opacity = d ? "1" : "0";
     if (d?.offsetWidth) (blob.style.width = `${d.offsetWidth}px`), (blob.style.transform = `translateX(${d.offsetLeft}px)`);
