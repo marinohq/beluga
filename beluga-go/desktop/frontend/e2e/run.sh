@@ -81,14 +81,36 @@ start_app() {
     pids="$pids $!"
     retry 50 test -S "$dir_/api.sock" || { echo "no socket in $dir_" >&2; return 1; }
   fi
-  port=$(pick_port)
-  WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
-    --settings "$dir_.desktop.toml" \
-    --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
-    --node-arg=--upnp=false 2>"$dir_.app.log" &
-  app_pid=$!; pids="$pids $app_pid"
-  app_url="http://localhost:$port"
-  retry 100 curl -fs "$app_url/" >/dev/null || { echo "the app for $2 didn't start" >&2; return 1; }
+  # The ports are in Linux's ephemeral range, so one may be taken by an outgoing connection: then the app exits,
+  # and it is started again on another port.
+  tries_=3
+  while :; do
+    port=$(pick_port)
+    WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
+      --settings "$dir_.desktop.toml" \
+      --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
+      --node-arg=--upnp=false 2>>"$dir_.app.log" &
+    app_pid=$!; pids="$pids $app_pid"
+    app_url="http://localhost:$port"
+    up_=0; wait_app "$app_pid" "$app_url" || up_=$?
+    [ "$up_" -eq 0 ] && return 0
+    tries_=$((tries_ - 1))
+    if [ "$up_" -eq 1 ] || [ "$tries_" -eq 0 ]; then break; fi
+    echo "   the app for $2 exited (port $port taken?), trying another port" >&2
+  done
+  echo "the app for $2 didn't start; its log:" >&2
+  tail -n 30 "$dir_.app.log" >&2
+  return 1
+}
+# wait_app PID URL: 0 once the app answers, 2 as soon as it has exited, 1 if it runs but doesn't answer in 20 s.
+wait_app() {
+  n_=100
+  while [ "$n_" -gt 0 ]; do
+    if curl -fs "$2/" >/dev/null; then return 0; fi
+    kill -0 "$1" 2>/dev/null || return 2
+    n_=$((n_ - 1)); sleep 0.2
+  done
+  return 1
 }
 # stop_app IMPL WHO PID: quit the app and check what happened to its node.
 stop_app() {
