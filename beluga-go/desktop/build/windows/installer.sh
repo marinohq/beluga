@@ -6,7 +6,10 @@ set -eu
 exe=$1 out=$2 version=${3:-0.0.1}
 case $exe in /*) ;; *) exe=$PWD/$exe ;; esac
 case $out in /*) ;; *) out=$PWD/$out ;; esac
-cd "$(dirname "$0")/nsis"
+cd "$(dirname "$0")"
+# The installer's icon is made from the app icon at build time, like the app's (never committed).
+[ -f icon.ico ] || wails3 generate icons -input ../appicon.png -windowsfilename icon.ico
+cd nsis
 if ! command -v makensis >/dev/null 2>&1; then
 	choco install nsis -y --no-progress >/dev/null
 	PATH="$PATH:/c/Program Files (x86)/NSIS"
