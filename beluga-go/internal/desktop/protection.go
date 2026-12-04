@@ -25,6 +25,26 @@ type ProtectResult struct {
 	Unchanged       bool   `json:"unchanged,omitempty"` // the node itself answered that nothing changed
 }
 
+// UnlockResult answers starting the node with a passphrase. Locked: that passphrase doesn't open the data, which the
+// page tells apart from other failures by this flag, never by the words of Message.
+type UnlockResult struct {
+	OK      bool   `json:"ok"`
+	Locked  bool   `json:"locked,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// Unlocked turns the outcome of starting with a passphrase into an UnlockResult.
+func Unlocked(err error) UnlockResult {
+	switch {
+	case err == nil:
+		return UnlockResult{OK: true}
+	case errors.Is(err, client.ErrKey):
+		return UnlockResult{Locked: true, Message: "That passphrase doesn't open your data."}
+	default:
+		return UnlockResult{Message: client.Clean(err.Error(), false)}
+	}
+}
+
 // Protect encrypts the node's data with a key in the keyring, or with passphrase if it isn't "".
 func (s *Service) Protect(passphrase string) ProtectResult {
 	params := map[string]any{}

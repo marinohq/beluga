@@ -136,12 +136,8 @@ class Beluga(private val context: Context) {
         val first = _state.value.history[short]?.firstOrNull() ?: return
         val (list, more) = page(short, first.id)
         _state.update { s ->
-            val have = s.history[short] ?: emptyList()
-            val ids = have.mapTo(HashSet()) { it.id }
-            s.copy(
-                history = s.history + (short to list.filterNot { it.id in ids } + have),
-                older = if (more) s.older + short else s.older - short,
-            )
+            val joined = withOlder(s.history[short] ?: emptyList(), first.id, list) ?: return@update s
+            s.copy(history = s.history + (short to joined), older = if (more) s.older + short else s.older - short)
         }
     }
 

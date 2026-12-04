@@ -22,12 +22,9 @@ import (
 // sends it HINTS, which have the local ones too (identify tells everyone, so it leaves those out; p2p.announced). So
 // a contact whose IP or port changed stays reachable after either node restarts. Only contacts are recorded, and the
 // addresses come from the contact itself over its own authenticated connection, never from a third party.
-func (n *Node) runAddressBook(ctx context.Context) {
-	sub, err := n.host.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted))
-	if err != nil {
-		slog.Debug("identify events unavailable", "err", err)
-		return
-	}
+//
+// sub is subscribed before New returns: one made here, in the goroutine, could miss a connection made at once.
+func (n *Node) runAddressBook(ctx context.Context, sub event.Subscription) {
 	defer func() { _ = sub.Close() }()
 	for {
 		select {
