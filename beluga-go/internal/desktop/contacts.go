@@ -3,6 +3,8 @@ package desktop
 import (
 	"encoding/base64"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -131,7 +133,13 @@ func (s *Service) RemoveContact(short string) error {
 	if !shortRe.MatchString(short) {
 		return errors.New("not a contact ID")
 	}
-	return s.API.Call("contact.remove", map[string]any{"contact": short}, nil)
+	if err := s.API.Call("contact.remove", map[string]any{"contact": short}, nil); err != nil {
+		return err
+	}
+	if s.SentDir != "" { // the copies of what was sent to them go with the conversation
+		_ = os.RemoveAll(filepath.Join(s.SentDir, short))
+	}
+	return nil
 }
 
 // checkName applies the spec's name rule (app-protocol: 0–64 UTF-8 bytes, no control or bidi formatting characters)

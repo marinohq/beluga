@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -62,7 +63,7 @@ func run(args []string) error {
 		return err
 	}
 	b := &Beluga{
-		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings},
+		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings, SentDir: filepath.Join(*data, "sent")},
 		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs},
 	}
 	defer b.close()

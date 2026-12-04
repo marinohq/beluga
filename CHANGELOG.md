@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
+  videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
+  picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
+  orientation. A photo that looks damaged isn't sent. The copies live in the node's data folder and go when you
+  remove the contact.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

@@ -78,6 +78,8 @@ type Service struct {
 	OpenFolder func(path string) error
 	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
 	SettingsPath string
+	// SentDir holds the cleaned copies of photos and videos sent (SendFiles); "" sends them as they are.
+	SentDir string
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
