@@ -40,6 +40,16 @@ data class Message(
     }
 }
 
+/**
+ * The conversation with an older page in front, or null if the page no longer fits: it was asked for the messages
+ * before [anchor], and the conversation was loaded again meanwhile, so joining them could leave a gap.
+ */
+fun withOlder(have: List<Message>, anchor: String, older: List<Message>): List<Message>? {
+    if (have.firstOrNull()?.id != anchor) return null
+    val ids = have.mapTo(HashSet()) { it.id }
+    return older.filterNot { it.id in ids } + have
+}
+
 /** A message's time is another person's clock. What is beyond the year 9999 can't be shown as a date everywhere. */
 fun boundTime(ms: Long): Long = ms.coerceIn(0, 253402300799999)
 
