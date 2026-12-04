@@ -23,3 +23,6 @@ class MsgType(IntEnum):
     SHARE_ENTRIES = 33
     SHARE_READ = 34
     SHARE_ERROR = 35
+    PROFILE = 40
+    PICTURE_GET = 41
+    PICTURE = 42
