@@ -8,7 +8,11 @@ case $exe in /*) ;; *) exe=$PWD/$exe ;; esac
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 cd "$(dirname "$0")"
 # The installer's icon is made from the app icon at build time, like the app's (never committed).
-[ -f icon.ico ] || wails3 generate icons -input ../appicon.png -windowsfilename icon.ico
+if [ ! -f icon.ico ]; then
+	mac=$(mktemp -d)
+	wails3 generate icons -input ../appicon.png -windowsfilename icon.ico -macfilename "$mac/icon.icns"
+	rm -rf "$mac"
+fi
 cd nsis
 if ! command -v makensis >/dev/null 2>&1; then
 	choco install nsis -y --no-progress >/dev/null
