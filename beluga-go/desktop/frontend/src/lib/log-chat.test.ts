@@ -51,6 +51,9 @@ describe("conversation log state", () => {
     expect(actionsFor(m("1"))).toEqual({ reply: true, react: true, edit: true, deleteBoth: true });
     expect(actionsFor(m("1", { outgoing: false }))).toMatchObject({ edit: false, deleteBoth: false, react: true });
     expect(actionsFor(m("1", { sticker: { pack: 0, index: 1 } })).edit).toBe(false);
+    const file = { name: "map.png", size: 1, transfer: "t" };
+    expect(actionsFor(m("1", { file } as Partial<Message>))).toEqual({ reply: true, react: true, edit: false, deleteBoth: true });
+    expect(quoteOf([m("1", { file } as Partial<Message>)], "1")).toEqual({ who: "you", text: "map.png" });
     expect(actionsFor(m("1", { deleted: true }))).toEqual({ reply: false, react: false, edit: false, deleteBoth: false });
     expect(actionsFor(m("1"), true)).toEqual({ reply: true, react: false, edit: false, deleteBoth: false });
   });

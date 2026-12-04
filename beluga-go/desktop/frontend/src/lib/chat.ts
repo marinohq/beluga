@@ -422,7 +422,7 @@ export function preview(m: Message): string {
 export function actionsFor(m: Message, tooOld = false): { reply: boolean; react: boolean; edit: boolean; deleteBoth: boolean } {
   const live = !m.deleted && m.state !== "sending";
   return {
-    reply: live && !m.file,
+    reply: live,
     react: live && !tooOld,
     edit: live && !tooOld && m.outgoing && !m.file && !m.sticker,
     deleteBoth: live && !tooOld && m.outgoing,
