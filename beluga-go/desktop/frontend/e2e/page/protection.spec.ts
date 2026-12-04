@@ -202,7 +202,7 @@ test("locked messages: try again, a passphrase, and the way back in", async ({ p
   await expect(page.getByRole("navigation", { name: "Contacts" })).toContainText("Bob");
   expect(await drive(page, (s) => s.unlockCalls)).toEqual([undefined, "wrong words here", "wrong words here", "three calm whales"]);
   expect(await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("three calm");
-  expect(await at_(page)).not.toBe("BODY");
+  await expect.poll(() => at_(page)).not.toBe("BODY"); // the keyboard moves a frame later
   // Without the binding there is no "Try again", only the explanation.
   const p = await page.context().newPage();
   await open(p, "key_missing", { protect: false });
