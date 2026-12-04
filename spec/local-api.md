@@ -33,7 +33,7 @@ Default data directories (override with `--data`):
 |--------|--------|--------|
 | `node.info` | none | `{impl, name, portrait, picture, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below, and `protection`, `keyring_available`, `backup_made` ("Protection"). `name` is this node's display name, "" when unset |
 | `profile.set` | `{name}` | `{name}`; sets the display name, sent to new contacts (app-protocol §5.1) and to every contact (§5.5); 0–64 bytes, no control or bidi formatting characters; "" clears it |
-| `profile.picture` | `{portrait}` or `{path}` | `{portrait, picture}`; sets the profile picture (§5.5): `portrait` a drawn Balu (`<pose>-<digit>`, "" for none), or `path` a JPEG, PNG or GIF file of the user's, made into a 256×256 picture without its metadata. Contacts get it when they connect |
+| `profile.picture` | `{portrait}` or `{path}` | `{portrait, picture}`; sets the profile picture (§5.5): `portrait` a drawn Balu (`<pose>-<digit>`, "" for none), or `path` (Go node only) a JPEG, PNG or GIF file of the user's, made into a 256×256 picture without its metadata. Contacts get it when they connect |
 | `picture.get` | `{picture}` | `{data: base64}`; a profile picture by its hex hash: this node's or a contact's |
 | `invite.create` | `{ttl_s?: int, max_hints?: int}` (ttl 60 to 2592000, default 86400; max_hints 1 to 16, default all) | `{uri}`. Addresses are ranked best first, so `max_hints` keeps the best ones: a QR code needs a short invite |
 | `contact.add` | `{uri, name?}` | `Contact` |

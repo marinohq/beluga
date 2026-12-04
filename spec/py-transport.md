@@ -14,7 +14,7 @@ hello    = "BLG0" ‖ pattern:u8 (1 = XX, 2 = IK) ‖ proto_len:u8 ‖ proto (AS
 prologue = "beluga-py/0" ‖ hello
 ```
 
-  `proto` is one of the app protocol IDs (`/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0`).
+  `proto` is one of the app protocol IDs (`/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0`, `/beluga/profile/0.1.0`).
   The hello is bound into the handshake through the prologue, so changing it in transit breaks the handshake.
 - **Identity payload:** the handshake message that carries a side's static key also carries CBOR `{0: ed25519_pub}`
   (XX: responder in message 2, initiator in message 3; IK: initiator in message 1). The receiver maps the Ed25519 key
