@@ -7,7 +7,7 @@ Applies to both implementations.
 - **Compare secrets in constant time:** Go `subtle.ConstantTimeCompare`; Python `hmac.compare_digest`.
 - **Never log** keys, plaintext, pair secrets, invite links, or peer IPs above `debug`. Redact by default.
 - **Metadata:** every encrypted frame is padded to a bucket (see `spec/app-protocol.md`). Do not add plaintext fields to headers.
-- **Zero telemetry.** No analytics, crash reporting or third-party endpoints. No default relays operated by third parties.
+- **Zero telemetry.** No analytics, crash reporting or third-party endpoints. No default relays operated by third parties; Tor is used only as an untrusted transport (ADR 0018).
 - **Parsing:** treat every inbound byte as hostile. Enforce length limits before allocating, and fuzz all decoders.
 - **Keys at rest** are encrypted (Argon2id → key, ChaCha20-Poly1305; identity file v2, `spec/app-protocol.md` §1.1)
   and stored with file mode `0600` (on Windows, which has no file modes, the files are private through the ACL of

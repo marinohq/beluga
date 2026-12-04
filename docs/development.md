@@ -34,7 +34,9 @@ uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon a
 ## Guardrails
 
 - **App-protocol changes are atomic:** `spec/app-protocol.md` + `spec/vectors/` + `beluga-go` + `beluga-py` in the same change.
-- **No dedicated infrastructure** (§1.3): no servers, no default third-party relays. Relay service is opt-in for volunteer peers.
+- **No dedicated infrastructure** (§1.3): no servers, no default third-party relays. Relays are contacts (ADR 0005).
+  The one outside network allowed is Tor, as an untrusted transport for reaching people on other networks (ADR 0018).
+- **Users configure nothing; ease of use, privacy and security come first:** [`docs/standards/product.md`](standards/product.md).
 - **No custom crypto, no telemetry.**
 - **tailcat** is a benchmark baseline only (`-tags tailcat`), never part of a node. See ADR 0002.
 - Never log keys, plaintext, invites or peer IPs.
