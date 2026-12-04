@@ -586,8 +586,8 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 /* A message's menu button sits in a strip of its own beside the bubble, inside the message's box: it covers no text.
    Shown under the pointer, and to the keyboard once focus is in the list (the list takes focus first, so Tab then
    reaches every message's menu). */
-.msg { position: relative; padding-inline-end: 2.6rem; }
-.msg.out { padding-inline-end: 0; padding-inline-start: 2.6rem; }
+.log .msg { position: relative; padding-inline-end: 2.6rem; }
+.log .msg.out { padding-inline-end: 0; padding-inline-start: 2.6rem; }
 .msg-actions { position: absolute; top: 0; inset-inline-end: 0; visibility: hidden; }
 .msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: 0; }
 .msg:hover .msg-actions, .msg:focus-within .msg-actions, .log-scroll:focus-within .msg-actions { visibility: visible; }
