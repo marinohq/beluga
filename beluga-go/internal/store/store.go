@@ -48,7 +48,7 @@ type Contact struct {
 	Portrait       string `json:"portrait,omitempty"`
 	Picture        string `json:"picture,omitempty"`
 	ProfileVersion uint64 `json:"profile_version,omitempty"`
-	// Lamport is the conversation's counter (spec §5.5); ReadL how far the contact said it read (READ).
+	// Lamport is the conversation's counter (spec §5.6); ReadL how far the contact said it read (READ).
 	Lamport uint64 `json:"lamport,omitempty"`
 	ReadL   uint64 `json:"read_l,omitempty"`
 }

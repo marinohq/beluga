@@ -92,7 +92,7 @@ func hashFile(f *os.File) (uint64, []byte, error) {
 	return uint64(n), h.Sum(nil), nil //nolint:gosec // io.Copy never returns a negative count
 }
 
-// SendFile offers path under id, the conversation item's ID (§5.5: both sides' items share it), and serves chunk
+// SendFile offers path under id, the conversation item's ID (§5.6: both sides' items share it), and serves chunk
 // requests until the receiver reports its result. A nil id picks a random one.
 func SendFile(rw io.ReadWriter, id []byte, path string, progress Progress) (*wire.FileOffer, error) {
 	name := filepath.Base(path)

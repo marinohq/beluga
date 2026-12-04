@@ -1119,7 +1119,7 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	s.ExtendDeadline()
 	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
 	// is done: "delivered" means recorded. It takes the offer's file_id, as the sender's item does, so reactions and
-	// replies can name it (app-protocol §5.5); an ID that is already taken here gets a fresh one instead, and that
+	// replies can name it (app-protocol §5.6); an ID that is already taken here gets a fresh one instead, and that
 	// file just can't be named.
 	id := bytes.Clone(offer.FileID)
 	if _, err := n.store.GetMessage(n.life, pub, id); !errors.Is(err, store.ErrNoMessage) {
