@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
 - **Choose your picture on Android:** Settings offers the eight Balus in seven colours and **Use a photo** (the system
   photo picker, no permission); contacts' own pictures and Balus show in the list and the chat.
+- **Choose your picture in the desktop app:** **Settings > You** offers the eight Balus in seven colours and **Use a
+  photo…**; contacts' own pictures and Balus show in the list and the conversation, and change as soon as they do.
 - **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
   other networks can reach you without a firewall question on first start.
 - **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
