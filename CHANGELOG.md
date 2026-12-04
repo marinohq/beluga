@@ -6,19 +6,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed
-
-- **The website's light theme reaches the bottom:** below the waterline the home page is now sunlit water with dark text
-  in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
-- **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
-  of the window instead of swimming down from the top edge, under the browser's bar.
-- **The website says what comes after the download:** a small card under the button, with the install step for your
-  system (the command on Linux) and a link to the guide. It can be closed.
-
-### Fixed
-
-- **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
-  nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
 ### Added
 
 - **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
@@ -34,11 +21,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **The website's light theme reaches the bottom:** below the waterline the home page is now sunlit water with dark text
+  in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
+- **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
+  of the window instead of swimming down from the top edge, under the browser's bar.
+- **The website says what comes after the download:** a small card under the button, with the install step for your
+  system (the command on Linux) and a link to the guide. It can be closed.
 - **The Android app is a fifth of the download:** about 19 MB instead of 106 MB. Releases now carry one APK per
   processor (`-arm64` for nearly every phone, `-arm` for older 32-bit ones) with a compressed Go core without debug
   symbols. The website offers the 64-bit one and lets you pick the other.
 - **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
   start beside it. On Windows a release is a single `.exe`, or an installer.
+
+### Fixed
+
+- **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
+  nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
 
 ### Security
 
