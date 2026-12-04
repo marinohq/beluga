@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   like a message, and backups carry them. New local API methods: `chat.react`, `chat.edit`, `receipts.get` and
   `receipts.set`, plus `reply_to` and `sticker` for `chat.send` and `for: "both"` for `chat.delete`.
   work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
+- **The Python node speaks chat 0.3:** it sends replies and stickers, and reactions, edits, deletes for both and read
+  receipts, over the local API (`chat.react`, `chat.edit`, `chat.delete` with `for: "both"`, `receipts.get`,
+  `receipts.set`). A contact that only knows 0.2 still gets the messages: a reply without its quote, a sticker as
+  "[sticker]"; the events can't reach it, and clients hear `chat.too_old`.
 - **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
   videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
   picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
