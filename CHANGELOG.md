@@ -61,6 +61,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The website's fish, calf and bar:** scrolling back up turned the school of fish out of view instead of round (all
+  but one fish vanished); Balu's calf was dragged along flat by the window and now swims after it; and the bar at the
+  top is solid, so the page no longer shows through it while it scrolls.
 - **Messages written during a network cut go soon after it ends:** each message sent while a contact couldn't be reached
   counted as a failed retry, so a few dozen of them pushed the next try out to 15 minutes. Only the outbox's own retries
   back off now, and when a node's own addresses change (its network comes back, or it joins another) every contact

@@ -316,7 +316,7 @@ a:hover {
 }
 @keyframes nav-solid {
   to {
-    background: rgb(var(--veil) / 0.95);
+    background: rgb(var(--veil)); /* solid: what scrolls under it doesn't show through */
     color: var(--on-water);
   }
 }
@@ -2449,16 +2449,15 @@ html:has(.menu:popover-open) {
 }
 /* Each fish turns on the spot; .back is set by the script when you scroll up, so the school faces the way it moves. */
 .school use {
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: 15px 8px; /* the middle of one fish (30 by 16), in its own group's units */
   transition: scale 450ms cubic-bezier(0.45, 0, 0.25, 1);
 }
 .school.back use {
   scale: -1 1;
 }
-.school use:nth-of-type(3n + 1) { transition-delay: 0ms; }
-.school use:nth-of-type(3n + 2) { transition-delay: 70ms; }
-.school use:nth-of-type(3n) { transition-delay: 140ms; }
+.school > g:nth-of-type(3n + 1) use { transition-delay: 0ms; }
+.school > g:nth-of-type(3n + 2) use { transition-delay: 70ms; }
+.school > g:nth-of-type(3n) use { transition-delay: 140ms; }
 
 /* Marine snow: covers the page below the surface (faded in under the waves). Two layers drift at different
    speeds as you scroll, for depth. */

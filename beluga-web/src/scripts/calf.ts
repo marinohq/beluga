@@ -45,7 +45,14 @@ export function followMe(pod: HTMLElement): Calf | null {
     // browser's own bar above it, and above the dock. Only where it's going (the cursor) can take it higher or lower.
     if (!called) {
       const top = scrollY + Math.min(ty, innerHeight * 0.35), bottom = scrollY + Math.max(ty, innerHeight * 0.8);
+      const was = y;
       y = Math.max(top, Math.min(bottom, y));
+      // Held in by the window, it swims along instead of being dragged flat: the push becomes its speed, so it tilts,
+      // wags and breathes the way the window goes.
+      if (y !== was) {
+        const push = Math.max(-620, Math.min(620, (y - was) / dt));
+        vy += (push - vy) * (1 - Math.exp(-dt * 12));
+      }
     }
 
     let dx = tx - x, dy = ty + scrollY - y;
