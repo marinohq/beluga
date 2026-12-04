@@ -12,6 +12,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
   256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on
   pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
+- **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
+  other networks can reach you without a firewall question on first start.
+- **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
+  a contact, and dials it from its IPv6 listener, so two contacts with IPv6 connect directly more often.
+- **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
+  its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
+  hardware address are never announced.
+- **Contacts reach you over IPv6:** the Go node listens on IPv6 as well as IPv4, and invites list a public IPv6 address
+  right after a public IPv4 one. Phones on mobile data and many homes have a public IPv6 address but no public IPv4
+  one, so more people on different networks connect directly, with nothing to set up.
+
+### Changed
+
+- **The website's light theme reaches the bottom:** below the waterline the home page is now sunlit water with dark text
+  in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
+- **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
+  of the window instead of swimming down from the top edge, under the browser's bar.
+- **The website says what comes after the download:** a small card under the button, with the install step for your
+  system (the command on Linux) and a link to the guide. It can be closed.
+- **The Android app is a fifth of the download:** about 19 MB instead of 106 MB. Releases now carry one APK per
+  processor (`-arm64` for nearly every phone, `-arm` for older 32-bit ones) with a compressed Go core without debug
+  symbols. The website offers the 64-bit one and lets you pick the other.
+- **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
+  start beside it. On Windows a release is a single `.exe`, or an installer.
+
+### Fixed
+
+- **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
+  nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
+
+### Security
+
+- **IPv6 addresses built from the network card's hardware address are never shared:** they would name the device on
+  every network it joins. Invites and announcements use the system's private IPv6 addresses instead.
 
 ## [0.1.0-alpha.2] - 2026-12-02
 

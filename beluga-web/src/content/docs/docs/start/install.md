@@ -26,8 +26,7 @@ Needs Go, [pnpm](https://pnpm.io) and the Wails CLI; on Linux also GTK 4 and Web
 ```sh
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 cd beluga/beluga-go/desktop
-wails3 task build                                  # bin/beluga-desktop
-(cd .. && go build -o desktop/bin/ ./cmd/belugad)  # the node, beside it
+wails3 task build    # bin/beluga-desktop, with the node inside it
 bin/beluga-desktop
 ```
 

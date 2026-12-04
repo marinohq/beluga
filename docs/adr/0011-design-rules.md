@@ -1,6 +1,6 @@
 # ADR 0011: Beluga design rules
 
-- Status: accepted · 2026-11-20
+- Status: accepted · 2026-11-20 · rule 7 amended by ADR 0018 (Tor as an untrusted transport)
 
 **Context.** Beluga has no servers, no phone numbers and no accounts, so the usual answers to "how does a message
 get there" and "who is this person" are not available. Every option that exposes networking to the user (LAN
