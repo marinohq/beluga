@@ -1,6 +1,6 @@
 /* Landing page "the dive" (src/pages/index.astro).
-   Scroll = depth. The surface follows the light/dark theme; below the waterline the water is always deep, so text
-   there is always light. Motion: one load sequence, scroll-linked depth, Balu's emote swap, the diagram draw.
+   Scroll = depth. The whole page follows the light/dark theme: a night sea over deep water, or a day sky over sunlit
+   water that only deepens a little, so text below the waterline is light in the dark theme and dark in the light one. Motion: one load sequence, scroll-linked depth, Balu's emote swap, the diagram draw.
    Only opacity and transforms animate. Everything moving sits under prefers-reduced-motion: no-preference. */
 @import "./tokens.css";
 @import "./system.css";
@@ -24,7 +24,7 @@
   --gutter: max(1.25rem, calc((100vw - 74rem) / 2));
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* below the waterline (both themes) */
+  /* below the waterline: dark theme = deep water */
   --water: #12304a;
   --abyss: #060b14;
   --on-water: #e8f6ff;
@@ -35,6 +35,9 @@
   --sand-far: #272a30;
   --kelp: #2f6e5c;
   --kelp-far: #1f4a44;
+  --water-accent: var(--belu-sky); /* links, labels and marks on the water */
+  --veil: 6 11 20; /* rgb channels of the panels behind code, the diagram and the bar */
+  --glow: 167 228 253; /* rgb channels of faint lines and creatures drawn in light */
 
   /* surface: dark theme = night sea */
   --sky-top: #0b1a2c;
@@ -60,6 +63,20 @@
   --sl-color-hairline: rgb(31 42 60 / 0.2);
   --sl-color-accent: var(--belu-deep);
   --sl-color-accent-low: rgb(255 255 255 / 0.6);
+
+  /* below the waterline: light theme = sunlit water */
+  --water: #d6f1fd;
+  --abyss: #9fd2ee;
+  --on-water: var(--belu-abyss);
+  --on-water-muted: #3b4d63;
+  --water-line: rgb(31 42 60 / 0.16);
+  --water-accent: #1a58b3;
+  --veil: 255 255 255;
+  --glow: 31 70 120;
+  --sand: #e6d3a8;
+  --sand-far: #d4c08f;
+  --kelp: #4f9a72;
+  --kelp-far: #3f7f66;
 }
 
 *,
@@ -122,13 +139,16 @@ body.landing {
 .landing > .snow {
   overflow-x: clip;
 }
-/* Selection reads like light through water: a translucent sky tint that keeps the text's own colour, instead of a
-   hard block. On the daytime surface (light sky) it's a soft signal blue so dark ink stays readable. */
+/* Selection sets the text colour too: kept as it was, grey words and links nearly vanished into the tint. Signal blue
+   under white at night, a pale periwinkle under the ink by day (cyan would vanish into the sky). Solid, so overlapping
+   lines don't stack. */
 ::selection {
-  background: #35647f; /* sky over deep water, solid so overlapping lines don't stack; no color: text keeps its own */
+  background: #2563c9;
+  color: #fff;
 }
-:root[data-theme="light"] .surface ::selection {
-  background: #a3d3fb; /* signal blue over the day sky */
+:root[data-theme="light"] ::selection {
+  background: #a8c6ff;
+  color: var(--belu-abyss);
 }
 /* Drawn scenery and Balu are decoration: selecting the page selects words, not pictures. */
 .sky,
@@ -147,7 +167,7 @@ body.landing {
   -webkit-user-select: none;
 }
 :focus-visible {
-  outline: 2px solid var(--belu-sky);
+  outline: 2px solid var(--water-accent);
   outline-offset: 3px;
   border-radius: 0.3rem;
 }
@@ -168,7 +188,7 @@ p {
   text-wrap: pretty;
 }
 a {
-  color: var(--belu-sky);
+  color: var(--water-accent);
   text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
 }
@@ -237,7 +257,7 @@ a:hover {
     top: 0;
     width: 12px;
     height: 2px;
-    background: var(--belu-sky);
+    background: var(--water-accent);
     animation: gauge-move linear both;
   }
   :root .gauge-mark,
@@ -296,7 +316,7 @@ a:hover {
 }
 @keyframes nav-solid {
   to {
-    background: rgb(6 11 20 / 0.95);
+    background: rgb(var(--veil) / 0.95);
     color: var(--on-water);
   }
 }
@@ -505,7 +525,7 @@ a:hover {
     color: var(--on-water);
     box-shadow:
       0 8px 28px rgb(6 11 20 / 0.45),
-      inset 0 0 0 1px rgb(167 228 253 / 0.14);
+      inset 0 0 0 1px rgb(var(--glow) / 0.14);
   }
   .dock a {
     position: relative;
@@ -701,8 +721,8 @@ a:hover {
   background: transparent;
   color: var(--on-water);
   box-shadow:
-    inset 0 0 0 1.5px rgb(167 228 253 / 0.55),
-    0 3px 0 0 rgb(6 11 20 / 0.55);
+    inset 0 0 0 1.5px rgb(var(--glow) / 0.55),
+    0 3px 0 0 rgb(var(--veil) / 0.55);
 }
 .btn.ghost .blob {
   background: var(--belu-foam);
@@ -713,8 +733,8 @@ a:hover {
 }
 .btn.ghost:active {
   box-shadow:
-    inset 0 0 0 1.5px rgb(167 228 253 / 0.55),
-    0 0 0 0 rgb(6 11 20 / 0.55);
+    inset 0 0 0 1.5px rgb(var(--glow) / 0.55),
+    0 0 0 0 rgb(var(--veil) / 0.55);
 }
 .btn.ghost[aria-expanded="true"],
 .btn.ghost[aria-pressed="true"] {
@@ -875,12 +895,12 @@ main h2 {
   text-anchor: middle;
 }
 .diagram .dev rect {
-  fill: rgb(6 11 20 / 0.45);
-  stroke: var(--belu-sky);
+  fill: rgb(var(--veil) / 0.45);
+  stroke: var(--water-accent);
   stroke-width: 2;
 }
 .diagram .server rect {
-  fill: rgb(6 11 20 / 0.45);
+  fill: rgb(var(--veil) / 0.45);
   stroke: var(--on-water-muted);
   stroke-width: 1.5;
 }
@@ -902,12 +922,12 @@ main h2 {
 }
 .diagram .direct {
   fill: none;
-  stroke: var(--belu-sky);
+  stroke: var(--water-accent);
   stroke-width: 4;
   stroke-linecap: round;
 }
 .diagram .direct-label {
-  fill: var(--belu-sky);
+  fill: var(--water-accent);
   font-weight: 600;
   font-size: 14px;
 }
@@ -1031,7 +1051,7 @@ main h2 {
   width: min(85%, 19rem);
   aspect-ratio: 1;
   translate: -50% -50%;
-  border: 2px solid var(--belu-sky);
+  border: 2px solid var(--water-accent);
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
@@ -1156,7 +1176,7 @@ main h2 {
   gap: 0.4rem;
   margin: 0 0 0.75rem;
   font-weight: 600;
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .state.planned {
   color: var(--on-water-muted);
@@ -1218,7 +1238,7 @@ main h2 {
   transition: background-color 150ms ease;
 }
 .ledger tbody tr:hover {
-  background: rgb(167 228 253 / 0.05);
+  background: rgb(var(--glow) / 0.05);
 }
 .limits {
   max-width: 44rem;
@@ -1286,7 +1306,7 @@ main h2 {
   padding: 0.6rem 0.6rem 0.6rem 1rem;
   border: 1px solid var(--water-line);
   border-radius: 0.5rem;
-  background: rgb(6 11 20 / 0.5);
+  background: rgb(var(--veil) / 0.5);
   font-family: var(--mono);
   font-size: 0.85rem;
 }
@@ -1330,7 +1350,7 @@ main h2 {
 .terminal {
   margin: 0;
   border-left: 3px solid var(--belu-signal);
-  background: rgb(6 11 20 / 0.6);
+  background: rgb(var(--veil) / 0.6);
 }
 .terminal pre {
   margin: 0;
@@ -1350,7 +1370,7 @@ main h2 {
   }
 }
 .terminal .p {
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .terminal .c {
   color: #7c93ab;
@@ -1421,7 +1441,7 @@ main h2 {
   color: var(--on-water-muted);
 }
 .foot nav a:hover {
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .foot .fine {
   color: var(--on-water-muted);
@@ -1571,8 +1591,8 @@ html:has(.menu:popover-open) {
 }
 .menu .menu-btn {
   display: inline-block;
-  border-color: rgb(167 228 253 / 0.35);
-  background: rgb(167 228 253 / 0.08);
+  border-color: rgb(var(--glow) / 0.35);
+  background: rgb(var(--glow) / 0.08);
   color: var(--on-water);
 }
 .menu .menu-btn span {
@@ -1586,7 +1606,7 @@ html:has(.menu:popover-open) {
   rotate: -45deg;
 }
 .menu .menu-btn:hover {
-  background: rgb(167 228 253 / 0.18);
+  background: rgb(var(--glow) / 0.18);
 }
 
 .menu ol {
@@ -1643,7 +1663,7 @@ html:has(.menu:popover-open) {
 .menu li a:hover,
 .menu li a:focus-visible,
 .menu li a:active {
-  color: var(--belu-sky);
+  color: var(--water-accent);
   translate: 0.35rem 0;
 }
 .menu li a:hover::after,
@@ -1653,7 +1673,7 @@ html:has(.menu:popover-open) {
   translate: 0 0;
 }
 .menu li a:focus-visible {
-  outline: 2px solid var(--belu-sky);
+  outline: 2px solid var(--water-accent);
   outline-offset: 2px;
   border-radius: 0.3rem;
 }
@@ -1844,8 +1864,8 @@ html:has(.menu:popover-open) {
 .uri {
   display: block;
   padding: 1.25rem 1.5rem;
-  border-left: 3px solid var(--belu-sky);
-  background: rgb(6 11 20 / 0.5);
+  border-left: 3px solid var(--water-accent);
+  background: rgb(var(--veil) / 0.5);
   font-family: var(--mono);
   font-size: 0.85rem;
   line-height: 1.7;
@@ -1884,7 +1904,7 @@ html:has(.menu:popover-open) {
   justify-self: start;
   font-family: var(--mono);
   font-size: 0.9rem;
-  color: var(--belu-sky);
+  color: var(--water-accent);
   word-break: break-all;
 }
 [data-open="false"] .fields {
@@ -1936,7 +1956,7 @@ html:has(.menu:popover-open) {
   border-bottom: 1px solid var(--water-line);
 }
 .compare thead th:last-child {
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .compare tbody th,
 .compare td {
@@ -1994,7 +2014,7 @@ html:has(.menu:popover-open) {
   .compare td:nth-of-type(2)::before {
     content: "Beluga: ";
     font-weight: 600;
-    color: var(--belu-sky);
+    color: var(--water-accent);
   }
 }
 
@@ -2028,7 +2048,7 @@ html:has(.menu:popover-open) {
   background: var(--water-line);
 }
 .roadmap li.done:not(:last-child)::after {
-  background: var(--belu-sky);
+  background: var(--water-accent);
   transform-origin: top;
 }
 .roadmap li {
@@ -2048,18 +2068,18 @@ html:has(.menu:popover-open) {
   z-index: 1; /* over the line */
 }
 .roadmap .done .node {
-  border-color: var(--belu-sky);
-  background: var(--belu-sky);
+  border-color: var(--water-accent);
+  background: var(--water-accent);
 }
 .roadmap .next .node {
-  border-color: var(--belu-sky);
+  border-color: var(--water-accent);
 }
 .roadmap .next .node::after {
   content: "";
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  background: var(--belu-sky);
+  background: var(--water-accent);
   opacity: 0.6;
 }
 .roadmap h3 {
@@ -2070,7 +2090,7 @@ html:has(.menu:popover-open) {
 .roadmap .when {
   margin: 0.1rem 0 0.35rem;
   font-size: 0.9rem;
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .roadmap .planned .when,
 .roadmap .later .when {
@@ -2120,7 +2140,7 @@ html:has(.menu:popover-open) {
   font-size: 0.85rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--belu-sky);
+  color: var(--water-accent);
   border-bottom: 1px solid var(--water-line);
 }
 .qs details {
@@ -2146,7 +2166,7 @@ html:has(.menu:popover-open) {
   top: 50%;
   width: 14px;
   height: 2px;
-  background: var(--belu-sky);
+  background: var(--water-accent);
   transition: rotate 250ms var(--ease);
 }
 .qs summary::after {
@@ -2156,7 +2176,7 @@ html:has(.menu:popover-open) {
   rotate: 0deg;
 }
 .qs summary:hover {
-  color: var(--belu-sky);
+  color: var(--water-accent);
 }
 .qs details p {
   max-width: 40rem;
@@ -2209,7 +2229,7 @@ html:has(.menu:popover-open) {
   height: 1.1em;
   margin-left: 0.25em;
   vertical-align: text-bottom;
-  background: var(--belu-sky);
+  background: var(--water-accent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .cursor {
@@ -2420,8 +2440,8 @@ html:has(.menu:popover-open) {
   top: clamp(-3rem, -2vw, -1rem); /* in the open water above the diagram */
   right: 12%;
   width: clamp(8rem, 15vw, 14rem);
-  fill: rgb(167 228 253 / 0.3);
-  stroke: rgb(167 228 253 / 0.45);
+  fill: rgb(var(--glow) / 0.3);
+  stroke: rgb(var(--glow) / 0.45);
   stroke-width: 1.2;
   stroke-linejoin: round;
   pointer-events: none;
@@ -2649,14 +2669,14 @@ html:has(.menu:popover-open) {
   overflow: visible;
 }
 .jelly .bell {
-  fill: rgb(167 228 253 / 0.14);
-  stroke: rgb(167 228 253 / 0.55);
+  fill: rgb(var(--glow) / 0.14);
+  stroke: rgb(var(--glow) / 0.55);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 .jelly .tent {
   fill: none;
-  stroke: rgb(167 228 253 / 0.4);
+  stroke: rgb(var(--glow) / 0.4);
   stroke-width: 1.6;
   stroke-linecap: round;
 }
@@ -2735,13 +2755,13 @@ html:has(.menu:popover-open) {
 }
 .angler .body {
   fill: #13202f;
-  stroke: rgb(167 228 253 / 0.3);
+  stroke: rgb(var(--glow) / 0.3);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 .angler .stalk {
   fill: none;
-  stroke: rgb(167 228 253 / 0.35);
+  stroke: rgb(var(--glow) / 0.35);
   stroke-width: 2;
   stroke-linecap: round;
 }
@@ -2835,7 +2855,7 @@ html:has(.menu:popover-open) {
   rotate: -8deg;
 }
 .bottle .glass {
-  fill: rgb(167 228 253 / 0.3);
+  fill: rgb(var(--glow) / 0.3);
 }
 .bottle .note {
   fill: #efe6cf;
@@ -3083,7 +3103,7 @@ html:has(.menu:popover-open) {
 .pod .air {
   width: 0.5rem;
   height: 0.5rem;
-  border: 1.5px solid rgb(167 228 253 / 0.8);
+  border: 1.5px solid rgb(var(--glow) / 0.8);
   border-radius: 50%;
   opacity: 0;
 }
@@ -3298,6 +3318,81 @@ html:has(.menu:popover-open) {
   font-size: 0.875rem;
   color: var(--ink-muted);
 }
+.get .next {
+  position: relative;
+  max-width: 30rem;
+  margin: 0.8rem 0 0;
+  padding: 0.65rem 2.6rem 0.7rem 0.9rem;
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  scroll-margin-bottom: 6.5rem; /* clear of the dock on small screens */
+}
+.get .next[hidden] {
+  display: none;
+}
+.get .next p {
+  margin: 0;
+}
+.get .next code {
+  display: block;
+  margin: 0.4rem 0 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow-x: auto;
+  user-select: all;
+}
+.get .next a {
+  display: inline-block;
+  margin-top: 0.4rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.next-close {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.next-close:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+.next-close svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .get .next:not([hidden]) {
+    animation: next-in 420ms var(--ease) both;
+  }
+}
+@keyframes next-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
 .get .more {
   display: flex;
   flex-wrap: wrap;
@@ -3331,4 +3426,49 @@ html:has(.menu:popover-open) {
   .get-btn .words > span {
     transition: none;
   }
+}
+
+/* ---------- Light theme below the waterline: sunlit water. The colours that are variables switch at the top of this
+   file; these are the drawn ones that need their own day version. ---------- */
+:root[data-theme="light"] {
+  scrollbar-color: rgb(31 42 60 / 0.3) var(--water);
+}
+:root[data-theme="light"] .sea {
+  /* deeper, but never dark: dark words stay readable all the way to the sand */
+  background: linear-gradient(
+    to bottom,
+    rgb(20 90 150 / 0) 0%,
+    rgb(20 90 150 / 0.06) 35%,
+    rgb(20 90 150 / 0.14) 70%,
+    rgb(20 90 150 / 0.2) 100%
+  );
+}
+:root[data-theme="light"] .rays i {
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0), rgb(255 255 255 / 0.5) 22%, rgb(255 255 255 / 0) 90%);
+}
+:root[data-theme="light"] .dock {
+  background: rgb(255 255 255 / 0.92);
+  box-shadow:
+    0 8px 28px rgb(31 42 60 / 0.18),
+    inset 0 0 0 1px rgb(31 42 60 / 0.1);
+}
+:root[data-theme="light"] .dock .blob {
+  background: rgb(52 117 217 / 0.14);
+}
+:root[data-theme="light"] .diagram .cross {
+  stroke: #d2483a;
+}
+:root[data-theme="light"] .terminal .c {
+  color: #5b6f86;
+}
+:root[data-theme="light"] .rest-line code {
+  color: #2f7a3c;
+}
+:root[data-theme="light"] .foot-inner {
+  background:
+    radial-gradient(1.5px 1.5px at 23px 17px, rgb(255 255 255 / 0.5), transparent),
+    radial-gradient(1px 1px at 71px 43px, rgb(255 255 255 / 0.4), transparent),
+    radial-gradient(2px 1.5px at 120px 9px, rgb(120 90 40 / 0.2), transparent),
+    var(--sand);
+  background-size: 137px 61px, 89px 73px, 151px 53px, auto;
 }

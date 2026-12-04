@@ -25,6 +25,10 @@ FF:D2:99:97:C8:D0:3A:A5:AF:AE:24:B4:57:A8:E2:07:F3:4A:F9:01:39:91:0A:D0:E8:7B:D0
 (`apksigner verify --print-certs beluga-android-<version>-arm64.apk` shows it; `SHA256SUMS` in the release has the file's own
 checksum.)
 
+If a download screen covers the whole page and stays there, the page was opened inside another app (an in-app browser,
+as GitHub's or a chat app's). Open the page in your browser itself: there the download runs in the background, and the
+notification installs it when it's done.
+
 ## Build it yourself
 
 You need the Android SDK and an NDK, JDK 17 or later, Go, and gomobile:

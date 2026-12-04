@@ -13,6 +13,8 @@ interface Choice {
   label: string; // of the format, where there are several
   file?: File;
   hint: string;
+  next: string; // what to do once it has downloaded, shown after the button is pressed: one short line
+  cmd?: string; // the command for it, on its own line
 }
 interface System {
   id: string;
@@ -27,20 +29,20 @@ const systems: System[] = [
     id: "linux",
     name: "Linux",
     choices: [
-      { id: "appimage", label: "AppImage", file: l.appimage, hint: "64-bit distributions from 2024 on: make it executable and start it" },
-      { id: "deb", label: ".deb", file: l.deb, hint: "Ubuntu 24.04, Debian 13 and later" },
-      { id: "rpm", label: ".rpm", file: l.rpm, hint: "Fedora 40 and later" },
-      { id: "arch", label: "Arch", file: l.arch, hint: "Arch Linux: pacman -U" },
+      { id: "appimage", label: "AppImage", file: l.appimage, hint: "64-bit distributions from 2024 on: make it executable and start it", next: "When it's done, make it executable and start it:", cmd: "chmod +x beluga-desktop-*.AppImage" },
+      { id: "deb", label: ".deb", file: l.deb, hint: "Ubuntu 24.04, Debian 13 and later", next: "When it's done, install it:", cmd: "sudo apt install ./beluga-desktop-*.deb" },
+      { id: "rpm", label: ".rpm", file: l.rpm, hint: "Fedora 40 and later", next: "When it's done, install it:", cmd: "sudo dnf install ./beluga-desktop-*.rpm" },
+      { id: "arch", label: "Arch", file: l.arch, hint: "Arch Linux: pacman -U", next: "When it's done, install it:", cmd: "sudo pacman -U beluga-desktop-*.pkg.tar.zst" },
     ],
   },
-  { id: "mac", name: "macOS", choices: [{ id: "mac", label: "", file: release?.mac, hint: "Apple silicon (M1 and later). Not signed yet: macOS asks before the first start" }] },
-  { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start" }] },
+  { id: "mac", name: "macOS", choices: [{ id: "mac", label: "", file: release?.mac, hint: "Apple silicon (M1 and later). Not signed yet: macOS asks before the first start", next: "When it's done, unpack it and move Beluga to Applications. If macOS stops it: System Settings › Privacy & Security › Open Anyway." }] },
+  { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start", next: "When it's done, open it to install Beluga. If Windows warns you: More info › Run anyway." }] },
   {
     id: "android",
     name: "Android",
     choices: [
-      { id: "android-64", label: "64-bit", file: release?.android.arm64, hint: "Android 8 and later, nearly every phone. Not in a store yet: your phone asks before it installs" },
-      { id: "android-32", label: "32-bit", file: release?.android.arm, hint: "Older phones with a 32-bit processor (Android 8 and later). Not in a store yet: your phone asks before it installs" },
+      { id: "android-64", label: "64-bit", file: release?.android.arm64, hint: "Android 8 and later, nearly every phone. Not in a store yet: your phone asks before it installs", next: "Downloading in the background. When it's done, tap the notification to install." },
+      { id: "android-32", label: "32-bit", file: release?.android.arm, hint: "Older phones with a 32-bit processor (Android 8 and later). Not in a store yet: your phone asks before it installs", next: "Downloading in the background. When it's done, tap the notification to install." },
     ],
     note: "No packaged app yet, but you can build it.",
     guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" },
@@ -99,6 +101,14 @@ const first = (s: System) => s.choices.find((c) => c.file);
                     <img class="diver" src={calf.src} width="56" height="56" alt="" aria-hidden="true" />
                   </span>
                   <p class="meta">{release!.version} · {c.file!.size} · {c.hint}</p>
+                  <div class="next" hidden>
+                    <p>{c.next}</p>
+                    {c.cmd && <code>{c.cmd}</code>}
+                    <a href={s.id === "android" ? to("docs/guides/android-app/#install") : to("docs/guides/desktop-app/#install")}>Help installing</a>
+                    <button type="button" class="next-close" aria-label="Hide">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+                    </button>
+                  </div>
                 </div>
               ))}
             </>
