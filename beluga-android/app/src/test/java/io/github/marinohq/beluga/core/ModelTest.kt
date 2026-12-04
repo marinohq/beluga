@@ -35,6 +35,9 @@ class ModelTest {
         assertEquals("Delivered", stateLabel(out("c"), "Al", 9)) // no lamport: from before 0.3
         assertEquals("Read", stateLabel(out("d") { copy(state = "read") }, "Al"))
         assertEquals("", stateLabel(out("e") { copy(deleted = true) }, "Al", 9))
+        // As on the desktop: only an offline contact is something to wait for.
+        assertEquals("Waiting for Al to come online", stateLabel(out("f") { copy(state = "pending") }, "Al"))
+        assertEquals("Waiting to be sent", stateLabel(out("f") { copy(state = "pending") }, "Al", online = true))
     }
 
     @Test fun repliesQuoteWhatTheyAnswer() {

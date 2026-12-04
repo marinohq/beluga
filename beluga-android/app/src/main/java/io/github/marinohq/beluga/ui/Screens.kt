@@ -701,7 +701,7 @@ private fun Bubble(
         // No text sits on a wallpaper: the time line gets a plate.
         val plate = if (Look.current.wallpaper == "none") Modifier else Modifier.padding(top = 2.dp).background(r.bg, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s2)
         Row(plate, verticalAlignment = Alignment.CenterVertically) {
-            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display, readUpTo)
+            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display, readUpTo, contact.online)
             val edited = if (m.edited && !m.deleted) " · edited" else ""
             Text(time.format(Date(m.sentAtMs)) + edited + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
             if ((m.state == "failed" || m.state == "waiting") && m.outgoing && f != null) {

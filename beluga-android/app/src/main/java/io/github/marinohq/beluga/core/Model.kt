@@ -122,12 +122,12 @@ data class Progress(val done: Long, val total: Long) {
 }
 
 /** The words under an outgoing bubble (one table for every state). */
-fun stateLabel(m: Message, contact: String, readUpTo: Long = 0): String = when {
+fun stateLabel(m: Message, contact: String, readUpTo: Long = 0, online: Boolean = false): String = when {
     !m.outgoing -> ""
     m.deleted -> ""
     m.state == "read" -> "Read"
     m.state == "delivered" && m.file == null && m.lamport in 1..readUpTo -> "Read"
-    m.state == "pending" || m.state == "waiting" -> "Waiting for $contact to come online"
+    m.state == "pending" || m.state == "waiting" -> if (online) "Waiting to be sent" else "Waiting for $contact to come online"
     m.state == "sending" -> "Sending"
     m.state == "failed" -> "Not sent"
     m.state == "delivered" -> if (m.file != null) "Sent" else "Delivered"
