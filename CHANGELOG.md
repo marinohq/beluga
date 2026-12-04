@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **The conversation log, protocol 0.3 (first part):** replies, reactions, edits, deletes, read receipts and stickers
+  have their message types, limits and test vectors, and both nodes decode them. Read receipts are off by default and
+  work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
 - **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
   videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
   picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their

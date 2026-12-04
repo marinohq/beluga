@@ -88,6 +88,7 @@ func TestExpect(t *testing.T) {
 
 func FuzzParseBody(f *testing.F) {
 	f.Add(uint64(10), []byte{0xa2, 0x00, 0x62, 0x68, 0x69, 0x01, 0x00})
+	f.Add(uint64(13), []byte{0xa4, 0x00, 0x62, 0x68, 0x69, 0x01, 0x00, 0x02, 0x40, 0x03, 0x01}) // TEXT, not a reply
 	f.Fuzz(func(t *testing.T, typ uint64, body []byte) {
 		env := &Envelope{T: typ, ID: make([]byte, IDLen), Body: body}
 		b, err := ParseBody(env)
