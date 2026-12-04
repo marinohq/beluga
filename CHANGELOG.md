@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **Messages written during a network cut go soon after it ends:** each message sent while a contact couldn't be reached
+  counted as a failed retry, so a few dozen of them pushed the next try out to 15 minutes. Only the outbox's own retries
+  back off now, and when a node's own addresses change (its network comes back, or it joins another) every contact
+  with waiting messages is tried again at once. Both nodes; found with the new partition test (`testbed/partition.sh`).
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added
