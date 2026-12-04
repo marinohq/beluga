@@ -9,9 +9,11 @@ on an ARM phone (64- or 32-bit, which is nearly every phone).
 
 ## Install
 
-Download `beluga-android-<version>.apk` from the [download box on the home page](../../../#download) or from the newest
-[release](https://github.com/marinohq/beluga/releases). Beluga isn't in a store yet, so the first time your phone asks
-whether your browser may install apps. Allow it for this one install.
+Download `beluga-android-<version>-arm64.apk` from the [download box on the home page](../../../#download) or from the
+newest [release](https://github.com/marinohq/beluga/releases). That's the one for nearly every phone; an older phone
+with a 32-bit processor needs `beluga-android-<version>-arm.apk` (releases up to 0.1.0-alpha.2 had a single
+`beluga-android-<version>.apk` for both). Beluga isn't in a store yet, so the first time your phone asks whether your
+browser may install apps. Allow it for this one install.
 
 Every release is signed with the same key, so later versions install over this one and keep your identity. To check that
 the file is ours, its signing certificate's SHA-256 fingerprint is:
@@ -20,7 +22,7 @@ the file is ours, its signing certificate's SHA-256 fingerprint is:
 FF:D2:99:97:C8:D0:3A:A5:AF:AE:24:B4:57:A8:E2:07:F3:4A:F9:01:39:91:0A:D0:E8:7B:D0:0C:10:E7:81:E0
 ```
 
-(`apksigner verify --print-certs beluga-android-<version>.apk` shows it; `SHA256SUMS` in the release has the file's own
+(`apksigner verify --print-certs beluga-android-<version>-arm64.apk` shows it; `SHA256SUMS` in the release has the file's own
 checksum.)
 
 ## Build it yourself

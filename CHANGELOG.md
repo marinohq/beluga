@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **The Android app is a fifth of the download:** about 19 MB instead of 106 MB. Releases now carry one APK per
+  processor (`-arm64` for nearly every phone, `-arm` for older 32-bit ones) with a compressed Go core without debug
+  symbols. The website offers the 64-bit one and lets you pick the other.
 - **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
   start beside it. On Windows a release is a single `.exe`, or an installer.
 

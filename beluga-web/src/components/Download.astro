@@ -38,7 +38,10 @@ const systems: System[] = [
   {
     id: "android",
     name: "Android",
-    choices: [{ id: "android", label: "", file: release?.android, hint: "Android 8 and later. Not in a store yet: your phone asks before it installs" }],
+    choices: [
+      { id: "android-64", label: "64-bit", file: release?.android.arm64, hint: "Android 8 and later, nearly every phone. Not in a store yet: your phone asks before it installs" },
+      { id: "android-32", label: "32-bit", file: release?.android.arm, hint: "Older phones with a 32-bit processor (Android 8 and later). Not in a store yet: your phone asks before it installs" },
+    ],
     note: "No packaged app yet, but you can build it.",
     guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" },
   },
@@ -77,7 +80,7 @@ const first = (s: System) => s.choices.find((c) => c.file);
                 <div class="formats" role="radiogroup" aria-label={`Package for ${s.name}`}>
                   {s.choices.filter((c) => c.file).map((c, i) => (
                     <label>
-                      <input type="radio" name="format" value={c.id} checked={i === 0} />
+                      <input type="radio" name={`format-${s.id}`} value={c.id} checked={i === 0} />
                       <span>{c.label}</span>
                     </label>
                   ))}

@@ -13,7 +13,7 @@ export interface Release {
   linux: { appimage?: File; deb?: File; rpm?: File; arch?: File };
   mac?: File;
   windows?: File;
-  android?: File;
+  android: { arm64?: File; arm?: File };
 }
 
 interface Asset {
@@ -60,9 +60,13 @@ export async function newest(repoUrl: string): Promise<Release | null> {
         mac: file(/^beluga-desktop-.*-macos-arm64\.tar\.gz$/),
         // The installer (it adds the firewall rule); releases before 0.1.0-alpha.3 had a zip.
         windows: file(/^beluga-desktop-.*-windows-amd64-setup\.exe$/) ?? file(/^beluga-desktop-.*-windows-amd64\.zip$/),
-        android: file(/^beluga-android-.*\.apk$/),
+        android: {
+          // From 0.1.0-alpha.3 one APK per processor; before, one APK for both.
+          arm64: file(/^beluga-android-.*-arm64\.apk$/) ?? file(/^beluga-android-[^-]+(-(alpha|beta|rc)\.\d+)?\.apk$/),
+          arm: file(/^beluga-android-.*-arm\.apk$/),
+        },
       };
-      if (out.mac || out.windows || out.android || Object.values(out.linux).some(Boolean)) return out;
+      if (out.mac || out.windows || out.android.arm64 || Object.values(out.linux).some(Boolean)) return out;
     }
   } catch (e) {
     console.warn(`[download] no release on the page: ${e instanceof Error ? e.message : e}`);
