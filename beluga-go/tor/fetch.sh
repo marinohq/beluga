@@ -49,5 +49,7 @@ esac
 for doc in tor openssl libevent zlib zstd-bsd; do
   if [ -f "$work/x/docs/$doc.txt" ]; then cp "$work/x/docs/$doc.txt" "$out/licenses/"; fi
 done
-chmod 755 "$out"/tor* 2>/dev/null || true
+# The bundle's own modes are owner-only: whoever installs a package must be able to run it.
+find "$out" -type f -exec chmod 644 {} +
+chmod 755 "$out"/tor*
 echo "tor $VERSION ($p) in $out"
