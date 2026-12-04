@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
+  videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
+  picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
+  orientation. A photo that looks damaged isn't sent. The copies live in the node's data folder and go when you
+  remove the contact.
 - **Reach a contact on any network (Go):** when the tor program ships next to it, a node publishes a Tor onion service
   and puts its address in invites and HINTS. A contact behind any router or carrier can then reach it, with nothing to
   set up. Tor is tried last, after the direct and relayed routes, and two contacts that meet over Tor move to a direct

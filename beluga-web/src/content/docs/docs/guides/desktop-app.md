@@ -50,6 +50,9 @@ there when you press play: nothing of them is loaded before. Files up to 25 MiB 
 their own; for a bigger one you choose **Accept** or **Decline**. A program asks you to look twice: open it only if you
 expected it.
 
+Photos and videos go without their hidden details: where and when they were taken, and on what camera. The app sends
+a cleaned copy (JPEG, PNG, WebP, MP4, MOV) and leaves your original as it is. The picture itself doesn't change.
+
 ## Protect this computer
 
 New installs lock your messages and contacts with a key in your system's password store. **Settings > Protection** says
