@@ -137,6 +137,7 @@ type Node struct {
 	pairSecrets     map[string][]byte     // guarded by mu; per contact (hex public key), for LAN beacons
 	relays          relays                // guarded by mu
 	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
+	toldProfile     map[peer.ID]uint64    // guarded by mu; the PROFILE version last sent per contact
 
 	protecting sync.Mutex // held during Protect
 	protectMu  sync.Mutex
@@ -234,7 +235,7 @@ func New(cfg Config) (n *Node, err error) {
 	}
 	n = &Node{
 		cfg: cfg, lock: lock, id: id, protection: cfg.Protection, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, toldProfile: map[peer.ID]uint64{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	n.chatBudgets.set(chatBurst, chatRate)
@@ -242,6 +243,7 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoContact, n.guard(n.serveContact))
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
+	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
 	go n.runRelays(n.life)
 	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
@@ -400,7 +402,9 @@ func (n *Node) Hints() []string {
 // Info is the node.info result.
 func (n *Node) Info() map[string]any {
 	nid := n.id.NodeID()
+	prof := n.store.Profile()
 	return map[string]any{
+		"portrait": prof.Portrait, "picture": hex.EncodeToString(prof.Picture),
 		"impl": "beluga-go", "node_id": hex.EncodeToString(nid[:]), "short": identity.Short(nid),
 		"public_key": hex.EncodeToString(n.id.PublicKey()), "listen": n.Hints(), "name": n.store.ProfileName(),
 		"contacts":   len(n.store.Contacts()),
@@ -574,6 +578,7 @@ func (n *Node) SetName(name string) (string, error) {
 	if err := n.store.SetProfileName(n.life, name); err != nil {
 		return "", err
 	}
+	n.tellProfileAll() // contacts see the new name (spec §5.5)
 	return name, nil
 }
 
@@ -640,10 +645,11 @@ func (n *Node) AddContact(ctx context.Context, uri, name string) (store.Contact,
 	}
 	// The user's name wins, then the inviter's own suggestion. An existing contact keeps its name unless the user
 	// gave one (store.Put); a new contact without any name gets its short ID.
+	suggested := false
 	if name == "" && !n.store.IsContact(inv.Pub) {
-		name = n.store.UniqueName(res.Name, inv.Pub)
+		name, suggested = n.store.UniqueName(res.Name, inv.Pub), true
 	}
-	c := store.Contact{Pub: inv.Pub, Name: name, Hints: inv.Hints}
+	c := store.Contact{Pub: inv.Pub, Name: name, Hints: inv.Hints, NameSuggested: suggested}
 	if err := n.store.Put(ctx, c); err != nil {
 		return store.Contact{}, err
 	}
@@ -934,11 +940,11 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 	}
 	if ok {
 		// A new contact gets the name it suggested; an existing one keeps the user's name (research V2).
-		name := ""
+		name, suggested := "", false
 		if !n.store.IsContact(pub) {
-			name = n.store.UniqueName(req.Name, pub)
+			name, suggested = n.store.UniqueName(req.Name, pub), true
 		}
-		if err := n.store.Put(n.life, store.Contact{Pub: pub, Name: name, Hints: req.Hints}); err != nil {
+		if err := n.store.Put(n.life, store.Contact{Pub: pub, Name: name, Hints: req.Hints, NameSuggested: suggested}); err != nil {
 			return err
 		}
 		c, _ := n.store.Get(pub)

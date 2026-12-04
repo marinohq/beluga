@@ -31,8 +31,10 @@ Default data directories (override with `--data`):
 
 | Method | Params | Result |
 |--------|--------|--------|
-| `node.info` | none | `{impl, name, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below, and `protection`, `keyring_available`, `backup_made` ("Protection"). `name` is this node's display name, "" when unset |
-| `profile.set` | `{name}` | `{name}`; sets the display name sent to new contacts (app-protocol §5.1); 0–64 bytes, no control or bidi formatting characters; "" clears it |
+| `node.info` | none | `{impl, name, portrait, picture, node_id, short, public_key, listen: [text], contacts: int}`, plus `links` (Go), `observed` and `punched` (Python), below, and `protection`, `keyring_available`, `backup_made` ("Protection"). `name` is this node's display name, "" when unset |
+| `profile.set` | `{name}` | `{name}`; sets the display name, sent to new contacts (app-protocol §5.1) and to every contact (§5.5); 0–64 bytes, no control or bidi formatting characters; "" clears it |
+| `profile.picture` | `{portrait}` or `{path}` | `{portrait, picture}`; sets the profile picture (§5.5): `portrait` a drawn Balu (`<pose>-<digit>`, "" for none), or `path` (Go node only) a JPEG, PNG or GIF file of the user's, made into a 256×256 picture without its metadata. Contacts get it when they connect |
+| `picture.get` | `{picture}` | `{data: base64}`; a profile picture by its hex hash: this node's or a contact's |
 | `invite.create` | `{ttl_s?: int, max_hints?: int}` (ttl 60 to 2592000, default 86400; max_hints 1 to 16, default all) | `{uri}`. Addresses are ranked best first, so `max_hints` keeps the best ones: a QR code needs a short invite |
 | `contact.add` | `{uri, name?}` | `Contact` |
 | `contact.list` | none | `{contacts: [Contact]}` |
@@ -61,7 +63,7 @@ Default data directories (override with `--data`):
 | `events.subscribe` | none | `{}`, then `event` notifications on this connection until it closes |
 
 ```
-Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, unread: int}
+Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, unread: int, portrait: text, picture: hex}
 Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text, file?: File}
           state: "pending" or "delivered" (outgoing), "received" (incoming);
                  file items: "sending", then "delivered", "waiting" or "failed" (outgoing), "received" (incoming)
@@ -178,6 +180,7 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `contact.added` | `contact: Contact` |
 | `contact.removed` | `contact: Contact` |
 | `contact.presence` | `contact: short, online: bool`, when this node's link to a contact comes or goes |
+| `contact.updated` | `contact: Contact`, when a contact's PROFILE changed its name, portrait or picture |
 | `chat.message` | `message: Message`, `name` (incoming), and `unread`, the contact's count with it |
 | `chat.read` | `contact: short, unread: int`, when a client marked messages read |
 | `chat.deleted` | `contact: short, id, unread: int`, when a message was deleted on this device |

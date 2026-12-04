@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Profile pictures:** choose one of the drawn Balus or a photo of your own as your picture. Contacts see it, and your new
+  name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
+  256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on
+  pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
 - **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
   other networks can reach you without a firewall question on first start.
 - **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
