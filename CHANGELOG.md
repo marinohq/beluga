@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
   its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
   hardware address are never announced.
+- **Contacts reach you over IPv6:** the Go node listens on IPv6 as well as IPv4, and invites list a public IPv6 address
+  right after a public IPv4 one. Phones on mobile data and many homes have a public IPv6 address but no public IPv4
+  one, so more people on different networks connect directly, with nothing to set up.
+
+### Security
+
+- **IPv6 addresses built from the network card's hardware address are never shared:** they would name the device on
+  every network it joins. Invites and announcements use the system's private IPv6 addresses instead.
 
 ## [0.1.0-alpha.2] - 2026-12-02
 

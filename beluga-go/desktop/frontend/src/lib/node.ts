@@ -125,12 +125,12 @@ export const protectionActions: ProtectionActions = {
   },
   async unlock(passphrase?: string): Promise<UnlockResult> {
     try {
-      await Beluga.Unlock(passphrase ?? "");
-      return { ok: true };
+      const r = await Beluga.Unlock(passphrase ?? "");
+      if (r.ok) return { ok: true };
+      if (r.locked) return { ok: false, locked: true };
+      return { ok: false, locked: false, message: r.message || "The node didn't start." };
     } catch (e) {
-      const message = errorText(e);
-      if (message === "that passphrase doesn't open your data") return { ok: false, locked: true };
-      return { ok: false, locked: false, message };
+      return { ok: false, locked: false, message: errorText(e) };
     }
   },
 };
