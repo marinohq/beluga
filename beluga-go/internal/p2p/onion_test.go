@@ -145,3 +145,39 @@ func TestOnionWithoutTor(t *testing.T) {
 		t.Fatal("listens without tor")
 	}
 }
+
+// Tor stops and starts again (a phone that needed it, then didn't, then does): the same onion address listens again.
+func TestOnionListensAgain(t *testing.T) {
+	t.Parallel()
+	tor := &fakeTor{addrs: map[string]string{}}
+	_, _, a := onionHost(t, tor)
+	ob, rb, b := onionHost(t, tor)
+	addr, _ := OnionAddr(rb.ID, OnionPort)
+	_ = rb.Listener.Close() // tor stopped
+	ob.SetRoute(nil)
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tor.mu.Lock()
+	tor.addrs[rb.ID] = l.Addr().String()
+	tor.mu.Unlock()
+	ob.SetRoute(&OnionRoute{ID: rb.ID, Listener: l, Dial: rb.Dial})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := b.Network().Listen(addr)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listen again: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/event"
@@ -94,6 +95,9 @@ type Config struct {
 	// Tor is the tor program (onion.Locate) for the onion route, the last way contacts reach this node (ADR 0018);
 	// "" is none.
 	Tor string
+	// OnionWhenNeeded runs tor only while an invite is live or nothing else reaches the node (phones: battery).
+	// Otherwise it runs all the time.
+	OnionWhenNeeded bool
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -121,15 +125,18 @@ func (m Message) Public() map[string]any {
 
 // Node is a running Beluga peer.
 type Node struct {
-	onion     *p2p.Onion    // the Tor transport, nil without a tor program
-	onionDone chan struct{} // closed when runOnion has stopped tor
-	cfg       Config
-	id        *identity.Identity
-	host      host.Host
-	store     *store.Store
-	share     *filex.ShareConfig
-	events    broker
-	lock      io.Closer // holds the data folder; released by Close
+	onion      *p2p.Onion    // the Tor transport, nil without a tor program
+	onionDone  chan struct{} // closed when runOnion has stopped tor
+	onionWake  chan struct{} // starts a sleeping tor at once (an invite is being made)
+	onionReady atomic.Bool   // the onion address is listening: it is in Hints
+	inviting   atomic.Int32  // invites waiting for the onion address
+	cfg        Config
+	id         *identity.Identity
+	host       host.Host
+	store      *store.Store
+	share      *filex.ShareConfig
+	events     broker
+	lock       io.Closer // holds the data folder; released by Close
 
 	mu              sync.Mutex
 	out             outbox                // guarded by mu (its channel needs no lock)
@@ -255,7 +262,7 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
 	if onionT != nil {
-		n.onion, n.onionDone = onionT, make(chan struct{})
+		n.onion, n.onionDone, n.onionWake = onionT, make(chan struct{}), make(chan struct{}, 1)
 		go n.runOnion(n.life)
 	}
 	go n.runRelays(n.life)
@@ -606,6 +613,7 @@ func (n *Node) CreateInvite(ttl time.Duration) (string, error) {
 // CreateInviteN is CreateInvite with at most maxHints addresses (0 = all, up to the protocol's 16), best first:
 // a QR code has to stay small.
 func (n *Node) CreateInviteN(ttl time.Duration, maxHints int) (string, error) {
+	n.onionForInvite(n.life)
 	hints := n.Hints()
 	if maxHints > 0 && len(hints) > maxHints {
 		hints = hints[:maxHints]

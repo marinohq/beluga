@@ -106,3 +106,65 @@ func TestOnionRouteLive(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+// With OnionWhenNeeded, tor is wanted while an invite is live or nothing else reaches the node, and not once a
+// relay does.
+func TestNeedOnion(t *testing.T) {
+	t.Parallel()
+	always := newNode(t)
+	if !always.needOnion() {
+		t.Fatal("tor not wanted on a node that keeps it running")
+	}
+	n, err := New(Config{DataDir: t.TempDir(), Listen: loopback, OnionWhenNeeded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = n.Close() })
+	if !n.needOnion() {
+		t.Fatal("tor not wanted with nothing else reaching the node")
+	}
+	n.mu.Lock()
+	n.relays.held[n.host.ID()] = reservation{circuit: []string{"/ip4/203.0.113.1/tcp/7401/p2p/" + n.host.ID().String() + "/p2p-circuit"}}
+	n.mu.Unlock()
+	if n.needOnion() {
+		t.Fatal("tor wanted with a relay")
+	}
+	if _, err := n.CreateInvite(time.Hour); err != nil { // no tor here: doesn't wait for one
+		t.Fatal(err)
+	}
+	if !n.needOnion() {
+		t.Fatal("tor not wanted with a live invite")
+	}
+}
+
+// With a real tor (BELUGA_TOR), a node that runs tor only when needed has it asleep while a relay reaches it, and an
+// invite wakes it: the invite holds the onion address. Off by default: it needs the Tor network.
+func TestOnionInviteWakesTorLive(t *testing.T) {
+	bin := os.Getenv("BELUGA_TOR")
+	if bin == "" {
+		t.Skip("set BELUGA_TOR to a tor program to run this against the Tor network")
+	}
+	n, err := New(Config{DataDir: t.TempDir(), Listen: loopback, Tor: bin, OnionWhenNeeded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = n.Close() })
+	n.mu.Lock()
+	n.relays.held[n.host.ID()] = reservation{circuit: []string{"/ip4/203.0.113.1/tcp/7401/p2p/" + n.host.ID().String() + "/p2p-circuit"}}
+	n.mu.Unlock()
+	time.Sleep(2 * time.Second) // runOnion's first look happens at start, before the relay: let a started tor come up
+	if n.onion.Up() {
+		t.Log("tor started before the relay was known; it stays up for onionIdle")
+	}
+	uri, err := n.CreateInvite(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := invite.Parse(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(inv.Hints, func(h string) bool { return strings.HasPrefix(h, "/onion3/") }) {
+		t.Fatalf("no onion address in %v", inv.Hints)
+	}
+}

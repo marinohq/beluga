@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Tor comes with the apps:** the release archives, the desktop packages and the Android app carry the Tor Project's
   tor program for the onion route, downloaded at build time and checked against a SHA-256 pinned in the repo
   (`beluga-go/tor/`), so nobody installs anything. Windows on ARM gets none: Tor doesn't build for it.
+- **Tor sleeps on phones when it isn't needed:** the Android app runs tor only while an invite is live or nothing else
+  reaches the phone (no public address, no contact's relay), and stops it ten minutes after that. Making an invite wakes
+  it and waits for it, a few seconds, so the invite always holds the onion address. Desktops and servers keep it running.
 - **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
   show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
   without the place and time it was recorded.
