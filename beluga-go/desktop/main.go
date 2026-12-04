@@ -129,6 +129,10 @@ func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 // frontend.
 func withMedia(svc *desktop.Service, assets http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, desktop.PicturePrefix) {
+			svc.Picture(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, desktop.MediaPrefix) {
 			svc.Media(w, r)
 			return
@@ -359,6 +363,21 @@ func (b *Beluga) PickAndSend(short string) error {
 		return nil //nolint:nilerr // a cancelled dialog is not an error
 	}
 	return b.svc.SendFiles(short, paths)
+}
+
+// SetPortrait makes a drawn Balu the user's picture ("" for the one drawn from their ID).
+func (b *Beluga) SetPortrait(portrait string) (desktop.Info, error) {
+	return b.svc.SetPortrait(portrait)
+}
+
+// PickPicture opens the system file dialog for a photo and makes it the user's picture (nothing if they cancel).
+func (b *Beluga) PickPicture() (desktop.Info, error) {
+	path, err := b.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle("Choose a picture").
+		AddFilter("Pictures", "*.jpg;*.jpeg;*.png;*.gif").PromptForSingleSelection()
+	if err != nil || path == "" {
+		return b.svc.Info() //nolint:nilerr // a cancelled dialog is not an error
+	}
+	return b.svc.SetPicture(path)
 }
 func (b *Beluga) AcceptFile(transfer string, accept bool) error {
 	return b.svc.AcceptFile(transfer, accept)

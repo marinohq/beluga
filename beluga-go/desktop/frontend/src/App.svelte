@@ -46,7 +46,7 @@
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | "protect" | null;
 
   let st: ChatState = $state.raw(emptyState()); // never changed in place: a long conversation costs no signals
-  let me = $state({ name: "", short: "" });
+  let me: { name: string; short: string; portrait?: string; picture?: string } = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
   let opening = $state(0); // each opening is a dialog of its own, even right after the last one closed
@@ -417,7 +417,7 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog short={me.short} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog short={me.short} portrait={me.portrait} picture={me.picture} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {:else if dialog === "protect" && protection}
   <ProtectDialog {protection} {flow} onclose={close} />
 {/if}

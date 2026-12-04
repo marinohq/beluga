@@ -8,6 +8,10 @@ export interface Contact {
   verified: boolean;
   online: boolean;
   unread?: number;
+  /** A drawn Balu the contact chose ("wave-3"), or "". */
+  portrait?: string;
+  /** The hash of the contact's own picture, or "". */
+  picture?: string;
 }
 
 export interface Message {
@@ -231,6 +235,11 @@ export function applyEvent(s: ChatState, e: NodeEvent, looked = true): ChatState
       return e.contact ? upsertContact(s, e.contact) : s;
     case "contact.removed":
       return e.contact ? removeContact(s, e.contact.short) : s;
+    case "contact.updated": {
+      // A new name or picture from the contact's profile: never brings back a contact removed meanwhile.
+      const c = e.contact;
+      return c && s.contacts.some((x) => x.short === c.short) ? upsertContact(s, c) : s;
+    }
     case "contact.presence":
       return {
         ...s,

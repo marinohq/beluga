@@ -25,7 +25,9 @@ The packages bring the node (`belugad`), the command line (`beluga`) and the ter
 
 ## Your first friend
 
-1. Choose the name your friends will see. You can change it later in **Settings > You**.
+1. Choose the name your friends will see. You can change it later in **Settings > You**, and pick your picture there:
+   one of the Balus in a colour, or a photo of yours. A photo becomes a small square on your computer first, without its
+   location or camera data. Contacts see your new name and picture the next time they're connected.
 2. **Invite** makes a link that works once. Send it over a channel you trust, or show its QR code.
 3. Or paste a link you were sent under **Add contact**.
 4. **Verify** shows your safety number. Compare it with your friend, in person or on a call. A ✓ says you did.
