@@ -20,13 +20,19 @@ import (
 // NodeOptions say how to find or start a node for a data directory.
 type NodeOptions struct {
 	DataDir string
-	Belugad string        // the belugad binary; "" looks next to the running program, then on $PATH
-	Args    []string      // extra belugad flags
-	Wait    time.Duration // how long to wait for the socket (default 30 s: a first start creates the identity)
+	Belugad string // the belugad binary; "" looks next to the running program, then on $PATH
+	// Self starts the running program with NodeCommand first instead of belugad: the desktop app carries the node
+	// (internal/daemon), so it needs no second program. An explicit Belugad still wins.
+	Self bool
+	Args []string      // extra belugad flags
+	Wait time.Duration // how long to wait for the socket (default 30 s: a first start creates the identity)
 	// Passphrase opens a protected data directory whose key isn't in the keyring (ErrKey). It goes to the child's
 	// environment, never to its command line.
 	Passphrase string
 }
+
+// NodeCommand is the first argument that makes a program with Self support run the node instead of itself.
+const NodeCommand = "node"
 
 // ExitKey is belugad's exit code when it can't open the data directory: the key that protects it is missing or wrong.
 const ExitKey = 3
@@ -63,11 +69,10 @@ func EnsureNode(ctx context.Context, opt NodeOptions) (*Node, error) {
 	if Alive(sock) { //nolint:contextcheck // api.Dial has its own 5 s timeout
 		return &Node{Socket: sock}, nil
 	}
-	bin, err := findBelugad(opt.Belugad)
+	bin, args, err := nodeCommand(opt)
 	if err != nil {
 		return nil, err
 	}
-	args := append([]string{"--data", opt.DataDir}, opt.Args...)
 	// The child outlives ctx (which only bounds the wait below); Stop ends it.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, args...) //nolint:gosec // our own binary, flags built here
 	if opt.Passphrase != "" {
@@ -145,6 +150,20 @@ func (n *Node) lastError() string {
 
 // belugadName is the daemon's file name ("belugad.exe" on Windows).
 var belugadName = map[bool]string{true: "belugad.exe", false: "belugad"}[runtime.GOOS == "windows"]
+
+// nodeCommand is the program and arguments that start the node for opt.
+func nodeCommand(opt NodeOptions) (string, []string, error) {
+	args := append([]string{"--data", opt.DataDir}, opt.Args...)
+	if opt.Self && opt.Belugad == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", nil, fmt.Errorf("find this program: %w", err)
+		}
+		return exe, append([]string{NodeCommand}, args...), nil
+	}
+	bin, err := findBelugad(opt.Belugad)
+	return bin, args, err
+}
 
 func findBelugad(explicit string) (string, error) {
 	if explicit != "" {

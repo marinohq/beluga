@@ -25,4 +25,13 @@ class ModelTest {
         assertEquals(listOf("a", "b", "c"), changed.map { it.id })
         assertEquals("read", changed[1].state)
     }
+
+    /** An older page joins only the conversation it was asked for (R12). */
+    @Test fun olderPageNeedsItsAnchor() {
+        fun out(id: String) = Message(id, "c", true, id, 1, "delivered")
+        val have = listOf(out("c"), out("d"))
+        assertEquals(listOf("a", "b", "c", "d"), withOlder(have, "c", listOf(out("a"), out("b"), out("c")))?.map { it.id })
+        assertEquals(null, withOlder(listOf(out("x"), out("y")), "c", listOf(out("a"), out("b"))))
+        assertEquals(null, withOlder(emptyList(), "c", listOf(out("a"))))
+    }
 }

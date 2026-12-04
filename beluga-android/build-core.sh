@@ -15,6 +15,7 @@ targets=${1:-android/arm64,android/amd64}
 mkdir -p "$here/app/libs"
 cd "$here/../beluga-go/mobile"
 # -checklinkname=0: wlynxg/anet (libp2p's Android interface lookup) links to a Go internal (see the CI cross-compile).
+# -s -w: no symbol table or DWARF, about a third of the library; panics still name functions (Go keeps its own table).
 gomobile bind -target="$targets" -androidapi 26 -javapkg io.github.marinohq.beluga.core \
-  -ldflags=-checklinkname=0 -trimpath -o "$here/app/libs/beluga-core.aar" .
+  -ldflags="-s -w -checklinkname=0" -trimpath -o "$here/app/libs/beluga-core.aar" .
 echo "built $here/app/libs/beluga-core.aar ($targets)"

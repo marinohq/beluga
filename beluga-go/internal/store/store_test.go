@@ -63,8 +63,14 @@ func TestReopenKeepsEverything(t *testing.T) {
 	if !ok || c.Name != "Alice" || len(c.Hints) != 1 || s.ProfileName() != "Bob" {
 		t.Fatalf("after reopen: %+v %v %q", c, ok, s.ProfileName())
 	}
+	if !s.HasLiveInvite(time.Now()) || s.HasLiveInvite(time.Now().Add(2*time.Hour)) {
+		t.Fatal("live invite not seen, or seen after it expired")
+	}
 	if ok, err := s.Redeem(ctx, inv.Secret, time.Now()); err != nil || !ok {
 		t.Fatalf("invite lost: %v %v", ok, err)
+	}
+	if s.HasLiveInvite(time.Now()) {
+		t.Fatal("a redeemed invite is still live")
 	}
 	hist, err := s.History(ctx, pub(1), 10)
 	if err != nil || len(hist) != 1 || hist[0].Text != "hello" {

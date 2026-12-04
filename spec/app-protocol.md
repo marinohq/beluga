@@ -130,6 +130,9 @@ Expiry is checked against the caller's clock.
 | 33 | SHARE_ENTRIES | `{0: entries [[name text, dir bool, size uint, mtime uint]], 1: more bool}` | `/beluga/filex/0.2.0` |
 | 34 | SHARE_READ | `{0: path text}` | `/beluga/filex/0.2.0` |
 | 35 | SHARE_ERROR | `{0: code uint}` | `/beluga/filex/0.2.0` |
+| 40 | PROFILE | `{0: version uint, 1: name text, 2: portrait text, 3: picture bytes}` | `/beluga/profile/0.1.0` |
+| 41 | PICTURE_GET | `{0: picture bytes(32)}` | `/beluga/profile/0.1.0` |
+| 42 | PICTURE | `{0: data bytes}` | `/beluga/profile/0.1.0` |
 
 Every body must contain exactly the listed keys with the listed types. Decoders reject anything else, including
 unknown keys, so the vectors pin one encoding per message. Unknown `t` values close the stream. A message type
@@ -150,6 +153,10 @@ Body limits, checked on decode:
 | SHARE_STAT `name` | empty for the root, otherwise a valid FILE_OFFER `name` |
 | SHARE_ENTRIES `entries` | at most 64; each a 4-element array with a valid FILE_OFFER `name`; `size` is 0 for directories |
 | SHARE_ERROR `code` | 1 not shared, 2 not found, 3 not a directory, 4 is a directory |
+| PROFILE `name` | as INVITE_REDEEM `name` |
+| PROFILE `portrait` | empty, or `<pose>-<tint>`: a pose of 1–16 lowercase ASCII letters and one decimal digit (assets/brand/portraits) |
+| PROFILE `picture` | empty, or 32 bytes (BLAKE3-256 of the picture). `portrait` and `picture` are not both non-empty |
+| PICTURE `data` | 1–65536 bytes, a JPEG, PNG or WebP image (checked by its first bytes) |
 
 ### 5.1 Contact protocol (`/beluga/contact/0.2.0`)
 
@@ -234,6 +241,28 @@ stream stays open: code 1 if this contact is not allowed or nothing is shared (f
 not exist, 3 for READDIR on a file, 4 for READ on a directory. Only regular files and directories are visible:
 owners resolve paths component by component without following symbolic links, and leave out symbolic links and
 special files from listings, so no request reaches outside the shared folder. `mtime` is Unix seconds.
+
+### 5.5 Profile (`/beluga/profile/0.1.0`)
+
+How a contact learns a new display name or profile picture after the invite. Only contacts may open the stream.
+
+1. The node that opens the stream writes PROFILE with its current profile. `version` grows by one with every change
+   of name, portrait or picture, and starts at 1. A node opens a profile stream to a contact when they connect and
+   when its profile changes.
+2. If `picture` is set and the receiver has no picture with that hash, it writes PICTURE_GET with the hash. The
+   opener answers PICTURE with the picture's bytes, and the receiver checks that BLAKE3-256 of `data` equals the
+   hash and drops it otherwise. Either side then closes.
+
+A receiver keeps the highest `version` it has seen per contact and ignores a PROFILE with a lower or equal one.
+The profile is a suggestion, chosen by the person it names, like the name in the invite (§5.1): a received name
+replaces the contact's name only while the user hasn't named the contact themselves, with the same ` 2`, ` 3` rule.
+A portrait names one of the drawn Balus by pose and colour index; an unknown pose or index shows the contact's
+default portrait. Pictures are made on the sender's device from the user's image: decoded, cropped to a square,
+scaled to at most 256×256 and encoded again, which drops its metadata (location, camera, time). The receiver checks
+the size and the image's width and height (at most 512×512) before decoding it, and decodes it again before showing
+it.
+
+A peer without this protocol keeps the name from the invite; nothing else changes.
 
 ## 6. Rendezvous (DHT, P2)
 

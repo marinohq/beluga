@@ -7,12 +7,12 @@
 
 | # | Driver | Source | Architectural response |
 |---|--------|--------|------------------------|
-| D1 | **No dedicated or trusted infrastructure.** Bootstrap, signaling and relaying are done by ordinary, interchangeable peers | §1.3 Aim | Every role is a peer role. Nodes relay for their own contacts only (Circuit Relay v2). No servers |
+| D1 | **No dedicated or trusted infrastructure.** Bootstrap, signaling and relaying are done by ordinary, interchangeable peers | §1.3 Aim | Every role is a peer role. Nodes relay for their own contacts only (Circuit Relay v2). No servers. Tor only as an untrusted transport (ADR 0018) |
 | D2 | Low-level socket control in the prototype | §1.4, §2.3.1 | `beluga-py` builds on raw asyncio TCP/UDP sockets |
 | D3 | Go concurrency + go-libp2p for throughput and NAT traversal | §1.4, §2.3.4, §2.3.6 | `beluga-go` builds on go-libp2p |
 | D4 | Bootstrap: out-of-band invites first, then the LAN, then DHT | §2.3.7 | `discovery/{invite,lan,dht}` in both implementations |
 | D5 | Noise + X25519 + ChaCha20-Poly1305 | §2.3.8 | Go: libp2p Noise. Py: own Noise XX/IK on `cryptography` |
-| D6 | Layered NAT traversal: UPnP/NAT-PMP → hole punch → relay | §2.3.2, Table 2.1 | Go: AutoNAT, port mapping, DCUtR, relay v2. Py: contact relay, address reflection by contacts, TCP hole punch |
+| D6 | Layered NAT traversal: UPnP/NAT-PMP → hole punch → relay → Tor onion route (planned, ADR 0018) | §2.3.2, Table 2.1 | Go: AutoNAT, port mapping, DCUtR, relay v2. Py: contact relay, address reflection by contacts, TCP hole punch |
 | D7 | Metadata is as sensitive as payload | §2.2.3, §2.2.4 | Padded app frames, blinded DHT rendezvous, relays only see ciphertext |
 | D8 | Offline storage via trusted peers | Table 2.1 | Mailbox on contacts you choose (planned) |
 | D9 | Go data-race risk | §2.3.4 [7] | Ownership-by-goroutine, `-race` mandatory |
@@ -53,6 +53,7 @@
 | `discovery/invite` | `beluga://invite/…` (pubkey + addr hints + one-time secret), QR | same format |
 | `discovery/lan` | blinded beacon on `239.255.66.85:7402` (spec §7), transport 1, on by default | the same beacon format, transport 0 |
 | `discovery/dht` | go-libp2p-kad-dht, private (`/beluga` prefix), seeded from contacts, on by default (`--dht=false`); stores only blinded rendezvous records (`discovery/rdv`, spec §6), no lookups by peer ID | none: contacts' relays and the LAN instead |
+| `onion` | runs the shipped tor program (client only, 127.0.0.1, cookie auth) and speaks its control protocol and SOCKS5 itself; `p2p` adds an `/onion3/` transport dialed last (ADR 0018), on by default when tor is shipped (`--onion=false`) | none yet |
 | `p2p` / `transport`+`session`+`nat` | libp2p host (Noise on TCP, TLS 1.3 on QUIC). Protocols `/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0` | raw TCP, Noise XX/IK, framing, TCP hole punch signalled over a contact's relay (ADR 0010) |
 | `wire` | CBOR app envelope + padding buckets | same |
 | `chat` | 1:1 text, IDs, acks, ordering | same |
@@ -132,8 +133,11 @@ Full version, with per-row status: [`threat-model.md`](threat-model.md).
 | P4b ✓ | Bluetooth RFCOMM nearby channel | py → go |
 | Store ✓ | Encrypted store, waiting messages and files, verification, recovery files, encrypted by default (ADR 0013, 0017) | go (py: waiting, verification) |
 | Apps ✓ | Terminal, desktop (Linux packages), Android, on one local API | go |
-| Next | Profile updates; conversation log (replies, reactions, edits); resumable files | both |
-| Later | Mailbox on a device of one's own, several devices, calls, small groups | go |
+| Reach | No-setup reachability (ADR 0018): IPv6 listen and hints; Tor onion route for first contact and as the last fallback, hole punch over it, direct upgrade | go (py: IPv6, onion later) |
+| Desktop | One program: the node runs from the desktop binary (hidden node mode, own process); installer adds the firewall rule; signed builds | go |
+| Media | Profile pictures (portraits or custom, re-encoded, PROFILE/AVATAR messages); videos inline in chat (no autoplay, bounded, metadata stripped) | both (protocol), go (apps) |
+| Next | Conversation log (replies, reactions, edits); resumable files | both |
+| Later | Mailbox on a device of one's own, several devices, calls, small groups, Tor bridges | go |
 | Eval ✓ | Benchmarks + tailcat baseline | both |
 
 ## 9. Open decisions
