@@ -30,6 +30,13 @@ const (
 	TypeShareError   uint64 = 35
 )
 
+// Profile message types (spec/app-protocol.md §5.5).
+const (
+	TypeProfile    uint64 = 40
+	TypePictureGet uint64 = 41
+	TypePicture    uint64 = 42
+)
+
 // SHARE_ERROR codes.
 const (
 	ShareNotShared uint64 = 1
@@ -50,6 +57,10 @@ const (
 	MaxEntries   = 64
 	// MaxDisplayName bounds the display names in the contact protocol, in UTF-8 bytes.
 	MaxDisplayName = 64
+	// MaxPicture bounds a profile picture, in bytes (§5.5).
+	MaxPicture = 65536
+	// PictureHashLen is the length of a profile picture's BLAKE3-256 hash.
+	PictureHashLen = 32
 )
 
 // Body is a typed message body.
@@ -176,7 +187,30 @@ type ShareError struct {
 	Code uint64 `cbor:"0,keyasint"`
 }
 
+// Profile is a contact's current display name and picture (§5.5). Portrait names a drawn Balu ("wave-3"); Picture is
+// the BLAKE3-256 hash of an image, fetched with PictureGet. At most one of them is set; both empty means neither.
+// Picture is never nil: an empty one is []byte{}.
+type Profile struct {
+	Version  uint64 `cbor:"0,keyasint"`
+	Name     string `cbor:"1,keyasint"`
+	Portrait string `cbor:"2,keyasint"`
+	Picture  []byte `cbor:"3,keyasint"`
+}
+
+// PictureGet asks for the picture with this hash.
+type PictureGet struct {
+	Picture []byte `cbor:"0,keyasint"`
+}
+
+// PictureData answers PictureGet with the picture's bytes (PICTURE).
+type PictureData struct {
+	Data []byte `cbor:"0,keyasint"`
+}
+
 func (*Ping) Type() uint64         { return TypePing }
+func (*Profile) Type() uint64      { return TypeProfile }
+func (*PictureGet) Type() uint64   { return TypePictureGet }
+func (*PictureData) Type() uint64  { return TypePicture }
 func (*Pong) Type() uint64         { return TypePong }
 func (*InviteRedeem) Type() uint64 { return TypeInviteRedeem }
 func (*InviteResult) Type() uint64 { return TypeInviteResult }
@@ -381,10 +415,77 @@ func (b *ShareError) validate() error {
 	return nil
 }
 
+// ValidPortrait reports whether p is empty or "<pose>-<tint>": 1-16 lowercase ASCII letters, a hyphen, one digit.
+func ValidPortrait(p string) bool {
+	if p == "" {
+		return true
+	}
+	pose, tint, ok := strings.Cut(p, "-")
+	if !ok || len(pose) < 1 || len(pose) > 16 || len(tint) != 1 || tint[0] < '0' || tint[0] > '9' {
+		return false
+	}
+	for _, r := range pose {
+		if r < 'a' || r > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *Profile) validate() error {
+	if err := checkDisplayName(b.Name); err != nil {
+		return err
+	}
+	if !ValidPortrait(b.Portrait) {
+		return invalid("portrait must be empty or <pose>-<digit>")
+	}
+	if b.Picture == nil || (len(b.Picture) != 0 && len(b.Picture) != PictureHashLen) {
+		return invalid("picture must be empty or %d bytes", PictureHashLen)
+	}
+	if b.Portrait != "" && len(b.Picture) != 0 {
+		return invalid("portrait and picture are not both set")
+	}
+	return nil
+}
+
+func (b *PictureGet) validate() error {
+	if len(b.Picture) != PictureHashLen {
+		return invalid("picture must be %d bytes", PictureHashLen)
+	}
+	return nil
+}
+
+func (b *PictureData) validate() error {
+	if len(b.Data) < 1 || len(b.Data) > MaxPicture {
+		return invalid("data length must be 1..%d", MaxPicture)
+	}
+	if !PictureFormat(b.Data) {
+		return invalid("data must be a JPEG, PNG or WebP image")
+	}
+	return nil
+}
+
+// String omits the picture's bytes.
+func (b *PictureData) String() string { return fmt.Sprintf("PictureData(len=%d)", len(b.Data)) }
+
+// PictureFormat reports whether data starts like a JPEG, PNG or WebP image.
+func PictureFormat(data []byte) bool {
+	switch {
+	case len(data) >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff:
+		return true
+	case len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n":
+		return true
+	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
+		return true
+	}
+	return false
+}
+
 var keyCount = map[uint64]int{
 	TypePing: 1, TypePong: 1, TypeInviteRedeem: 3, TypeInviteResult: 2, TypeHints: 1, TypeChatMsg: 2, TypeChatAck: 1,
 	TypeFileOffer: 5, TypeFileAccept: 2, TypeChunkReq: 2, TypeChunk: 3, TypeFileDone: 2,
 	TypeShareWalk: 1, TypeShareStat: 4, TypeShareReaddir: 2, TypeShareEntries: 2, TypeShareRead: 1, TypeShareError: 1,
+	TypeProfile: 4, TypePictureGet: 1, TypePicture: 1,
 }
 
 func newBody(t uint64) Body {
@@ -425,6 +526,12 @@ func newBody(t uint64) Body {
 		return &ShareRead{}
 	case TypeShareError:
 		return &ShareError{}
+	case TypeProfile:
+		return &Profile{}
+	case TypePictureGet:
+		return &PictureGet{}
+	case TypePicture:
+		return &PictureData{}
 	}
 	return nil
 }

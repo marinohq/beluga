@@ -45,6 +45,8 @@ stub.unlockCalls = [];
 export interface Info {
   name: string;
   short: string;
+  portrait?: string;
+  picture?: string;
 }
 let me: Info = { name: "Alice", short: "aaaa0000aaaa0000", ...(stub.info as object) };
 // Kept over reloads of the test's page, as desktop.toml is.
@@ -119,6 +121,8 @@ export const showFile = async (): Promise<void> => {};
 export const retryFile = async (): Promise<void> => {};
 export const setUnread = async (): Promise<void> => {};
 export const setName = async (name: string): Promise<Info> => (me = { ...me, name });
+export const setPortrait = async (portrait: string): Promise<Info> => (me = { ...me, portrait, picture: "" });
+export const pickPicture = async (): Promise<Info> => me;
 export const nearby = async (): Promise<Nearby> => ({ on: false, available: true });
 export const setNearby = async (on: boolean): Promise<Nearby> => ({ on, available: true });
 
