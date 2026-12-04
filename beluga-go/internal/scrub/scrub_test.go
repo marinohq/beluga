@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -65,7 +66,7 @@ func clean(t *testing.T, in []byte) ([]byte, Kind) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi, _ := os.Stat(dst); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(dst); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows has no such modes
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	return out, kind
