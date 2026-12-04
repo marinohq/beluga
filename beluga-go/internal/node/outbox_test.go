@@ -169,21 +169,28 @@ func TestSendChatDuringStalledFlushHonoursContext(t *testing.T) {
 // comes depends on the runner's speed.
 func onChat(bob *Node, on func(text string)) (opened, carried func() int) {
 	var all, msgs atomic.Int32
-	bob.host.SetStreamHandler(p2p.ProtoChat, func(raw network.Stream) {
+	handle := func(raw network.Stream) {
 		all.Add(1)
 		s := p2pStream{raw}
 		s.ExtendDeadline()
 		first := true
-		_ = chat.Serve(s, func(_ []byte, msg *wire.ChatMsg) error {
+		_ = chat.ServeLog(s, isLog(s), func(_ []byte, b wire.Body) error {
 			if first {
 				first = false
 				msgs.Add(1)
 			}
-			on(msg.Text)
+			switch b := b.(type) {
+			case *wire.ChatMsg:
+				on(b.Text)
+			case *wire.Text:
+				on(b.Text)
+			}
 			return nil
 		}, func([]string) {})
 		_ = raw.Close()
-	})
+	}
+	bob.host.SetStreamHandler(p2p.ProtoChat, handle)
+	bob.host.SetStreamHandler(p2p.ProtoChatLog, handle)
 	return func() int { return int(all.Load()) }, func() int { return int(msgs.Load()) }
 }
 

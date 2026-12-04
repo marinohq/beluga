@@ -54,18 +54,50 @@ func newOutbox() outbox {
 // (State "pending") and goes out later; that is not an error. A contact that already has pending messages gets the
 // new one queued behind them, so order is kept.
 func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) {
+	return n.Send(ctx, ref, Draft{Text: text})
+}
+
+// Draft is a message the user is sending: a text or a sticker, perhaps a reply.
+type Draft struct {
+	Text    string
+	Sticker *store.Sticker
+	ReplyTo []byte // nil: not a reply
+}
+
+// Send is SendChat for any message: a text or a sticker, and perhaps a reply to a message in the conversation.
+func (n *Node) Send(ctx context.Context, ref string, d Draft) (Message, error) {
 	c, err := n.find(ref)
 	if err != nil {
 		return Message{}, err
 	}
-	body := &wire.ChatMsg{Text: text, SentAtMS: uint64(time.Now().UnixMilli())} //nolint:gosec // after 1970
-	env, err := wire.NewEnvelope(body)
+	now := uint64(time.Now().UnixMilli()) //nolint:gosec // after 1970
+	var body wire.Body = &wire.Text{Text: d.Text, SentAtMS: now, ReplyTo: d.ReplyTo, Lamport: 1}
+	if d.Sticker != nil {
+		body = &wire.Sticker{Pack: d.Sticker.Pack, Index: d.Sticker.Index, ReplyTo: d.ReplyTo, SentAtMS: now, Lamport: 1}
+	}
+	env, err := wire.NewEnvelope(body) // the limits the contact will check
 	if err != nil {
+		if d.Sticker != nil {
+			return Message{}, userErr("no such sticker")
+		}
 		return Message{}, userErr("message too long")
 	}
+	if d.ReplyTo != nil {
+		if _, err := n.store.GetMessage(ctx, c.Pub, d.ReplyTo); err != nil {
+			return Message{}, userErr("no such message")
+		}
+	}
+	l, err := n.store.Tick(ctx, c.Pub)
+	if err != nil {
+		return Message{}, err
+	}
 	m := Message{store.Message{
-		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: text, SentAtMS: body.SentAtMS, State: store.StatePending,
+		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: d.Text, SentAtMS: now, State: store.StatePending,
+		ReplyTo: d.ReplyTo, Lamport: l, Sticker: d.Sticker,
 	}}
+	if d.Sticker != nil {
+		m.Text = ""
+	}
 	if _, err := n.store.AddContactMessage(ctx, m.Message); err != nil {
 		return Message{}, err
 	}
@@ -94,7 +126,7 @@ func containsID(ms []store.Message, id []byte) bool {
 
 // deliverOne sends a single message on its own stream (concurrent sends to one contact run in parallel).
 func (n *Node) deliverOne(ctx context.Context, c store.Contact, m Message) error {
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChatLog, p2p.ProtoChat)
 	if err != nil {
 		return err
 	}
@@ -102,7 +134,7 @@ func (n *Node) deliverOne(ctx context.Context, c store.Contact, m Message) error
 	if err := chat.SendHints(s, n.Hints()); err != nil {
 		return err
 	}
-	if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+	if err := chat.SendWithID(s, m.ID, bodyFor(m.Message, isLog(s))); err != nil {
 		return err
 	}
 	n.delivered(m)
@@ -134,7 +166,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	if err != nil {
 		return err
 	}
-	if len(pending) == 0 {
+	if len(pending) == 0 && !n.hasEvents(ctx, pub) {
 		n.done(pub)
 		n.keepUnsent(pub)
 		n.retryFiles(pub)
@@ -147,7 +179,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChatLog, p2p.ProtoChat)
 	if err != nil {
 		n.retryLater(ctx, pub)
 		return err
@@ -177,7 +209,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 				continue
 			}
 			s.ExtendDeadline()
-			if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+			if err := chat.SendWithID(s, m.ID, bodyFor(m, isLog(s))); err != nil {
 				return stop(err)
 			}
 			sent[string(m.ID)] = true
@@ -187,6 +219,9 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 		if pending, err = n.unsent(ctx, pub, sent); err != nil {
 			return stop(err)
 		}
+	}
+	if err := n.sendEvents(ctx, s, pub); err != nil { // after the messages they may point at
+		return stop(err)
 	}
 	n.done(pub)
 	n.keepUnsent(pub)
@@ -200,7 +235,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 // couldn't be recorded. A message stored after this look finds the contact off the schedule and is sent directly.
 func (n *Node) keepUnsent(pub []byte) {
 	left, err := n.store.Pending(n.life, pub)
-	if err != nil || len(left) > 0 {
+	if err != nil || len(left) > 0 || n.hasEvents(n.life, pub) {
 		n.wait(pub)
 	}
 }
@@ -373,12 +408,16 @@ func (n *Node) showedUp(pub []byte) {
 
 // runOutbox retries pending messages until ctx ends: on start, when a contact shows up, and on backoff.
 func (n *Node) runOutbox(ctx context.Context) {
-	pending, _ := n.store.Pending(ctx, nil)    //nolint:errcheck // nothing to retry if the store can't say
-	files, _ := n.store.WaitingFiles(ctx, nil) //nolint:errcheck // idem
+	pending, _ := n.store.Pending(ctx, nil)      //nolint:errcheck // nothing to retry if the store can't say
+	files, _ := n.store.WaitingFiles(ctx, nil)   //nolint:errcheck // idem
+	events, _ := n.store.PendingEvents(ctx, nil) //nolint:errcheck // idem
 	now := time.Now()
 	n.mu.Lock()
 	for _, m := range append(pending, files...) {
 		n.out.waiting[hex.EncodeToString(m.Contact)] = now
+	}
+	for _, e := range events {
+		n.out.waiting[hex.EncodeToString(e.Contact)] = now
 	}
 	n.mu.Unlock()
 	tick := time.NewTicker(outboxTick)

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -119,6 +120,31 @@ func (m Message) Public() map[string]any {
 			file["transfer"] = f.Transfer
 		}
 		out["file"] = file
+	}
+	if len(m.ReplyTo) > 0 {
+		out["reply_to"] = hex.EncodeToString(m.ReplyTo)
+	}
+	if m.Sticker != nil {
+		out["sticker"] = map[string]any{"pack": m.Sticker.Pack, "index": m.Sticker.Index}
+	}
+	if m.Edited {
+		out["edited"] = true
+	}
+	if m.Deleted {
+		out["deleted"] = true
+	}
+	reactions := map[string]any{}
+	if m.Mine != nil && m.Mine.Emoji != "" {
+		reactions["mine"] = m.Mine.Emoji
+	}
+	if m.Theirs != nil && m.Theirs.Emoji != "" {
+		reactions["theirs"] = m.Theirs.Emoji
+	}
+	if len(reactions) > 0 {
+		out["reactions"] = reactions
+	}
+	if m.Lamport > 0 {
+		out["lamport"] = m.Lamport
 	}
 	return out
 }
@@ -258,6 +284,7 @@ func New(cfg Config) (n *Node, err error) {
 	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})
 	h.SetStreamHandler(p2p.ProtoContact, n.guard(n.serveContact))
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
+	h.SetStreamHandler(p2p.ProtoChatLog, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
 	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
@@ -478,15 +505,19 @@ type stream interface {
 	io.ReadWriteCloser
 	ExtendDeadline()
 	WaitDeadline(d time.Duration)
+	proto() protocol.ID // the protocol the two sides agreed on
 }
 
 // p2pStream is a libp2p stream with a sliding deadline.
 type p2pStream struct{ network.Stream }
 
 func (s p2pStream) ExtendDeadline()              { _ = s.SetDeadline(time.Now().Add(streamTimeout)) }
+func (s p2pStream) proto() protocol.ID           { return s.Protocol() }
 func (s p2pStream) WaitDeadline(d time.Duration) { _ = s.SetDeadline(time.Now().Add(d)) }
 
-func (n *Node) open(ctx context.Context, pub []byte, hints []string, proto protocol.ID) (stream, error) {
+// open opens a stream to a contact with the first of protos (newest first) that both sides support. Nearby streams
+// use the last, oldest one: the profile names one protocol per handshake.
+func (n *Node) open(ctx context.Context, pub []byte, hints []string, protos ...protocol.ID) (stream, error) {
 	pid, err := p2p.PeerIDFromPub(pub)
 	if err != nil {
 		return nil, userErr("bad contact key")
@@ -496,13 +527,13 @@ func (n *Node) open(ctx context.Context, pub []byte, hints []string, proto proto
 		return nil, userErr("contact address is not valid for its key")
 	}
 	if n.nearbyHint(hints) {
-		return n.openRace(ctx, pid, pub, addrs, hints, proto)
+		return n.openRace(ctx, pid, pub, addrs, hints, protos)
 	}
-	return n.openP2P(ctx, pid, pub, addrs, proto)
+	return n.openP2P(ctx, pid, pub, addrs, protos)
 }
 
 // openP2P opens a libp2p stream, asking the DHT for a fresh record if the stored addresses fail.
-func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, proto protocol.ID) (stream, error) {
+func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, protos []protocol.ID) (stream, error) {
 	if len(addrs) == 0 && n.dht == nil {
 		return nil, userErr("peer unreachable")
 	}
@@ -510,12 +541,12 @@ func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.
 	p2p.ClearDialBackoff(n.host, pid)
 	ctx, cancel := context.WithTimeout(ctx, streamTimeout)
 	defer cancel()
-	s, err := n.host.NewStream(ctx, pid, proto)
+	s, err := n.host.NewStream(ctx, pid, protos...)
 	if err != nil && n.dht != nil {
 		// The stored addresses failed: fetch the contact's blinded record, then try once more.
 		if found := n.lookupContact(ctx, pub, pid); len(found) > 0 {
 			n.addFound(ctx, pid, found)
-			s, err = n.host.NewStream(ctx, pid, proto)
+			s, err = n.host.NewStream(ctx, pid, protos...)
 		}
 	}
 	if err != nil {
@@ -547,7 +578,7 @@ const nearbyHeadStart = time.Second
 
 // openRace runs libp2p and the nearby channel side by side (nearby after a head start, or at once if libp2p has no
 // address) and keeps the first stream that opens. A second winner is closed.
-func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, hints []string, proto protocol.ID) (stream, error) {
+func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, hints []string, protos []protocol.ID) (stream, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -556,7 +587,7 @@ func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma
 	}
 	results := make(chan result, 2)
 	go func() {
-		s, err := n.openP2P(ctx, pid, pub, addrs, proto)
+		s, err := n.openP2P(ctx, pid, pub, addrs, protos)
 		results <- result{s, err}
 	}()
 	go func() {
@@ -570,7 +601,7 @@ func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma
 			results <- result{nil, ctx.Err()}
 			return
 		}
-		s, err := n.openNearby(ctx, pub, hints, string(proto))
+		s, err := n.openNearby(ctx, pub, hints, string(protos[len(protos)-1]))
 		results <- result{s, err}
 	}()
 	var last error
@@ -839,7 +870,7 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		"transfer": tid, "direction": "out", "contact": c.Short(), "name": item.File.Name,
 		"size": int64(item.File.Size), "id": id, //nolint:gosec // a file size fits
 	})
-	offer, err := filex.SendFile(s, path, func(done, total uint64) {
+	offer, err := filex.SendFile(s, item.ID, path, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
@@ -911,8 +942,15 @@ func (n *Node) HistoryPage(ref string, before []byte, limit int, fits func(Messa
 	if err != nil {
 		return nil, false, err
 	}
+	readL := uint64(0)
+	if n.Receipts() {
+		readL = c.ReadL
+	}
 	out := make([]Message, len(ms))
 	for i, m := range ms {
+		if m.Outgoing && m.State == store.StateDelivered && m.Lamport > 0 && m.Lamport <= readL {
+			m.State = stateRead
+		}
 		out[i] = Message{m}
 	}
 	return out, more, nil
@@ -987,29 +1025,15 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 
 func (n *Node) serveChat(s stream, pub []byte) error {
 	n.showedUp(pub) // the contact is online and reached us: our pending messages for it can go now
-	return chat.Serve(s, func(id []byte, msg *wire.ChatMsg) error {
+	return chat.ServeLog(s, isLog(s), func(id []byte, b wire.Body) error {
 		s.ExtendDeadline()
-		if !n.chatBudgets.allow(pub, len(msg.Text), time.Now()) {
+		if !n.chatBudgets.allow(pub, bodyLen(b), time.Now()) {
 			return errors.New("node: above the contact's chat budget")
 		}
 		if free, known := n.freeSpace(n.cfg.DataDir); known && free < chatDiskReserve {
 			return errors.New("node: not enough disk space for messages")
 		}
-		m := Message{store.Message{ID: id, Contact: pub, Text: msg.Text, SentAtMS: min(msg.SentAtMS, store.MaxSentAtMS), State: store.StateReceived}}
-		added, err := n.store.AddContactMessage(n.life, m.Message)
-		if err != nil {
-			slog.Warn("could not record a received message; not acknowledging it", "err", err)
-			return err // no ACK: the sender keeps it pending and sends it again
-		}
-		if !added {
-			return nil // a retry whose ACK was lost (spec §5.2): ACK it again, record it once
-		}
-		name := ""
-		if c, ok := n.store.Get(pub); ok {
-			name = c.Name
-		}
-		n.events.emit("chat.message", Event{"message": m.Public(), "name": name, "unread": n.unread(pub)})
-		return nil
+		return n.receive(pub, id, b)
 	}, func(hints []string) {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
 		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {
@@ -1021,6 +1045,21 @@ func (n *Node) serveChat(s stream, pub []byte) error {
 			}
 		}
 	})
+}
+
+// bodyLen is what a message or event counts against the contact's chat budget, on top of the 256 bytes each costs.
+func bodyLen(b wire.Body) int {
+	switch b := b.(type) {
+	case *wire.ChatMsg:
+		return len(b.Text)
+	case *wire.Text:
+		return len(b.Text)
+	case *wire.Edit:
+		return len(b.Text)
+	case *wire.React:
+		return len(b.Emoji)
+	}
+	return 0
 }
 
 // hasRoom reports whether the downloads volume keeps its reserve after size more bytes.
@@ -1079,10 +1118,15 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	}
 	s.ExtendDeadline()
 	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
-	// is done: "delivered" means recorded.
-	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return err
+	// is done: "delivered" means recorded. It takes the offer's file_id, as the sender's item does, so reactions and
+	// replies can name it (app-protocol §5.6); an ID that is already taken here gets a fresh one instead, and that
+	// file just can't be named.
+	id := bytes.Clone(offer.FileID)
+	if _, err := n.store.GetMessage(n.life, pub, id); !errors.Is(err, store.ErrNoMessage) {
+		id = make([]byte, 16)
+		if _, err := rand.Read(id); err != nil {
+			return err
+		}
 	}
 	var item store.Message
 	var got store.ReceivedFile
@@ -1118,6 +1162,14 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	name := ""
 	if c, ok := n.store.Get(pub); ok {
 		name = c.Name
+	}
+	// Reactions and replies' events that came before the file apply now, as for a message.
+	if early, err := n.store.TakeOrphans(n.life, pub, item.ID); err == nil {
+		for _, e := range early {
+			if m, out, err := n.store.Apply(n.life, e, true); err == nil && out == store.Applied {
+				item = m
+			}
+		}
 	}
 	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
 	release() // the contact's next file needn't wait for this one's end

@@ -34,7 +34,7 @@ func sendOnly(t *testing.T, b, a *Node, path string) stream {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := filex.SendFile(s, path, nil); err != nil {
+	if _, err := filex.SendFile(s, nil, path, nil); err != nil {
 		t.Fatal(err)
 	}
 	return s

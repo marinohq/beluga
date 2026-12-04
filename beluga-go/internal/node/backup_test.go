@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,14 @@ func TestBackupExportRestore(t *testing.T) {
 	if _, err := b.SetName("Bob"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.SendChat(ctx, "alice", "before the backup"); err != nil {
+	first, err := b.SendChat(ctx, "alice", "before the backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Edit(ctx, "alice", hex.EncodeToString(first.ID), "before the backup, edited"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.React(ctx, "alice", hex.EncodeToString(first.ID), "🐋"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Verify(ctx, "alice", true); err != nil {
@@ -70,8 +78,12 @@ func TestBackupExportRestore(t *testing.T) {
 		t.Fatalf("contact: %+v %v", c, err)
 	}
 	hist, err := nb.History("alice")
-	if err != nil || len(hist) != 2 || hist[0].Text != "before the backup" {
-		t.Fatalf("history: %v %v", hist, err)
+	if err != nil || len(hist) != 2 || hist[0].Text != "before the backup, edited" || !hist[0].Edited ||
+		hist[0].Mine == nil || hist[0].Mine.Emoji != "🐋" || hist[0].Lamport != 1 {
+		t.Fatalf("history: %+v %v", hist, err)
+	}
+	if c.Lamport < 3 { // the message, the edit and the reaction
+		t.Fatalf("the conversation's counter went back to %d", c.Lamport)
 	}
 	if f := hist[1].File; f == nil || f.Name != "pic.png" || f.Path != pic || hist[1].State != "delivered" {
 		t.Fatalf("the file item lost its attachment in the backup: %+v", hist[1])

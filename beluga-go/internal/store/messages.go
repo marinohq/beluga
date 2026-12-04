@@ -57,6 +57,27 @@ type Message struct {
 	SentAtMS uint64 `json:"at"`
 	State    string `json:"state"`
 	File     *File  `json:"file,omitempty"` // set for file items, whose Text is ""
+	// The conversation log (chat 0.3.0, spec §5.6). Rows sealed before it existed have none of these.
+	ReplyTo []byte    `json:"reply,omitempty"`   // the message this one answers
+	Lamport uint64    `json:"lamport,omitempty"` // 0 for messages from 0.2.0 nodes
+	Sticker *Sticker  `json:"sticker,omitempty"` // set for stickers, whose Text is ""
+	Edited  bool      `json:"edited,omitempty"`
+	EditL   uint64    `json:"edit_l,omitempty"` // the Lamport value of the edit shown
+	Deleted bool      `json:"deleted,omitempty"`
+	Mine    *Reaction `json:"mine,omitempty"`   // this node's user's reaction
+	Theirs  *Reaction `json:"theirs,omitempty"` // the contact's
+}
+
+// Sticker is one sticker of a pack; pack 0 is the built-in one.
+type Sticker struct {
+	Pack  uint64 `json:"pack"`
+	Index uint64 `json:"index"`
+}
+
+// Reaction is one person's reaction to a message. An empty Emoji is a removed reaction, kept for its Lamport value.
+type Reaction struct {
+	Emoji string `json:"e,omitempty"`
+	L     uint64 `json:"l"`
 }
 
 // MaxSentAtMS is the last time a message is shown with, the end of the year 9999. sent_at_ms is the sender's clock (spec
@@ -137,6 +158,12 @@ func (s *Store) SetState(ctx context.Context, contact, id []byte, state string) 
 func (s *Store) Update(ctx context.Context, contact, id []byte, fn func(*Message)) (Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateLocked(ctx, contact, id, func(m *Message) bool { fn(m); return true })
+}
+
+// updateLocked changes a stored message with fn, which reports whether it changed anything (nothing is written
+// otherwise), and returns the message. s.mu must be held.
+func (s *Store) updateLocked(ctx context.Context, contact, id []byte, fn func(*Message) bool) (Message, error) {
 	conv, mid, rowAD := s.msgKeys(contact, id)
 	var sealed []byte
 	err := s.db.QueryRowContext(ctx, `SELECT sealed FROM messages WHERE conv = ? AND mid = ?`, conv, mid).Scan(&sealed)
@@ -150,7 +177,9 @@ func (s *Store) Update(ctx context.Context, contact, id []byte, fn func(*Message
 	if err != nil {
 		return Message{}, err
 	}
-	fn(&m)
+	if !fn(&m) {
+		return m, nil
+	}
 	if sealed, err = s.sealJSONAD(m, rowAD); err != nil {
 		return Message{}, err
 	}
