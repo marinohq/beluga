@@ -64,7 +64,7 @@ from beluga.session import (
 from beluga.store import Contact, ReceivedFile, Store
 from beluga.transport import TcpConn, bluetooth, dial, join_addr, listen
 from beluga.transport.base import Conn
-from beluga.transport.tcp import bound_port, primary_ip
+from beluga.transport.tcp import bound_port, listens_v6, primary_ip, primary_ip6
 from beluga.wire import WireError
 from beluga.wire.bodies import (
     ChatMsg,
@@ -325,9 +325,13 @@ class Node:
         if self.cfg.advertise:
             return self.cfg.advertise + relayed
         host = self.cfg.listen.rpartition(":")[0].strip("[]")
-        if host in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
-            host = primary_ip()
-        return (join_addr(host, self._port), *relayed)
+        if host not in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
+            return (join_addr(host, self._port), *relayed)
+        own = [join_addr(primary_ip(), self._port)]
+        v6 = primary_ip6() if self._server is not None and listens_v6(self._server) else None
+        if v6:
+            own.append(join_addr(v6, self._port))  # a phone on mobile data may reach only this one
+        return (*own, *relayed)
 
     def info(self) -> dict[str, Any]:
         return {
