@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and puts its address in invites and HINTS. A contact behind any router or carrier can then reach it, with nothing to
   set up. Tor is tried last, after the direct and relayed routes, and two contacts that meet over Tor move to a direct
   connection as soon as one works. `--onion=false` turns it off.
+- **Tor comes with the apps:** the release archives, the desktop packages and the Android app carry the Tor Project's
+  tor program for the onion route, downloaded at build time and checked against a SHA-256 pinned in the repo
+  (`beluga-go/tor/`), so nobody installs anything. Windows on ARM gets none: Tor doesn't build for it.
 - **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
   show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
   without the place and time it was recorded.

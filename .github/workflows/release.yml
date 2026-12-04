@@ -4,6 +4,8 @@ name: release
 #   Go: belugad, beluga and beluga-tui for Linux, macOS, Windows (amd64, arm64) and Android (arm64, e.g. Termux)
 #   Desktop: the app (the node is inside it) for Linux, macOS and Windows (unsigned for now). Windows: one .exe and an
 #   installer that adds the firewall rule; Linux and macOS: belugad, beluga and beluga-tui beside it for the terminal
+#   Every build where Tor exists carries the Tor Project's tor program for the onion route (beluga-go/tor/fetch.sh);
+#   on Windows the installer carries it, the lone .exe goes without the onion route
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
 #   Containers: ghcr.io/marinohq/beluga-go and ghcr.io/marinohq/beluga-py, multi-arch, with provenance and SBOM
 # Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marinohq/beluga`).
@@ -72,6 +74,7 @@ jobs:
           go build -trimpath -ldflags="-s -w $extra -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}" \
             -o "dist/$name/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui
           cp ../LICENSE ../README.md ../PRIVACY.md "dist/$name/"
+          sh tor/fetch.sh "$GOOS" "$GOARCH" "dist/$name"  # the onion route (ADR 0018); SHA-256 pinned
           if [ "$GOOS" = windows ]; then (cd dist && zip -qr "$name.zip" "$name"); else tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v4
         with:
@@ -127,9 +130,11 @@ jobs:
           (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
           go build -tags production -trimpath -ldflags="$ld $gui" -o "$out/beluga-desktop$exe" .
           "$out/beluga-desktop$exe" node --help
+          sh ../tor/fetch.sh "$(go env GOOS)" "$(go env GOARCH)" "$out"  # the onion route (ADR 0018); SHA-256 pinned
           if [ "$RUNNER_OS" = Windows ]; then
-            # One program to download, or its installer; the command line tools are in the beluga-go zip.
-            sh build/windows/installer.sh "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name-setup.exe" "$VERSION"
+            # One program to download, or its installer (which also installs tor); the command line tools are in the
+            # beluga-go zip.
+            sh build/windows/installer.sh "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name-setup.exe" "$VERSION" "$out/tor"
             mv "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name.exe"
           else
             cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
@@ -173,6 +178,16 @@ jobs:
           go install "golang.org/x/mobile/cmd/gomobile@$v" "golang.org/x/mobile/cmd/gobind@$v"
       - name: The Go core, for phones (64- and 32-bit ARM)
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash beluga-android/build-core.sh android/arm64,android/arm
+      - name: Tor for the onion route (ADR 0018), SHA-256 pinned, as the library Android installs runnable
+        run: |
+          for abi in arm64:arm64-v8a arm:armeabi-v7a; do
+            t="$RUNNER_TEMP/tor-${abi%%:*}"
+            sh beluga-go/tor/fetch.sh android "${abi%%:*}" "$t"
+            mkdir -p "beluga-android/app/src/main/jniLibs/${abi#*:}"
+            cp "$t/tor/tor" "beluga-android/app/src/main/jniLibs/${abi#*:}/libTor.so"
+          done
+          mkdir -p beluga-android/app/src/main/assets/licenses/tor
+          cp "$RUNNER_TEMP"/tor-arm64/tor/licenses/* beluga-android/app/src/main/assets/licenses/tor/
       - name: The app, signed with the release key
         working-directory: beluga-android
         env:

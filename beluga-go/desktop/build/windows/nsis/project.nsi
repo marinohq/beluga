@@ -93,6 +93,13 @@ Section
     
     !insertmacro wails.files
 
+    !ifdef ARG_TOR_DIR
+    # The Tor Project's tor program for the onion route (ADR 0018), in tor\ beside the app, where the node looks for it
+    SetOutPath "$INSTDIR\tor"
+    File /r "${ARG_TOR_DIR}\*"
+    SetOutPath $INSTDIR
+    !endif
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 

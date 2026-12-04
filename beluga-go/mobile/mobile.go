@@ -39,8 +39,9 @@ type Node struct {
 }
 
 // Start opens (or creates) the node in dataDir. passphrase encrypts the identity at rest; the app keeps it in the
-// Android Keystore, so the user never types one. downloads is where received files go.
-func Start(dataDir, downloads, passphrase string) (*Node, error) {
+// Android Keystore, so the user never types one. downloads is where received files go. tor is the tor program for
+// the onion route (ADR 0018), shipped as libTor.so in the app's native library folder; "" is none.
+func Start(dataDir, downloads, passphrase, tor string) (*Node, error) {
 	if dataDir == "" || passphrase == "" {
 		return nil, errors.New("mobile: data directory and passphrase are required")
 	}
@@ -48,7 +49,7 @@ func Start(dataDir, downloads, passphrase string) (*Node, error) {
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: dataDir, Listen: listen, Downloads: downloads, Passphrase: []byte(passphrase),
 		Protection: keyring.FromKeyring, // the Android Keystore wraps it
-		LAN:        true, DHT: true, RelayService: p2p.RelayContacts,
+		LAN:        true, DHT: true, RelayService: p2p.RelayContacts, Tor: tor,
 	})
 	if err != nil {
 		return nil, err

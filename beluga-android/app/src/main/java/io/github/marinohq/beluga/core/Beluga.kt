@@ -80,7 +80,9 @@ class Beluga(private val context: Context) {
                 val dir = File(context.filesDir, "node").apply { mkdirs() }
                 downloads.mkdirs()
                 Media.sweepHalfCopies(context)
-                val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context))
+                // Tor for the onion route, installed runnable with the app's libraries (release builds only).
+                val tor = File(context.applicationInfo.nativeLibraryDir, "libTor.so").takeIf { it.isFile }?.path ?: ""
+                val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context), tor)
                 node = n
                 val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 multicast = wifi.createMulticastLock("beluga-lan").apply { setReferenceCounted(false); if (visible) acquire() }
