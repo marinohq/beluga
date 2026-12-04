@@ -4,7 +4,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/cborx"
 )
 
-// Chat 0.3.0, the conversation log (spec/app-protocol.md §5.5). CHAT_MSG (10) is 0.2.0's message; on 0.3.0 a
+// Chat 0.3.0, the conversation log (spec/app-protocol.md §5.6). CHAT_MSG (10) is 0.2.0's message; on 0.3.0 a
 // message is TEXT or STICKER, and the other events point at one by its envelope id (or a FILE_OFFER file_id).
 const (
 	TypeText    uint64 = 13

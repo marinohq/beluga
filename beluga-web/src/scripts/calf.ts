@@ -1,5 +1,6 @@
 // Balu's calf follows you down: the cursor, or on a touch screen a place at the side and where you last tapped. It lives in
-// page coordinates, so scrolling leaves it behind and it swims after. No work while it rests, none under reduced motion.
+// page coordinates, so scrolling leaves it behind and it swims after, though never up to the top edge of the window, where
+// the bars are. No work while it rests, none under reduced motion.
 
 export interface Calf {
   /** It swims up towards this place at the top edge of the window and stays out of sight, until let go from there. */
@@ -15,10 +16,10 @@ export function followMe(pod: HTMLElement): Calf | null {
   const REST = 84; // how far behind the cursor it stays, so it never lies under what you point at
   // Its place at the side. In a small window the words fill the width: there it keeps to the very edge.
   const sideX = () => (innerWidth < 768 ? innerWidth - 22 : innerWidth * 0.84);
-  let x = innerWidth * 0.8, y = scrollY - 80; // it comes in from above
-  let vx = 0, vy = 0, side = 1, wag = 0;
   // Where to, in the window. Until the cursor moves (or on a touch screen): the right-hand side.
   let tx = sideX(), ty = innerHeight * 0.5, pointing = false;
+  let x = tx, y = scrollY + ty; // it starts where it rests and fades in there
+  let vx = 0, vy = 0, side = 1, wag = 0;
   let raf = 0, last = 0, breath = 0, next = 0, called = false;
 
   const air = Array.from({ length: 8 }, () => {
@@ -40,8 +41,19 @@ export function followMe(pod: HTMLElement): Calf | null {
   function frame(now: number): void {
     const dt = Math.min(0.04, (now - last) / 1000 || 0.016);
     last = now;
-    // Far out of sight, it waits just outside the window instead of crossing the whole page.
-    y = Math.max(scrollY - 100, Math.min(scrollY + innerHeight + 100, y));
+    // Scrolling leaves it behind, but only so far: it stays in the middle of the window, below the bar and the
+    // browser's own bar above it, and above the dock. Only where it's going (the cursor) can take it higher or lower.
+    if (!called) {
+      const top = scrollY + Math.min(ty, innerHeight * 0.35), bottom = scrollY + Math.max(ty, innerHeight * 0.8);
+      const was = y;
+      y = Math.max(top, Math.min(bottom, y));
+      // Held in by the window, it swims along instead of being dragged flat: the push becomes its speed, so it tilts,
+      // wags and breathes the way the window goes.
+      if (y !== was) {
+        const push = Math.max(-620, Math.min(620, (y - was) / dt));
+        vy += (push - vy) * (1 - Math.exp(-dt * 12));
+      }
+    }
 
     let dx = tx - x, dy = ty + scrollY - y;
     const far = Math.hypot(dx, dy);

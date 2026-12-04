@@ -20,6 +20,12 @@ contents:
   - { src: ./bin/belugad, dst: /usr/bin/belugad }
   - { src: ./bin/beluga, dst: /usr/bin/beluga }
   - { src: ./bin/beluga-tui, dst: /usr/bin/beluga-tui }
+  # Tor for the onion route (ADR 0018), from the Tor Project, its SHA-256 pinned (beluga-go/tor/fetch.sh)
+  - { src: ./bin/tor/tor, dst: /usr/lib/beluga/tor/tor, file_info: { mode: 0755 } }
+  - { src: ./bin/tor/libcrypto.so.3, dst: /usr/lib/beluga/tor/libcrypto.so.3, file_info: { mode: 0644 } }
+  - { src: ./bin/tor/libssl.so.3, dst: /usr/lib/beluga/tor/libssl.so.3, file_info: { mode: 0644 } }
+  - { src: ./bin/tor/libevent-2.1.so.7, dst: /usr/lib/beluga/tor/libevent-2.1.so.7, file_info: { mode: 0644 } }
+  - { src: ./bin/tor/licenses/, dst: /usr/share/doc/beluga-desktop/tor/, type: tree }
   - { src: ./build/linux/beluga-desktop.desktop, dst: /usr/share/applications/beluga-desktop.desktop }
   - { src: ./build/linux/icons/256.png, dst: /usr/share/icons/hicolor/256x256/apps/beluga-desktop.png }
   - { src: ./build/linux/icons/128.png, dst: /usr/share/icons/hicolor/128x128/apps/beluga-desktop.png }

@@ -14,7 +14,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
-// The conversation log (chat 0.3.0, spec §5.5, ADR 0019): replies, stickers, reactions, edits, deletes for both
+// The conversation log (chat 0.3.0, spec §5.6, ADR 0019): replies, stickers, reactions, edits, deletes for both
 // and read receipts. Messages and events are stored first and sent by the outbox, like any message; the protocol a
 // stream negotiated decides how they are written, so nothing stored is tied to a version.
 
@@ -162,7 +162,7 @@ func (n *Node) Edit(ctx context.Context, ref, id, text string) (Message, error) 
 }
 
 // DeleteForBoth deletes one of the user's own messages here and asks the contact's node to delete it too. That is a
-// request: the contact's software decides (spec §5.5).
+// request: the contact's software decides (spec §5.6).
 func (n *Node) DeleteForBoth(ctx context.Context, ref, id string) (Message, error) {
 	return n.change(ctx, ref, id, store.Event{Type: wire.TypeDelete})
 }

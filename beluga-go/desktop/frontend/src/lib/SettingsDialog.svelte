@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import Dialog from "./Dialog.svelte";
   import ProtectionCard from "./ProtectionCard.svelte";
+  import FacePicker from "./FacePicker.svelte";
   import LookPreview from "./LookPreview.svelte";
   import Tabs from "./Tabs.svelte";
   import ThemePicker from "./ThemePicker.svelte";
@@ -20,6 +21,8 @@
   interface Props {
     name: string;
     short?: string;
+    portrait?: string;
+    picture?: string;
     /** Which section opens first. */
     section?: string;
     settings: Settings;
@@ -30,7 +33,7 @@
     onnamed: (info: node.Info) => void;
     onsettings: (s: Settings) => void;
   }
-  let { name, short = "", section = "look", settings, systemDark = false, protection = null, flow, onclose, onnamed, onsettings }: Props = $props();
+  let { name, short = "", portrait = "", picture = "", section = "look", settings, systemDark = false, protection = null, flow, onclose, onnamed, onsettings }: Props = $props();
   // svelte-ignore state_referenced_locally
   let draft = $state(name);
   let nameNote = $state("");
@@ -72,7 +75,7 @@
     nameNote = "";
     try {
       onnamed(await node.setName(draft));
-      nameNote = "Saved. New contacts will see this name.";
+      nameNote = "Saved. Your contacts will see it the next time they're connected.";
     } catch (err) {
       nameNote = node.errorText(err);
     }
@@ -227,8 +230,9 @@
       <input id="set-name" type="text" maxlength="64" autocomplete="nickname" bind:value={draft} />
       <button type="submit" disabled={draft.trim() === name}>Save</button>
     </form>
-    <p class="muted small" aria-live="polite">{nameNote || "Friends see it when they add you. Contacts you already have keep the name they gave you."}</p>
+    <p class="muted small" aria-live="polite">{nameNote || "Your contacts see it. A contact who renamed you keeps their name for you."}</p>
   </section>
+  <FacePicker {short} {portrait} {picture} onchange={onnamed} />
   <section class="setting">
     <div class="switch-row">
       <span id="receipts-label">Read receipts</span>

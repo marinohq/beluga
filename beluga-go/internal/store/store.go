@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"lukechampine.com/blake3"
+
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 )
@@ -38,7 +40,15 @@ type Contact struct {
 	// ReadSeq is the last message of the conversation that the user saw, by its place in the store (local only, never a
 	// receipt). Nil in rows sealed before it existed.
 	ReadSeq *int64 `json:"read_seq,omitempty"`
-	// Lamport is the conversation's counter (spec §5.5); ReadL how far the contact said it read (READ).
+	// NameSuggested: the name came from the contact (invite or PROFILE, spec §5.5), so a newer one from them may replace
+	// it. False once the user names the contact, and in rows sealed before it existed (their names stay).
+	NameSuggested bool `json:"name_suggested,omitempty"`
+	// The contact's profile picture (spec §5.5): a drawn Balu ("wave-3") or the hex BLAKE3 hash of a picture in the
+	// store, at most one of them. ProfileVersion is the highest PROFILE version seen.
+	Portrait       string `json:"portrait,omitempty"`
+	Picture        string `json:"picture,omitempty"`
+	ProfileVersion uint64 `json:"profile_version,omitempty"`
+	// Lamport is the conversation's counter (spec §5.6); ReadL how far the contact said it read (READ).
 	Lamport uint64 `json:"lamport,omitempty"`
 	ReadL   uint64 `json:"read_l,omitempty"`
 }
@@ -55,7 +65,10 @@ func (c *Contact) Short() string { return identity.Short(c.NodeID()) }
 // Public is the API view (hints are peer addresses, so they stay out of it).
 func (c *Contact) Public() map[string]any {
 	id := c.NodeID()
-	return map[string]any{"node_id": hex.EncodeToString(id[:]), "short": c.Short(), "name": c.Name, "verified": c.Verified}
+	return map[string]any{
+		"node_id": hex.EncodeToString(id[:]), "short": c.Short(), "name": c.Name, "verified": c.Verified,
+		"portrait": c.Portrait, "picture": c.Picture,
+	}
 }
 
 // Store keeps contacts, pending invites, the profile and message history in an SQLite database in dir, every row
@@ -85,9 +98,19 @@ type Settings struct {
 	Receipts bool `json:"receipts,omitempty"`
 }
 
-// profile is this node's own display name, sent to contacts on first contact (spec §5.1).
+// profile is this node's own display name, sent to contacts on first contact (spec §5.1), and its picture (§5.5).
 type profile struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	Portrait string `json:"portrait,omitempty"`
+	Picture  string `json:"picture,omitempty"` // hex BLAKE3 of a picture row
+	Version  uint64 `json:"version,omitempty"` // changes so far; PROFILE sends Version+1
+}
+
+// Profile is this node's own profile as PROFILE sends it (spec §5.5).
+type Profile struct {
+	Name, Portrait string
+	Picture        []byte // BLAKE3-256 of the picture, or empty
+	Version        uint64
 }
 
 // Open loads (or creates) the store in dir. key is identity.StoreKey. Contacts, invites and the profile left in JSON
@@ -398,6 +421,10 @@ func (s *Store) Put(ctx context.Context, c Contact) error {
 		}
 		c.Verified = c.Verified || old.Verified
 		c.ReadSeq = old.ReadSeq
+		if c.Name == old.Name {
+			c.NameSuggested = c.NameSuggested || old.NameSuggested
+		}
+		c.Portrait, c.Picture, c.ProfileVersion = old.Portrait, old.Picture, old.ProfileVersion
 	} else {
 		c.ReadSeq = new(int64)
 	}
@@ -422,8 +449,123 @@ func (s *Store) ProfileName() string {
 func (s *Store) SetProfileName(ctx context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if name != s.profile.Name {
+		s.profile.Version++
+	}
 	s.profile.Name = name
 	return s.saveKVLocked(ctx, "profile", s.profile)
+}
+
+// Profile returns this node's own profile.
+func (s *Store) Profile() Profile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pic, _ := hex.DecodeString(s.profile.Picture) //nolint:errcheck // written by SetPicture only
+	// Version counts changes; the wire version starts at 1 (spec §5.5), also for profiles stored before it existed.
+	return Profile{Name: s.profile.Name, Portrait: s.profile.Portrait, Picture: pic, Version: s.profile.Version + 1}
+}
+
+// SetPicture makes portrait (a drawn Balu) or data (a prepared picture) this node's profile picture, or neither when
+// both are empty. The previous picture's row goes. It reports whether anything changed.
+func (s *Store) SetPicture(ctx context.Context, portrait string, data []byte) (bool, error) {
+	hash := ""
+	if len(data) > 0 {
+		hash = PictureHash(data)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if portrait == s.profile.Portrait && hash == s.profile.Picture {
+		return false, nil
+	}
+	if hash != "" {
+		if err := s.savePictureLocked(ctx, hash, data); err != nil {
+			return false, err
+		}
+	}
+	old := s.profile.Picture
+	s.profile.Portrait, s.profile.Picture = portrait, hash
+	s.profile.Version++
+	if err := s.saveKVLocked(ctx, "profile", s.profile); err != nil {
+		return false, err
+	}
+	s.dropPictureLocked(ctx, old)
+	return true, nil
+}
+
+// PictureHash is the hex BLAKE3-256 of a picture, its name in the store and on the wire.
+func PictureHash(data []byte) string {
+	h := blake3.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// Picture returns the picture with this hex hash, if the store has it.
+func (s *Store) Picture(ctx context.Context, hash string) ([]byte, bool) {
+	if hash == "" {
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var data []byte
+	if err := s.loadKV(ctx, "picture/"+hash, &data); err != nil || len(data) == 0 {
+		return nil, false
+	}
+	return data, true
+}
+
+func (s *Store) savePictureLocked(ctx context.Context, hash string, data []byte) error {
+	return s.saveKVLocked(ctx, "picture/"+hash, data)
+}
+
+// dropPictureLocked deletes a picture row nobody uses any more: not this node's, not a contact's.
+func (s *Store) dropPictureLocked(ctx context.Context, hash string) {
+	if hash == "" || hash == s.profile.Picture {
+		return
+	}
+	for _, c := range s.contacts {
+		if c.Picture == hash {
+			return
+		}
+	}
+	id := s.k.lookup("kv", []byte("picture/"+hash))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM kv WHERE k = ?`, id)
+}
+
+// SetContactProfile applies a contact's PROFILE (spec §5.5) if its version is newer than the last one seen: the
+// portrait or picture hash, and the name while the contact's name is the one they suggested. data is the picture, when
+// the caller has fetched it. It returns the contact and whether anything a user sees changed.
+func (s *Store) SetContactProfile(ctx context.Context, pub []byte, p Profile, data []byte) (Contact, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.contacts[hex.EncodeToString(pub)]
+	if !ok {
+		return Contact{}, false, ErrNotFound
+	}
+	if p.Version <= c.ProfileVersion {
+		return *c, false, nil
+	}
+	hash := hex.EncodeToString(p.Picture)
+	if hash != "" && len(data) > 0 {
+		if err := s.savePictureLocked(ctx, hash, data); err != nil {
+			return Contact{}, false, err
+		}
+	}
+	before := *c
+	c.ProfileVersion = p.Version
+	c.Portrait, c.Picture = p.Portrait, hash
+	if (c.NameSuggested || c.Name == c.Short()) && p.Name != "" {
+		if name := s.uniqueNameLocked(p.Name, pub); name != c.Name {
+			c.Name, c.NameSuggested = name, true
+		}
+	}
+	if err := s.saveContactLocked(ctx, c); err != nil {
+		*c = before
+		return Contact{}, false, err
+	}
+	if before.Picture != c.Picture {
+		s.dropPictureLocked(ctx, before.Picture)
+	}
+	changed := before.Name != c.Name || before.Portrait != c.Portrait || before.Picture != c.Picture
+	return *c, changed, nil
 }
 
 // Settings returns this node's local preferences.
@@ -467,7 +609,7 @@ func (s *Store) Rename(ctx context.Context, pub []byte, name string) (Contact, e
 			return Contact{}, ErrNameTaken
 		}
 	}
-	c.Name = name
+	c.Name, c.NameSuggested = name, false
 	return *c, s.saveContactLocked(ctx, c)
 }
 
@@ -479,6 +621,11 @@ func (s *Store) UniqueName(name string, pub []byte) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.uniqueNameLocked(name, pub)
+}
+
+// uniqueNameLocked is UniqueName with s.mu held.
+func (s *Store) uniqueNameLocked(name string, pub []byte) string {
 	self := hex.EncodeToString(pub)
 	taken := func(n string) bool {
 		for k, c := range s.contacts {
@@ -636,6 +783,13 @@ func (s *Store) AddInvite(ctx context.Context, inv *invite.Invite) error {
 	return s.saveInvitesLocked(ctx, time.Now())
 }
 
+// HasLiveInvite reports whether an invite made here can still be redeemed.
+func (s *Store) HasLiveInvite(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.invites, func(inv *invite.Invite) bool { return !inv.Expired(now) })
+}
+
 // Redeem consumes an unexpired invite with this secret. Every secret is compared in constant time.
 func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool, error) {
 	s.mu.Lock()
@@ -651,4 +805,21 @@ func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool,
 	}
 	s.invites = slices.Delete(s.invites, match, match+1)
 	return true, s.saveInvitesLocked(ctx, now)
+}
+
+// OnionKey is the key of this node's onion service ("ED25519-V3:..."), sealed like everything here, so its onion
+// address stays the same across restarts; "" before the first.
+func (s *Store) OnionKey(ctx context.Context) string {
+	var v struct{ Key string }
+	if err := s.loadKV(ctx, "onion", &v); err != nil {
+		return ""
+	}
+	return v.Key
+}
+
+// SetOnionKey keeps the onion service's key.
+func (s *Store) SetOnionKey(ctx context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveKVLocked(ctx, "onion", struct{ Key string }{key})
 }

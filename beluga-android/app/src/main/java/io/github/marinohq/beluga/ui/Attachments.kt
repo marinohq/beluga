@@ -57,6 +57,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import io.github.marinohq.beluga.core.FileItem
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.shape.CircleShape
 import io.github.marinohq.beluga.core.Media
 import io.github.marinohq.beluga.core.Message
 import io.github.marinohq.beluga.core.Progress
@@ -85,8 +87,11 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
     val shape = bubbleShape(out)
     val loading = if (Media.canPreview(f)) rememberPicture(f.path, Media.THUMB_EDGE) else Picture(true, null)
     val picture = loading.bitmap
+    val video by produceState(false, f.path, f.mime) { value = withContext(Dispatchers.IO) { Media.canPlay(f) } }
     Column(horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
-        if (!loading.done) {
+        if (video && picture == null && m.state != "sending") {
+            InlineVideo(f, shape, if (m.state == "failed") r.warn else r.line)
+        } else if (!loading.done) {
             // Decoding: hold the space a picture takes, so nothing jumps when it appears.
             Box(Modifier.width(240.dp).aspectRatio(4f / 3f).background(r.inBubble, shape))
         } else if (picture != null) {
@@ -118,6 +123,46 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
             LinearProgressIndicator(
                 progress = { progress.percent / 100f }, color = r.accent, trackColor = r.line,
                 modifier = Modifier.width(if (picture != null) 200.dp else 260.dp).padding(top = Space.s1).semantics { contentDescription = "${progress.percent}%" },
+            )
+        }
+    }
+}
+
+/**
+ * A video in the conversation: a tile with its name and size until the user taps play, then the system player in its
+ * place, with its controls. Nothing is read or decoded before the tap.
+ */
+@Composable
+private fun InlineVideo(f: FileItem, shape: androidx.compose.ui.graphics.Shape, edge: androidx.compose.ui.graphics.Color) {
+    val r = LocalRoles.current
+    var playing by remember(f.path) { mutableStateOf(false) }
+    val box = Modifier.width(280.dp).aspectRatio(16f / 9f).clip(shape).border(1.dp, edge, shape).background(androidx.compose.ui.graphics.Color.Black)
+    if (playing) {
+        AndroidView(
+            modifier = box,
+            factory = { ctx ->
+                android.widget.VideoView(ctx).apply {
+                    val controls = android.widget.MediaController(ctx)
+                    controls.setAnchorView(this)
+                    setMediaController(controls)
+                    setOnErrorListener { _, _, _ -> playing = false; true }
+                    setVideoPath(f.path)
+                    start()
+                }
+            },
+            onRelease = { it.stopPlayback() },
+        )
+    } else {
+        Box(
+            box.clickable { playing = true }.semantics(mergeDescendants = true) { contentDescription = "Video ${f.name}, ${size(f.size)}. Play." },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(56.dp).background(r.panel.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
+                Text("▶", style = Type.title3, color = r.text)
+            }
+            Text(
+                "${f.name} · ${size(f.size)}", style = Type.small, color = androidx.compose.ui.graphics.Color.White, maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.align(Alignment.BottomStart).padding(Space.s2),
             )
         }
     }

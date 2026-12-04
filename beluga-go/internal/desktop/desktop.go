@@ -47,12 +47,14 @@ type Info struct {
 	Protection       string `json:"protection"`
 	KeyringAvailable bool   `json:"keyring_available"`
 	BackupMade       bool   `json:"backup_made"`
+	Portrait         string `json:"portrait"`
+	Picture          string `json:"picture"`
 }
 
 // Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
 type Event struct {
 	Type    string          `json:"type"`
-	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed
+	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed, contact.updated
 	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
 	Online  bool            `json:"online,omitempty"`
 	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
@@ -83,6 +85,8 @@ type Service struct {
 	OpenFolder func(path string) error
 	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
 	SettingsPath string
+	// SentDir holds the cleaned copies of photos and videos sent (SendFiles); "" sends them as they are.
+	SentDir string
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
@@ -99,6 +103,7 @@ func (s *Service) Info() (Info, error) {
 		return Info{}, err
 	}
 	r.Name = client.Clean(r.Name, false)
+	cleanFace(&r.Portrait, &r.Picture)
 	// The app's words say that messages are locked and a recovery file brings them back. That is the Go node: the Python
 	// one encrypts only its identity file and exports no backup, so the app claims and offers nothing.
 	if r.Impl != goNode {
@@ -213,7 +218,7 @@ func convert(raw map[string]any) (Event, bool) {
 	t, _ := raw["type"].(string)
 	e := Event{Type: t}
 	switch t {
-	case "contact.added", "contact.removed":
+	case "contact.added", "contact.removed", "contact.updated":
 		var c client.Contact
 		if !decode(raw["contact"], &c) {
 			return e, false
@@ -382,7 +387,10 @@ func num(v any) int64 {
 	return int64(f)
 }
 
-func cleanContact(c *client.Contact) { c.Name = cleanName(c.Name) }
+func cleanContact(c *client.Contact) {
+	c.Name = cleanName(c.Name)
+	cleanFace(&c.Portrait, &c.Picture)
+}
 
 // cleanName is a contact's name as it may be shown: "" for one that draws nothing (only spaces, accents that sit on no
 // letter, invisible characters), so the window and the notifications say something that can be seen instead.

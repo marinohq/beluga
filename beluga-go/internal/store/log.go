@@ -10,7 +10,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
 
-// The conversation log (chat 0.3.0, spec §5.5, ADR 0019): the Lamport counter per conversation, the events this
+// The conversation log (chat 0.3.0, spec §5.6, ADR 0019): the Lamport counter per conversation, the events this
 // node's user made that still have to reach the contact, and the contact's events that arrived before the message
 // they point at.
 
@@ -26,7 +26,7 @@ type Event struct {
 	Lamport uint64 `json:"lamport"`
 }
 
-// Waiting events from a contact: at most this many per conversation, for at most this long (spec §5.5).
+// Waiting events from a contact: at most this many per conversation, for at most this long (spec §5.6).
 const (
 	MaxOrphans = 256
 	OrphanTTL  = 7 * 24 * time.Hour
@@ -198,7 +198,7 @@ func (s *Store) EventDone(ctx context.Context, contact, id []byte) error {
 }
 
 // Apply applies a reaction, edit or delete to its target and returns the message as it is now. fromContact says
-// who made the event: the contact (received) or this node's user. The rules are spec §5.5's: an edit or delete
+// who made the event: the contact (received) or this node's user. The rules are spec §5.6's: an edit or delete
 // only to the maker's own messages, an edit only to a text, the higher Lamport value wins, and a deleted message
 // stays deleted. A contact's event whose target isn't here yet is kept aside (Orphan); the user's gets
 // ErrNoMessage, and ErrRefused when it isn't allowed.

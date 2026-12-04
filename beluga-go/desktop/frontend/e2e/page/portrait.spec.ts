@@ -62,3 +62,22 @@ test("the locked screen: a big Balu, who brings the key while it opens", async (
     expect(b.y + b.height, `${width}`).toBeLessThanOrEqual(f.y + f.height);
   }
 });
+
+test("you choose a Balu and a colour; a contact's new Balu shows at once", async ({ page }) => {
+  await start(page, { contacts: [bob, carol] });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "You" }).click();
+  const poses = page.getByRole("radiogroup", { name: "Balu" });
+  await poses.getByRole("radio", { name: "captain" }).click();
+  await expect(poses.getByRole("radio", { name: "captain" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radiogroup", { name: "Colour" }).getByRole("radio", { name: "Colour 3" }).click();
+  await expect(page.getByRole("radiogroup", { name: "Colour" }).getByRole("radio", { name: "Colour 3" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".face-big img")).toHaveAttribute("src", /captain/);
+  await expect(page.getByRole("button", { name: "Use a photo…" })).toBeVisible();
+  const size = await poses.locator(".presence").first().evaluate((e) => e.getBoundingClientRect().width);
+  expect(size).toBeLessThan(60); // a choice, not a poster
+  await page.screenshot({ path: "test-results/page/face-picker.png" });
+  await page.keyboard.press("Escape");
+  await emit(page, { type: "contact.updated", contact: { ...bob, name: "Bobby", portrait: "party-4" } });
+  await expect(row(page, /Bobby/).locator("img")).toHaveAttribute("src", /party/);
+});

@@ -57,7 +57,7 @@ type Message struct {
 	SentAtMS uint64 `json:"at"`
 	State    string `json:"state"`
 	File     *File  `json:"file,omitempty"` // set for file items, whose Text is ""
-	// The conversation log (chat 0.3.0, spec §5.5). Rows sealed before it existed have none of these.
+	// The conversation log (chat 0.3.0, spec §5.6). Rows sealed before it existed have none of these.
 	ReplyTo []byte    `json:"reply,omitempty"`   // the message this one answers
 	Lamport uint64    `json:"lamport,omitempty"` // 0 for messages from 0.2.0 nodes
 	Sticker *Sticker  `json:"sticker,omitempty"` // set for stickers, whose Text is ""
