@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **`beluga call METHOD [PARAMS]`:** both command-line tools call any local API method with a JSON object and print the
+  JSON answer, for scripts and for methods that have no command of their own.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

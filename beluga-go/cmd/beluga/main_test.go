@@ -20,3 +20,18 @@ func TestClock(t *testing.T) {
 		}
 	}
 }
+
+func TestCall(t *testing.T) {
+	method, params, show, err := parse("call", []string{"chat.react", `{"contact":"bob","id":"x","emoji":"🐋"}`})
+	if err != nil || method != "chat.react" || params["emoji"] != "🐋" || show == nil {
+		t.Fatalf("%q %v %v", method, params, err)
+	}
+	if m, p, _, err := parse("call", []string{"receipts.get"}); err != nil || m != "receipts.get" || p != nil {
+		t.Fatalf("%q %v %v", m, p, err)
+	}
+	for _, bad := range [][]string{{}, {"x", "[1]"}, {"x", "null"}, {"x", "{"}} {
+		if _, _, _, err := parse("call", bad); err == nil {
+			t.Errorf("call %q accepted", bad)
+		}
+	}
+}

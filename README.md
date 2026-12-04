@@ -183,6 +183,7 @@ beluga contacts                   # list contacts
 beluga send alice "hello"         # waits for the delivery ack
 beluga file alice ./photo.jpg     # BLAKE3-verified transfer into the peer's downloads folder
 beluga events                     # follow incoming messages and transfers
+beluga call receipts.get          # any local API method (spec/local-api.md), with an optional JSON object
 ```
 
 Use `--data DIR` to run more than one node on a machine, and `--json` for machine-readable output.
