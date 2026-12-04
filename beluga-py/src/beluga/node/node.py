@@ -64,7 +64,14 @@ from beluga.session import (
 from beluga.store import Contact, ReceivedFile, Store
 from beluga.transport import TcpConn, bluetooth, dial, join_addr, listen
 from beluga.transport.base import Conn
-from beluga.transport.tcp import bound_port, primary_ip
+from beluga.transport.tcp import (
+    bound_port,
+    listens_v6,
+    primary_ip,
+    primary_ip6,
+    public_ipv6,
+    split_addr,
+)
 from beluga.wire import WireError
 from beluga.wire.bodies import (
     ChatMsg,
@@ -325,9 +332,13 @@ class Node:
         if self.cfg.advertise:
             return self.cfg.advertise + relayed
         host = self.cfg.listen.rpartition(":")[0].strip("[]")
-        if host in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
-            host = primary_ip()
-        return (join_addr(host, self._port), *relayed)
+        if host not in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
+            return (join_addr(host, self._port), *relayed)
+        own = [join_addr(primary_ip(), self._port)]
+        v6 = primary_ip6() if self._server is not None and listens_v6(self._server) else None
+        if v6:
+            own.append(join_addr(v6, self._port))  # a phone on mobile data may reach only this one
+        return (*own, *relayed)
 
     def info(self) -> dict[str, Any]:
         return {
@@ -1094,7 +1105,11 @@ class Node:
         port, else our own TCP hints."""
         seen = self._attach.observed() if self._attach else []
         own = [h for h in self.hints if not h.startswith(("relay:", "bt:", "/"))]
-        return (seen or own)[: punch.MAX_ADDRS]
+        # A public IPv6 address is what the contact sees (no NAT): it goes in even when the relays
+        # saw an IPv4 one, and first, since IPv6 firewalls let a punch through more often.
+        v6 = [h for h in own if h.startswith("[") and public_ipv6(split_addr(h)[0])]
+        rest = [a for a in (seen or own) if a not in v6]
+        return (v6 + rest)[: punch.MAX_ADDRS]
 
     @contextlib.contextmanager
     def _punch_expect(self, addrs: tuple[str, ...]) -> Iterator[_Expected]:

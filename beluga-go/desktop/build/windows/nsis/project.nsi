@@ -98,7 +98,12 @@ Section
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
-    
+
+    # Contacts on other networks must reach the node in this program without a Windows Firewall question
+    # (docs/standards/product.md): one rule, for this program only, replaced on every install.
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${INFO_PRODUCTNAME}"'
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="${INFO_PRODUCTNAME}" dir=in action=allow program="$INSTDIR\${PRODUCT_EXECUTABLE}" enable=yes profile=any'
+
     !insertmacro wails.writeUninstaller
 SectionEnd
 
@@ -108,6 +113,8 @@ Section "uninstall"
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
     RMDir /r $INSTDIR
+
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${INFO_PRODUCTNAME}"'
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"

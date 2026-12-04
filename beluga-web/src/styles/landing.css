@@ -3212,7 +3212,9 @@ html:has(.menu:popover-open) {
 .get:has(input[value="appimage"]:checked) .f-appimage,
 .get:has(input[value="deb"]:checked) .f-deb,
 .get:has(input[value="rpm"]:checked) .f-rpm,
-.get:has(input[value="arch"]:checked) .f-arch {
+.get:has(input[value="arch"]:checked) .f-arch,
+.get:has(input[value="android-64"]:checked) .f-android-64,
+.get:has(input[value="android-32"]:checked) .f-android-32 {
   display: block;
 }
 .panels {

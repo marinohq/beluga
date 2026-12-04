@@ -36,11 +36,14 @@ const systems: System[] = [
     ],
   },
   { id: "mac", name: "macOS", choices: [{ id: "mac", label: "", file: release?.mac, hint: "Apple silicon (M1 and later). Not signed yet: macOS asks before the first start", next: "When it's done, unpack it and move Beluga to Applications. If macOS stops it: System Settings › Privacy & Security › Open Anyway." }] },
-  { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start", next: "When it's done, unzip it and start Beluga. If Windows warns you: More info › Run anyway." }] },
+  { id: "windows", name: "Windows", choices: [{ id: "windows", label: "", file: release?.windows, hint: "Windows 10 and later, 64-bit. Not signed yet: Windows asks before the first start", next: "When it's done, open it to install Beluga. If Windows warns you: More info › Run anyway." }] },
   {
     id: "android",
     name: "Android",
-    choices: [{ id: "android", label: "", file: release?.android, hint: "Android 8 and later. Not in a store yet: your phone asks before it installs", next: "Downloading in the background. When it's done, tap the notification to install." }],
+    choices: [
+      { id: "android-64", label: "64-bit", file: release?.android.arm64, hint: "Android 8 and later, nearly every phone. Not in a store yet: your phone asks before it installs", next: "Downloading in the background. When it's done, tap the notification to install." },
+      { id: "android-32", label: "32-bit", file: release?.android.arm, hint: "Older phones with a 32-bit processor (Android 8 and later). Not in a store yet: your phone asks before it installs", next: "Downloading in the background. When it's done, tap the notification to install." },
+    ],
     note: "No packaged app yet, but you can build it.",
     guide: { href: to("docs/guides/android-app/"), text: "Get it on Android" },
   },
@@ -79,7 +82,7 @@ const first = (s: System) => s.choices.find((c) => c.file);
                 <div class="formats" role="radiogroup" aria-label={`Package for ${s.name}`}>
                   {s.choices.filter((c) => c.file).map((c, i) => (
                     <label>
-                      <input type="radio" name="format" value={c.id} checked={i === 0} />
+                      <input type="radio" name={`format-${s.id}`} value={c.id} checked={i === 0} />
                       <span>{c.label}</span>
                     </label>
                   ))}
