@@ -250,3 +250,23 @@ func TestLiveTor(t *testing.T) {
 		t.Fatalf("%q %v", buf, err)
 	}
 }
+
+// Locate finds tor beside the program or where the Linux packages put it, and nothing when there is none.
+func TestLocate(t *testing.T) {
+	t.Setenv("BELUGA_TOR", "")
+	if p, err := Locate(); err == nil {
+		t.Skipf("a tor is installed next to the test binary: %s", p)
+	}
+	exe := filepath.Join(t.TempDir(), "tor")
+	if err := os.WriteFile(exe, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BELUGA_TOR", exe)
+	if p, err := Locate(); err != nil || p != exe {
+		t.Fatalf("%q %v", p, err)
+	}
+	t.Setenv("BELUGA_TOR", filepath.Dir(exe)) // a folder is not a program
+	if _, err := Locate(); !errors.Is(err, ErrNoTor) {
+		t.Fatalf("err %v", err)
+	}
+}

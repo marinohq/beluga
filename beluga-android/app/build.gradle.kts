@@ -47,7 +47,7 @@ android {
     sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand/res"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/brand/assets"))
     packaging {
-        jniLibs.useLegacyPackaging = false
+        jniLibs.useLegacyPackaging = true
     }
 }
 

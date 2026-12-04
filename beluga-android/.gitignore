@@ -6,3 +6,7 @@ local.properties
 # Built by build-core.sh from beluga-go/mobile (gomobile bind); never committed.
 app/libs/
 *.apk
+
+# Tor, fetched for a release (beluga-go/tor/fetch.sh)
+app/src/main/jniLibs/*/libTor.so
+app/src/main/assets/licenses/tor/

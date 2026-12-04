@@ -102,6 +102,7 @@ jobs:
           bash build/linux/package.sh deb rpm archlinux
           sudo apt-get install -y ./dist/*.deb
           beluga version && command -v belugad beluga-desktop
+          /usr/lib/beluga/tor/tor --version | head -n 1
 
   desktop:
     # The desktop app in Wails server mode (no GTK/WebKit needed): bindings, frontend checks and unit tests, lint,
