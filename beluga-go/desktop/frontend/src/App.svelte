@@ -258,12 +258,27 @@
     }
   }
 
-  async function send(text: string): Promise<boolean> {
+  async function send(text: string, replyTo = ""): Promise<boolean> {
     const short = st.selected;
     if (!short) return false;
     try {
-      const m = await node.send(short, text);
+      const m = await node.send(short, text, replyTo);
       st = { ...st, history: { ...st.history, [short]: upsertMessage(st.history[short] ?? [], m) } };
+      error = "";
+      return true;
+    } catch (e) {
+      error = node.errorText(e);
+      return false;
+    }
+  }
+
+  /** A reaction, edit or delete of [m]: the node answers with the changed message. */
+  async function changeMessage(m: Message, run: () => Promise<Message | void>): Promise<boolean> {
+    try {
+      const got = await run();
+      const list = st.history[m.contact] ?? [];
+      if (got) st = { ...st, history: { ...st.history, [m.contact]: upsertMessage(list, got) } };
+      else st = { ...st, history: { ...st.history, [m.contact]: list.filter((x) => x.id !== m.id) } };
       error = "";
       return true;
     } catch (e) {
@@ -364,6 +379,11 @@
         older={st.older[current.short] ?? "end"}
         onolder={() => older(current.short)}
         onsend={send}
+        onreact={(m, emoji) => changeMessage(m, () => node.react(m.contact, m.id, emoji))}
+        onedit={(m, text) => changeMessage(m, () => node.edit(m.contact, m.id, text))}
+        ondelete={(m, both) => changeMessage(m, () => (both ? node.deleteForBoth(m.contact, m.id) : node.deleteHere(m.contact, m.id)))}
+        readUpTo={st.readBy[current.short] ?? 0}
+        tooOld={!!st.tooOld[current.short]}
         onverify={() => show("verify")}
         onremove={() => show("remove")}
         onrename={() => show("rename")}

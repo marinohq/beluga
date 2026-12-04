@@ -41,6 +41,25 @@ type Message struct {
 	SentAtMS int64  `json:"sent_at_ms"`
 	State    string `json:"state"`
 	File     *File  `json:"file,omitempty"` // a file item (spec/local-api.md); Text is ""
+	// The conversation log (spec/local-api.md, chat 0.3); empty for messages from 0.2 nodes.
+	ReplyTo   string     `json:"reply_to,omitempty"`
+	Sticker   *Sticker   `json:"sticker,omitempty"` // Text is ""
+	Edited    bool       `json:"edited,omitempty"`
+	Deleted   bool       `json:"deleted,omitempty"`
+	Reactions *Reactions `json:"reactions,omitempty"`
+	Lamport   int64      `json:"lamport,omitempty"`
+}
+
+// Sticker names a picture of a sticker pack.
+type Sticker struct {
+	Pack  int `json:"pack"`
+	Index int `json:"index"`
+}
+
+// Reactions are the one emoji each side put on a message.
+type Reactions struct {
+	Mine   string `json:"mine,omitempty"`
+	Theirs string `json:"theirs,omitempty"`
 }
 
 // MaxSentAtMS is the last time a message is shown with, the end of the year 9999.

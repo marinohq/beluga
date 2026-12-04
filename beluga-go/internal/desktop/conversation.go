@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 )
@@ -61,6 +62,41 @@ func (s *Service) MarkRead(short string) error {
 }
 
 // DeleteMessage removes a message from this computer. The contact's copy, and a file on disk, stay.
+// React puts the user's emoji on a message, or takes it off with "".
+func (s *Service) React(short, id, emoji string) (client.Message, error) {
+	if !utf8.ValidString(emoji) || len(emoji) > MaxEmoji || (emoji != "" && cleanName(emoji) != emoji) {
+		return client.Message{}, errors.New("not an emoji")
+	}
+	return s.change(short, id, "chat.react", map[string]any{"emoji": emoji})
+}
+
+// Edit replaces the text of one of the user's own messages, here and at the contact's.
+func (s *Service) Edit(short, id, text string) (client.Message, error) {
+	text, err := checkText(text)
+	if err != nil {
+		return client.Message{}, err
+	}
+	return s.change(short, id, "chat.edit", map[string]any{"text": text})
+}
+
+// DeleteForBoth deletes one of the user's own messages here and asks the contact's node to do the same.
+func (s *Service) DeleteForBoth(short, id string) (client.Message, error) {
+	return s.change(short, id, "chat.delete", map[string]any{"for": "both"})
+}
+
+func (s *Service) change(short, id, method string, params map[string]any) (client.Message, error) {
+	if !shortRe.MatchString(short) || !idRe.MatchString(id) {
+		return client.Message{}, errors.New("not a message")
+	}
+	params["contact"], params["id"] = short, id
+	var m client.Message
+	if err := s.API.Call(method, params, &m); err != nil {
+		return client.Message{}, err
+	}
+	s.track(&m)
+	return m, nil
+}
+
 func (s *Service) DeleteMessage(short, id string) error {
 	if !shortRe.MatchString(short) || !idRe.MatchString(id) {
 		return errors.New("not a message")

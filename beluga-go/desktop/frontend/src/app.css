@@ -581,3 +581,31 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .tab-list { display: flex; }
   .editor-preview { position: static; }
 }
+
+/* The conversation log (chat 0.3): replies, reactions, edits, deletes. */
+.msg { position: relative; }
+.msg-actions { position: absolute; top: 0; inset-inline-end: calc(100% + 0.25rem); opacity: 0; transition: opacity var(--belu-motion-fast, 120ms); }
+.msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: auto; right: calc(100% + 0.25rem); }
+.msg:not(.out) .msg-actions { right: auto; left: calc(100% + 0.25rem); }
+.msg:hover .msg-actions, .msg:focus-within .msg-actions { opacity: 1; }
+.quote {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; max-width: 100%; margin-bottom: 0.2rem;
+  padding: 0.25rem 0.6rem; border: 0; border-inline-start: 3px solid var(--accent); border-radius: var(--belu-radius-sm);
+  background: var(--in-bubble); color: inherit; font-size: var(--belu-text-xs); text-align: start; cursor: pointer;
+}
+.quote-who { font-weight: 600; }
+.quote-text { max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble.deleted { font-style: italic; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+.msg.out .bubble.deleted { color: var(--muted); background: transparent; }
+.bubble.sticker { color: var(--muted); }
+.reactions { display: inline-flex; gap: 0.15rem; margin-top: -0.35rem; padding: 0.05rem 0.35rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: var(--belu-text-sm, 0.9rem); }
+.reactions .mine { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.picker { display: flex; gap: 0.15rem; padding: 0.2rem; margin-bottom: 0.2rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+:where(.picker) button { min-width: 2rem; min-height: 2rem; border: 0; border-radius: 999px; background: none; font-size: 1.1rem; cursor: pointer; }
+:where(.picker) button.on, :where(.picker) button:hover { background: var(--in-bubble); }
+.picker .link-btn { font-size: var(--belu-text-xs); min-width: 0; }
+.msg.flash .bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compose-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); font-size: var(--belu-text-xs); }
+.compose-what { display: flex; gap: 0.5rem; min-width: 0; flex: 1; }
+.compose-note { margin: 0; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
