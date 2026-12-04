@@ -37,6 +37,8 @@ data class AppState(
     val offers: List<Offer> = emptyList(),
     val progress: Map<String, Progress> = emptyMap(), // running transfers, by transfer ID
     val notice: String? = null,
+    val readBy: Map<String, Long> = emptyMap(), // how far each contact read (read receipts, both sides on)
+    val tooOld: Set<String> = emptySet(), // contacts whose Beluga can't take reactions, edits and deletes
 )
 
 /**
@@ -150,10 +152,29 @@ class Beluga(private val context: Context) {
         return (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) } to r.optBoolean("more")
     }
 
-    suspend fun send(short: String, text: String) {
-        val m = Message.from(call("chat.send", JSONObject().put("contact", short).put("text", text)))
-        upsert(m)
+    /** Sends a text; [replyTo] is the ID of the message it answers, or "". */
+    suspend fun send(short: String, text: String, replyTo: String = "") {
+        val p = JSONObject().put("contact", short).put("text", text)
+        if (replyTo.isNotEmpty()) p.put("reply_to", replyTo)
+        upsert(Message.from(call("chat.send", p)))
     }
+
+    /** Puts the user's reaction on a message, or takes it off with "". */
+    suspend fun react(short: String, id: String, emoji: String) =
+        upsert(Message.from(call("chat.react", JSONObject().put("contact", short).put("id", id).put("emoji", emoji))))
+
+    /** Replaces the text of one of the user's own messages, here and at the contact's. */
+    suspend fun edit(short: String, id: String, text: String) =
+        upsert(Message.from(call("chat.edit", JSONObject().put("contact", short).put("id", id).put("text", text))))
+
+    /** Deletes one of the user's own messages here and asks the contact's phone or computer to do the same. */
+    suspend fun deleteForBoth(short: String, id: String) =
+        upsert(Message.from(call("chat.delete", JSONObject().put("contact", short).put("id", id).put("for", "both"))))
+
+    /** Read receipts: off by default, and they work only when both sides turn them on. */
+    suspend fun receipts(): Boolean = call("receipts.get").optBoolean("on")
+
+    suspend fun setReceipts(on: Boolean): Boolean = call("receipts.set", JSONObject().put("on", on)).optBoolean("on")
 
     /**
      * Sends a file the user picked. Preparing it (copy, photo re-encode) and the transfer run in the app's scope, so
@@ -276,7 +297,7 @@ class Beluga(private val context: Context) {
                 _state.update { s ->
                     s.copy(
                         contacts = s.contacts.filterNot { it.short == short }, history = s.history - short,
-                        older = s.older - short, unread = s.unread - short,
+                        older = s.older - short, unread = s.unread - short, readBy = s.readBy - short, tooOld = s.tooOld - short,
                     )
                 }
                 copies.forEach { Media.deleteSent(context, it) } // copies from before they had a folder per contact
@@ -308,6 +329,17 @@ class Beluga(private val context: Context) {
                 _state.update { s -> s.copy(history = s.history + (short to s.history[short].orEmpty().filterNot { it.id == id })) }
             }
             "chat.sent", "chat.state" -> upsert(Message.from(e.getJSONObject("message")))
+            "chat.updated" -> {
+                // A reaction, edit or delete: changes a message that is shown, adds nothing.
+                val m = Message.from(e.getJSONObject("message"))
+                if (_state.value.history[m.contact]?.any { it.id == m.id } == true) upsert(m)
+            }
+            "chat.read_by" -> {
+                val short = e.optString("contact")
+                val l = e.optLong("lamport")
+                _state.update { s -> if (l > (s.readBy[short] ?: 0)) s.copy(readBy = s.readBy + (short to l)) else s }
+            }
+            "chat.too_old" -> if (e.optString("event") != "read") _state.update { s -> s.copy(tooOld = s.tooOld + e.optString("contact")) }
             "file.offer" -> {
                 val o = Offer(e.optString("transfer"), e.optString("contact"), clean(e.optString("from")), clean(e.optString("name")), e.optLong("size"))
                 _state.update { s -> s.copy(offers = s.offers + o) }

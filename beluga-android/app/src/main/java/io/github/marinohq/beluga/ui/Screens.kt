@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,13 +77,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -91,13 +95,17 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marinohq.beluga.R
+import io.github.marinohq.beluga.core.Actions
 import io.github.marinohq.beluga.core.AppState
 import io.github.marinohq.beluga.core.BackgroundRules
 import io.github.marinohq.beluga.core.Beluga
 import io.github.marinohq.beluga.core.Contact
 import io.github.marinohq.beluga.core.Message
 import io.github.marinohq.beluga.core.Progress
+import io.github.marinohq.beluga.core.QUICK_REACTIONS
 import io.github.marinohq.beluga.core.Safety
+import io.github.marinohq.beluga.core.actionsFor
+import io.github.marinohq.beluga.core.quoteOf
 import io.github.marinohq.beluga.core.stateLabel
 import java.text.DateFormat
 import java.util.Date
@@ -315,10 +323,25 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var draft by rememberSaveable(short) { mutableStateOf("") }
+    // What the composer answers or changes (message IDs), per conversation like the draft.
+    var replyTo by rememberSaveable(short) { mutableStateOf("") }
+    var editing by rememberSaveable(short) { mutableStateOf("") }
+    val tooOld = short in st.tooOld
+    val readUpTo = st.readBy[short] ?: 0L
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    fun act(run: suspend () -> Unit) {
+        scope.launch {
+            try {
+                run()
+                error = null
+            } catch (e: Exception) {
+                error = e.message
+            }
+        }
+    }
     val list = rememberLazyListState()
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
 
@@ -431,12 +454,22 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                         val arrive = if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(Motion.BASE), placementSpec = tween(Motion.BASE, easing = Motion.EaseOut), fadeOutSpec = null)
                         when (row) {
                             is LogRow.Day -> DayChip(row.label, arrive)
-                            is LogRow.Item -> Bubble(
-                                row, contact, time, widest, arrive, progress = row.m.file?.let { st.progress[it.transfer] },
-                                onView = { viewing = row.m },
-                                onOpen = { row.m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
-                                onRetry = { beluga.retryFile(short, row.m.id) },
-                            )
+                            is LogRow.Item -> {
+                                val m = row.m
+                                Bubble(
+                                    row, contact, time, widest, arrive, progress = m.file?.let { st.progress[it.transfer] },
+                                    onView = { viewing = m },
+                                    onOpen = { m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
+                                    onRetry = { beluga.retryFile(short, m.id) },
+                                    quote = if (m.deleted) null else quoteOf(messages, m.replyTo),
+                                    readUpTo = readUpTo,
+                                    actions = actionsFor(m, tooOld),
+                                    onReply = { editing = ""; replyTo = m.id },
+                                    onReact = { emoji -> act { beluga.react(short, m.id, if (emoji == m.mine) "" else emoji) } },
+                                    onEdit = { replyTo = ""; editing = m.id; draft = m.text },
+                                    onDelete = { both -> act { if (both) beluga.deleteForBoth(short, m.id) else beluga.deleteMessage(short, m.id) } },
+                                )
+                            }
                         }
                     }
                     if (hasOlder) {
@@ -461,15 +494,44 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
             }
         }
         HorizontalDivider(color = r.line)
+        if (tooOld) {
+            Text(
+                "${contact.display}'s Beluga is older: messages arrive, but reactions, edits and deletes reach them only after an update.",
+                style = Type.caption, color = r.muted, modifier = Modifier.fillMaxWidth().background(r.panel).padding(horizontal = Space.s3, vertical = Space.s2),
+            )
+        }
+        val quoting = quoteOf(messages, replyTo)
+        if (editing.isNotEmpty() || quoting != null) {
+            Row(Modifier.fillMaxWidth().background(r.panel).padding(start = Space.s3), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (editing.isNotEmpty()) "Editing" else "Replying to ${if (quoting?.first == true) "yourself" else contact.display}",
+                        style = Type.label, color = r.text,
+                    )
+                    if (editing.isEmpty() && quoting != null) Text(quoting.second, style = Type.small, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconBtn("close", "Cancel", {
+                    if (editing.isNotEmpty()) draft = ""
+                    replyTo = ""
+                    editing = ""
+                })
+            }
+        }
         Row(Modifier.fillMaxWidth().background(r.panel).padding(Space.s2), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
             IconBtn("attach", "Send a file to ${contact.display}", { pick.launch("*/*") })
-            Box(Modifier.weight(1f)) { Composer(draft, { draft = it }, "Message to ${contact.display}") }
+            Box(Modifier.weight(1f)) { Composer(draft, { draft = it }, "Message to ${contact.display}", if (editing.isNotEmpty()) "Edit your message" else "Write a message") }
             SendSlot(ready = draft.isNotBlank()) {
                 val text = draft.trim()
+                val target = editing
+                val answer = replyTo
                 scope.launch {
                     try {
-                        beluga.send(short, text)
-                        if (draft.trim() == text) draft = ""
+                        if (target.isNotEmpty()) beluga.edit(short, target, text) else beluga.send(short, text, answer)
+                        if (draft.trim() == text) {
+                            draft = ""
+                            replyTo = ""
+                            editing = ""
+                        }
                         error = null
                     } catch (e: Exception) {
                         error = e.message
@@ -544,7 +606,7 @@ private fun SendSlot(ready: Boolean, send: () -> Unit) {
 
 /** The message field: grows with its text up to six lines. */
 @Composable
-private fun Composer(value: String, onChange: (String) -> Unit, label: String) {
+private fun Composer(value: String, onChange: (String) -> Unit, label: String, hint: String = "Write a message") {
     val r = LocalRoles.current
     BasicTextField(
         value = value, onValueChange = onChange, maxLines = 6, textStyle = Type.body.copy(color = r.text), cursorBrush = SolidColor(r.accent),
@@ -552,7 +614,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, label: String) {
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).background(r.bg, RoundedCornerShape(Radius.lg)).border(1.dp, r.line, RoundedCornerShape(Radius.lg))
             .padding(horizontal = Space.s3, vertical = Space.s3).semantics { contentDescription = label },
         decorationBox = { field ->
-            if (value.isEmpty()) Text("Write a message", style = Type.body, color = r.muted, modifier = Modifier.clearAndSetSemantics {})
+            if (value.isEmpty()) Text(hint, style = Type.body, color = r.muted, modifier = Modifier.clearAndSetSemantics {})
             field()
         },
     )
@@ -573,27 +635,75 @@ private fun DayChip(label: String, modifier: Modifier) {
 private fun Bubble(
     row: LogRow.Item, contact: Contact, time: DateFormat, widest: Dp, modifier: Modifier, progress: Progress? = null,
     onView: () -> Unit = {}, onOpen: () -> Unit = {}, onRetry: () -> Unit = {},
+    quote: Pair<Boolean, String>? = null, readUpTo: Long = 0, actions: Actions = Actions(false, false, false, false),
+    onReply: () -> Unit = {}, onReact: (String) -> Unit = {}, onEdit: () -> Unit = {}, onDelete: (Boolean) -> Unit = {},
 ) {
     val r = LocalRoles.current
     val m = row.m
+    var menu by remember { mutableStateOf(false) }
     val gap = when {
         row.cont -> 3.dp
         Look.current.compact -> Space.s1
         else -> Space.s3
     }
-    Column(modifier.fillMaxWidth().padding(top = gap), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
-        val f = m.file
-        if (f != null) {
-            FileBubbleContent(m, f, progress, onView, onOpen)
-        } else {
-            TextBubble(m.text, m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
+    Column(
+        modifier.fillMaxWidth().padding(top = gap)
+            // A long press opens the message's menu; screen readers get it as an action.
+            .combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "Message actions", indication = null, interactionSource = null)
+            .semantics { customActions = listOf(CustomAccessibilityAction("Message actions") { menu = true; true }) },
+        horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
+    ) {
+        if (quote != null) {
+            Column(
+                Modifier.widthIn(max = widest).padding(bottom = 2.dp).background(r.panel, RoundedCornerShape(Radius.sm)).border(1.dp, r.line, RoundedCornerShape(Radius.sm))
+                    .padding(horizontal = Space.s2, vertical = 2.dp),
+            ) {
+                Text(if (quote.first) "You" else contact.display, style = Type.small, color = r.accent, maxLines = 1)
+                Text(quote.second, style = Type.small, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        if (!row.meta) return@Column
+        val f = m.file
+        Box {
+            when {
+                m.deleted -> Text(
+                    "Message deleted", style = Type.body.copy(fontStyle = FontStyle.Italic), color = r.muted,
+                    modifier = Modifier.border(1.dp, r.line, bubbleShape(m.outgoing, row.last)).padding(horizontal = Space.s3, vertical = Space.s2),
+                )
+                m.sticker -> TextBubble("Sticker", m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
+                f != null -> FileBubbleContent(m, f, progress, onView, onOpen)
+                else -> TextBubble(m.text, m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (actions.react) {
+                    Row(Modifier.padding(horizontal = Space.s2)) {
+                        QUICK_REACTIONS.forEach { e ->
+                            TextButton(onClick = { menu = false; onReact(e) }, modifier = Modifier.semantics { contentDescription = if (e == m.mine) "Take off $e" else "React $e" }) {
+                                Text(e, style = Type.title3, color = if (e == m.mine) r.accent else r.text)
+                            }
+                        }
+                    }
+                }
+                if (actions.reply) DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply() })
+                if (actions.edit) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() })
+                if (actions.deleteBoth) DropdownMenuItem(text = { Text("Delete for both", color = r.warn) }, onClick = { menu = false; onDelete(true) })
+                DropdownMenuItem(text = { Text("Delete on this phone", color = r.warn) }, onClick = { menu = false; onDelete(false) })
+            }
+        }
+        if (m.mine.isNotEmpty() || m.theirs.isNotEmpty()) {
+            val said = listOfNotNull(m.theirs.ifEmpty { null }?.let { "${contact.display} $it" }, m.mine.ifEmpty { null }?.let { "you $it" })
+            Text(
+                m.theirs + m.mine, style = Type.body,
+                modifier = Modifier.padding(top = 2.dp).background(r.panel, RoundedCornerShape(Radius.pill)).border(1.dp, r.line, RoundedCornerShape(Radius.pill))
+                    .padding(horizontal = Space.s2).clearAndSetSemantics { contentDescription = "Reactions: " + said.joinToString(", ") },
+            )
+        }
+        if (!row.meta && !m.edited) return@Column
         // No text sits on a wallpaper: the time line gets a plate.
         val plate = if (Look.current.wallpaper == "none") Modifier else Modifier.padding(top = 2.dp).background(r.bg, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s2)
         Row(plate, verticalAlignment = Alignment.CenterVertically) {
-            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display)
-            Text(time.format(Date(m.sentAtMs)) + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
+            val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display, readUpTo)
+            val edited = if (m.edited && !m.deleted) " · edited" else ""
+            Text(time.format(Date(m.sentAtMs)) + edited + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
             if ((m.state == "failed" || m.state == "waiting") && m.outgoing && f != null) {
                 // Waiting files go by themselves when the contact is back; this is "try now". Failed ones need it.
                 val word = if (m.state == "failed") "Retry" else "Try now"
@@ -788,6 +898,13 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
                     }
                 })
             }
+            HorizontalDivider(color = r.line)
+            var receipts by remember { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(Unit) { receipts = runCatching { beluga.receipts() }.getOrNull() }
+            Toggle("Read receipts", receipts == true, enabled = receipts != null) { on ->
+                scope.launch { receipts = runCatching { beluga.setReceipts(on) }.getOrDefault(receipts) }
+            }
+            Text("Off: nobody learns when you read their messages, and you don't see when they read yours. They work only between two people who both turn them on.", style = Type.caption, color = r.muted)
             HorizontalDivider(color = r.line)
             Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Text("Nearby (Bluetooth) is coming to Android later: Android doesn't let apps share their Bluetooth address, so it needs a protocol change first.", style = Type.caption, color = r.muted)
