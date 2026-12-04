@@ -55,6 +55,7 @@ func (n *Node) identified(ctx context.Context, pid peer.ID, addrs []ma.Multiaddr
 		return
 	}
 	go n.tellHints(ctx, pid)
+	go n.tellProfile(ctx, pid)
 	if len(addrs) == 0 { // nothing public: its HINTS say where it is
 		n.showedUp(pub)
 		return

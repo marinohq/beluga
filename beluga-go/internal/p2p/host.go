@@ -30,6 +30,7 @@ const (
 	ProtoContact protocol.ID = "/beluga/contact/0.2.0"
 	ProtoChat    protocol.ID = "/beluga/chat/0.2.0"
 	ProtoFilex   protocol.ID = "/beluga/filex/0.2.0"
+	ProtoProfile protocol.ID = "/beluga/profile/0.1.0"
 )
 
 // DefaultListen listens on TCP and QUIC on all interfaces, port 7401.
