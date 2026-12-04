@@ -12,7 +12,14 @@ it running.
 
 ## Install
 
-Releases have packages for Linux, macOS and Windows (see [Install](../../start/install/)). On Linux:
+Releases have packages for Linux, macOS and Windows (see [Install](../../start/install/)). The app is one program:
+the node that keeps your contacts and messages runs inside it.
+
+On Windows, open `beluga-desktop-…-windows-amd64-setup.exe`. It installs Beluga and lets contacts on other networks
+reach it, so Windows Firewall asks nothing later. `beluga-desktop-…-windows-amd64.exe` is the same app without
+installing; Windows Firewall then asks once on first start.
+
+On Linux:
 
 | System | Package |
 |--------|---------|

@@ -73,12 +73,14 @@
 :root[data-theme="light"] {
   color-scheme: light;
 }
-/* Same selection as the landing page: a translucent tint that keeps the text colour, not a hard block. */
+/* Same selection as the landing page: it sets the text colour too, so grey words and links stay readable. */
 ::selection {
-  background: #2f5878; /* solid, so overlapping line boxes don't stack; no color: text keeps its own */
+  background: #2563c9;
+  color: #fff;
 }
 :root[data-theme="light"] ::selection {
-  background: #c4dcfc;
+  background: #a8c6ff;
+  color: var(--belu-abyss);
 }
 .hero img,
 .site-title img {

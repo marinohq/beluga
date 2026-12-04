@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/event"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -245,7 +246,11 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
 	go n.runRelays(n.life)
-	go n.runAddressBook(n.life)
+	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
+		go n.runAddressBook(n.life, sub)
+	} else {
+		slog.Debug("identify events unavailable", "err", err)
+	}
 	go n.runOutbox(n.life)
 	if err := n.startNearby(); err != nil {
 		_ = n.Close()
