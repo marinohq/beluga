@@ -117,8 +117,55 @@ async def _nearby_set(node: Node, p: dict[str, Any]) -> Any:
     return await node.set_nearby(on)
 
 
+def _uint(v: Any, what: str) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        raise RpcError(INVALID_PARAMS, f"{what}: expected a number")
+    return v
+
+
 async def _chat_send(node: Node, p: dict[str, Any]) -> Any:
-    return (await node.send_chat(_str(p, "contact"), _str(p, "text"))).public()
+    contact, text, st = _str(p, "contact"), _str(p, "text", required=False), p.get("sticker")
+    sticker: tuple[int, int] | None = None
+    if st is not None and text:
+        raise RpcError(INVALID_PARAMS, "text or sticker, not both")
+    if st is not None:
+        if not isinstance(st, dict) or "pack" not in st or "index" not in st:
+            raise RpcError(INVALID_PARAMS, "sticker: expected {pack, index}")
+        sticker = (_uint(st["pack"], "pack"), _uint(st["index"], "index"))
+    elif not text:
+        raise RpcError(INVALID_PARAMS, "text: expected a non-empty string")
+    reply_to = b""
+    if raw := _str(p, "reply_to", required=False):
+        try:
+            reply_to = bytes.fromhex(raw)
+        except ValueError:
+            reply_to = b""
+        if len(reply_to) != 16:
+            raise RpcError(INVALID_PARAMS, "reply_to: expected a message id")
+    m = await node.send_chat(contact, text, reply_to=reply_to, sticker=sticker)
+    return m.public()
+
+
+async def _chat_react(node: Node, p: dict[str, Any]) -> Any:
+    emoji = p.get("emoji")
+    if not isinstance(emoji, str):
+        raise RpcError(INVALID_PARAMS, 'emoji: expected a string ("" removes the reaction)')
+    return node.react(_str(p, "contact"), _str(p, "id"), emoji).public()
+
+
+async def _chat_edit(node: Node, p: dict[str, Any]) -> Any:
+    return node.edit(_str(p, "contact"), _str(p, "id"), _str(p, "text")).public()
+
+
+async def _receipts_get(node: Node, _: dict[str, Any]) -> Any:
+    return {"on": node.receipts}
+
+
+async def _receipts_set(node: Node, p: dict[str, Any]) -> Any:
+    on = p.get("on")
+    if not isinstance(on, bool):
+        raise RpcError(INVALID_PARAMS, "on: expected a boolean")
+    return node.set_receipts(on)
 
 
 async def _chat_history(node: Node, p: dict[str, Any]) -> Any:
@@ -138,7 +185,12 @@ async def _chat_read(node: Node, p: dict[str, Any]) -> Any:
 
 
 async def _chat_delete(node: Node, p: dict[str, Any]) -> Any:
-    return node.delete_message(_str(p, "contact"), _str(p, "id"))
+    who = _str(p, "for", required=False) or "me"
+    if who == "me":
+        return node.delete_message(_str(p, "contact"), _str(p, "id"))
+    if who == "both":
+        return node.delete_for_both(_str(p, "contact"), _str(p, "id")).public()
+    raise RpcError(INVALID_PARAMS, 'for: expected "me" or "both"')
 
 
 async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
@@ -232,6 +284,10 @@ METHODS: dict[str, Handler] = {
     "chat.history": _chat_history,
     "chat.read": _chat_read,
     "chat.delete": _chat_delete,
+    "chat.react": _chat_react,
+    "chat.edit": _chat_edit,
+    "receipts.get": _receipts_get,
+    "receipts.set": _receipts_set,
     "chat.search": _chat_search,
     "file.send": _file_send,
     "file.retry": _file_retry,

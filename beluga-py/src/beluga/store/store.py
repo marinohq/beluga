@@ -147,6 +147,15 @@ class Store:
         self._settings["nearby"] = on
         write_private(self.dir / "settings.json", json.dumps(self._settings).encode())
 
+    @property
+    def receipts(self) -> bool:
+        """Read receipts (off by default, ADR 0019). The one setting contacts notice, as READ."""
+        return bool(self._settings.get("receipts", False))
+
+    def set_receipts(self, on: bool) -> None:
+        self._settings["receipts"] = on
+        write_private(self.dir / "settings.json", json.dumps(self._settings).encode())
+
     def _save_contacts(self) -> None:
         data = [c.to_json() for c in self._contacts.values()]
         write_private(self.dir / "contacts.json", json.dumps(data, indent=1).encode())

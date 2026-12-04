@@ -51,6 +51,12 @@ class Outbox:
         self._backoff[pub] = b
         self._waiting[pub] = time.monotonic() + b
 
+    def due_now(self, pub: bytes) -> None:
+        """Schedule a contact for an attempt now (the user queued something for it)."""
+        self._waiting[pub] = 0.0
+        self._backoff[pub] = 0.0
+        self._kick.set()
+
     def done(self, pub: bytes) -> None:
         self._waiting.pop(pub, None)
         self._backoff.pop(pub, None)

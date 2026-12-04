@@ -30,6 +30,7 @@ from beluga.filex import share
 from beluga.identity import Identity, file_version, safety_number
 from beluga.nat import punch
 from beluga.nat.relay import Pipe, RelayHint
+from beluga.node import log as clog
 from beluga.node.datadir import lock_data_dir, sweep_parts
 from beluga.node.errors import NodeError
 from beluga.node.limits import (
@@ -51,6 +52,7 @@ from beluga.node.presence import Presence
 from beluga.node.relaying import Attachments, RelayService, connect_via
 from beluga.session import (
     PROTO_CHAT,
+    PROTO_CHAT_LOG,
     PROTO_CONTACT,
     PROTO_FILEX,
     PROTO_PUNCH,
@@ -67,15 +69,26 @@ from beluga.transport.base import Conn
 from beluga.transport.tcp import bound_port, primary_ip
 from beluga.wire import WireError
 from beluga.wire.bodies import (
+    MAX_EMOJI,
+    MAX_LAMPORT,
+    MAX_TEXT,
+    Body,
     ChatMsg,
+    Delete,
+    Edit,
     Entry,
     FileOffer,
     InviteRedeem,
     InviteResult,
+    React,
+    Read,
+    Sticker,
+    Text,
     expect,
     valid_display_name,
     valid_share_path,
 )
+from beluga.wire.types import MsgType
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +132,15 @@ class Message:
     # A file item (local-api.md): {name, size, path, transfer}; text is "". Outgoing file items are
     # "sending", then "delivered" or "failed".
     file: dict[str, Any] | None = None
+    # The conversation log (app-protocol §5.5); none of these for messages from 0.2.0 nodes.
+    reply_to: bytes = b""
+    lamport: int = 0
+    sticker: tuple[int, int] | None = None  # (pack, index); text is ""
+    edited: bool = False
+    edit_l: int = 0
+    deleted: bool = False
+    mine: tuple[str, int] | None = None  # (emoji, lamport); "" = removed
+    theirs: tuple[str, int] | None = None
     # Arrival order over all conversations (Go: the store's sequence number).
     order: int = field(default_factory=itertools.count(1).__next__, compare=False)
 
@@ -133,6 +155,21 @@ class Message:
         }
         if self.file is not None:
             out["file"] = {**self.file, "mime": mime_of(self.file["name"])}
+        if self.reply_to:
+            out["reply_to"] = self.reply_to.hex()
+        if self.sticker is not None:
+            out["sticker"] = {"pack": self.sticker[0], "index": self.sticker[1]}
+        if self.edited:
+            out["edited"] = True
+        if self.deleted:
+            out["deleted"] = True
+        reactions = {
+            k: r[0] for k, r in (("mine", self.mine), ("theirs", self.theirs)) if r and r[0]
+        }
+        if reactions:
+            out["reactions"] = reactions
+        if self.lamport:
+            out["lamport"] = self.lamport
         return out
 
 
@@ -204,6 +241,14 @@ class Node:
     _subs: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set, init=False)
     _history: dict[bytes, list[Message]] = field(default_factory=dict, init=False)
     _unread: dict[bytes, list[bytes]] = field(default_factory=dict, init=False)  # IDs, oldest first
+    # The conversation log (§5.5), in memory like the history: the Lamport counter and how far the
+    # contact read, per contact; the user's events waiting to go; the contact's events waiting for
+    # their target (with when they came); and which chat version each contact spoke last.
+    _lamport: dict[bytes, int] = field(default_factory=dict, init=False)
+    _read_l: dict[bytes, int] = field(default_factory=dict, init=False)
+    _events: dict[bytes, list[clog.Event]] = field(default_factory=dict, init=False)
+    _orphans: dict[bytes, list[tuple[clog.Event, float]]] = field(default_factory=dict, init=False)
+    _chat_proto: dict[bytes, str] = field(default_factory=dict, init=False)
     _port: int = field(default=0, init=False)
     _lan: LanBeacon | None = field(default=None, init=False)
     _lan_hints: dict[bytes, tuple[str, float]] = field(default_factory=dict, init=False)
@@ -574,18 +619,43 @@ class Node:
         except LookupError as e:
             raise NodeError(str(e)) from e
 
-    async def send_chat(self, ref: str, text: str) -> Message:
-        """Store the message and try to deliver it now. If the contact can't be reached it stays
-        pending and goes out later; that is not an error. A contact that already has pending
-        messages gets the new one queued behind them, so order is kept."""
+    async def send_chat(
+        self,
+        ref: str,
+        text: str,
+        *,
+        reply_to: bytes = b"",
+        sticker: tuple[int, int] | None = None,
+    ) -> Message:
+        """Store the message (a text or a sticker, perhaps a reply) and try to deliver it now. If
+        the contact can't be reached it stays pending and goes out later; that is not an error. A
+        contact that already has pending messages gets the new one queued behind them, so order is
+        kept."""
         c = self._contact(ref)
-        body = ChatMsg(text, chat.now_ms())
+        now = chat.now_ms()
+        body: Body = (
+            Sticker(sticker[0], sticker[1], reply_to, now, 1)
+            if sticker is not None
+            else Text(text, now, reply_to, 1)
+        )
         env = body.envelope()
         try:
-            ChatMsg.from_body(env.body)  # the limits the receiver will enforce
+            type(body).from_body(env.body)  # the limits the receiver will enforce
         except WireError as e:
-            raise NodeError("message too long") from e
-        m = Message(env.id, c.pub, True, text, body.sent_at_ms, state="pending")
+            raise NodeError("no such sticker" if sticker else "message too long") from e
+        if reply_to and self._find_message(c.pub, reply_to) is None:
+            raise NodeError("no such message")
+        m = Message(
+            env.id,
+            c.pub,
+            True,
+            "" if sticker else text,
+            now,
+            state="pending",
+            reply_to=reply_to,
+            lamport=self._tick(c.pub),
+            sticker=sticker,
+        )
         self._record(m)
         self.emit("chat.sent", message=m.public())
         if self._outbox.is_waiting(c.pub):
@@ -601,18 +671,51 @@ class Node:
                 self._wait(c.pub, seen)
         return self._find_message(c.pub, m.id) or m
 
+    async def _open_chat(self, c: Contact) -> SecureStream:
+        """A chat stream with the newest version the contact speaks. A node that doesn't know
+        0.3.0 refuses the handshake after the connection opened; then 0.2.0, remembered for the
+        contact until it opens a 0.3.0 stream itself (ADR 0012). A contact that refuses chat
+        altogether (it removed us) costs one more handshake."""
+        proto = self._chat_proto.get(c.pub, PROTO_CHAT_LOG)
+        try:
+            return await self._open(c.hints, proto, c.pub, known=True)
+        except NodeError as e:
+            # A refusal comes after the connection opened: an early end or a reset (a refused
+            # handshake resets, spec/py-transport.md). Unreachable is ConnectionRefusedError or a
+            # timeout, and gets no second try.
+            refused = (asyncio.IncompleteReadError, ConnectionResetError)
+            if proto != PROTO_CHAT_LOG or not isinstance(e.__cause__, refused):
+                raise
+        self._chat_proto[c.pub] = PROTO_CHAT
+        return await self._open(c.hints, PROTO_CHAT, c.pub, known=True)
+
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
-        """Send messages on one chat stream, oldest first, marking each delivered on its ACK."""
-        stream = await self._open(c.hints, PROTO_CHAT, c.pub, known=True)
+        """Send messages on one chat stream, oldest first, marking each delivered on its ACK, then
+        the user's waiting events (after the messages they may point at)."""
+        stream = await self._open_chat(c)
+        log_ = stream.proto == PROTO_CHAT_LOG
         try:
             await chat.send_hints(stream, self.hints)
             for m in ms:
                 if self._find_message(c.pub, m.id) is None:
                     continue  # deleted meanwhile
-                await chat.send_with_id(stream, m.id, ChatMsg(m.text, m.sent_at_ms))
+                await chat.send_with_id(stream, m.id, clog.body_for(m, log_))
                 self._set_state(m, "delivered")
+            await self._send_events(stream, c.pub, log_)
         finally:
             await stream.close()
+
+    async def _send_events(self, stream: SecureStream, pub: bytes, log_: bool) -> None:
+        """A 0.2.0 contact can't take events: they are dropped, and clients hear chat.too_old."""
+        q = self._events.get(pub, [])
+        while q:
+            e = q[0]
+            if log_:
+                await chat.send_with_id(stream, e.id, clog.event_body(e))
+            else:
+                self.emit("chat.too_old", contact=short_pub(pub), event=clog.event_name(e.t))
+            if q and q[0] is e:
+                q.pop(0)
 
     async def _flush(self, pub: bytes) -> None:
         """Send a contact's pending messages. Only one flush per contact runs at a time."""
@@ -620,7 +723,7 @@ class Node:
             seen = self._outbox.seen(pub)
             pending = [m for m in self._history.get(pub, []) if m.state == "pending"]
             c = self.store.contact(pub)
-            if not pending or c is None:
+            if (not pending and not self._events.get(pub)) or c is None:
                 self._outbox.done(pub)
                 self._outbox.spawn(self._retry_files(pub))
                 return
@@ -650,10 +753,11 @@ class Node:
             unread=len(self._unread.get(m.contact, [])),
         )
 
-    # What the user does with a conversation on this device: nothing here goes on the wire.
+    # What the user does with a conversation on this device: nothing here goes on the wire, but a
+    # read receipt when the user turned them on.
     def read_chat(self, ref: str, mid: str) -> dict[str, Any]:
-        """The user saw the conversation up to a message ("" for all of it). Not a read receipt:
-        only this node's own clients learn it."""
+        """The user saw the conversation up to a message ("" for all of it). Only this node's own
+        clients learn it, unless read receipts are on: then the contact gets a READ (§5.5)."""
         c = self._contact(ref)
         h = self._history.get(c.pub, [])
         upto = len(h) - 1
@@ -665,7 +769,139 @@ class Node:
         left = [i for i in self._unread.get(c.pub, []) if i not in seen] if mid else []
         self._unread[c.pub] = left
         self.emit("chat.read", contact=c.short, unread=len(left))
+        if self.store.receipts:
+            self._queue(
+                clog.Event(secrets.token_bytes(16), c.pub, MsgType.READ, lamport=self._tick(c.pub))
+            )
         return {"contact": c.short, "unread": len(left)}
+
+    # The conversation log (§5.5): the user's reactions, edits and deletes, and receipts.
+    def _tick(self, pub: bytes) -> int:
+        self._lamport[pub] = clog.tick(self._lamport.get(pub, 0))
+        return self._lamport[pub]
+
+    def _observe(self, pub: bytes, lamport: int) -> None:
+        self._lamport[pub] = max(self._lamport.get(pub, 0), min(lamport, MAX_LAMPORT))
+
+    def _queue(self, e: clog.Event) -> None:
+        """Keep an event for the outbox and let it go now. A newer READ replaces a waiting one."""
+        q = self._events.setdefault(e.contact, [])
+        if e.t == MsgType.READ:
+            q[:] = [x for x in q if x.t != MsgType.READ]
+        q.append(e)
+        self._outbox.due_now(e.contact)
+
+    def _apply(self, e: clog.Event, from_contact: bool) -> tuple[Message | None, str]:
+        """Apply an event to its target in the history. A contact's event whose target isn't here
+        yet waits (bounded); the user's raises."""
+        h = self._history.get(e.contact, [])
+        i = next((i for i, m in enumerate(h) if m.id == e.target), -1)
+        if i < 0:
+            if not from_contact:
+                raise NodeError("no such message")
+            now = time.monotonic()
+            kept = [
+                (x, at) for x, at in self._orphans.get(e.contact, []) if now - at < clog.ORPHAN_TTL
+            ]
+            self._orphans[e.contact] = [*kept[-(clog.MAX_ORPHANS - 1) :], (e, now)]
+            return None, clog.ORPHAN
+        m, out = clog.apply_to(h[i], e, from_contact)
+        if out == clog.APPLIED:
+            h[i] = m
+        return m, out
+
+    def _change(
+        self, ref: str, mid: str, t: MsgType, *, emoji: str = "", text: str = ""
+    ) -> Message:
+        c = self._contact(ref)
+        try:
+            target = bytes.fromhex(mid)
+        except ValueError as err:
+            raise NodeError("no such message") from err
+        e = clog.Event(secrets.token_bytes(16), c.pub, t, target, emoji, text, self._tick(c.pub))
+        m, out = self._apply(e, False)
+        if out == clog.REFUSED or m is None:
+            raise NodeError("you can only change your own messages")
+        self._queue(e)
+        self.emit("chat.updated", message=m.public())
+        return m
+
+    def react(self, ref: str, mid: str, emoji: str) -> Message:
+        """Set the user's reaction to a message, or remove it with an empty emoji."""
+        if len(emoji.encode()) > MAX_EMOJI or not valid_display_name(emoji):
+            raise NodeError(f"emoji: at most {MAX_EMOJI} bytes")
+        return self._change(ref, mid, MsgType.REACT, emoji=emoji)
+
+    def edit(self, ref: str, mid: str, text: str) -> Message:
+        """Replace the text of one of the user's own messages."""
+        if not text or len(text.encode()) > MAX_TEXT:
+            raise NodeError("message too long")
+        return self._change(ref, mid, MsgType.EDIT, text=text)
+
+    def delete_for_both(self, ref: str, mid: str) -> Message:
+        """Delete one of the user's own messages here and ask the contact's node to do the same
+        (a request: their software decides, §5.5)."""
+        return self._change(ref, mid, MsgType.DELETE)
+
+    @property
+    def receipts(self) -> bool:
+        return self.store.receipts
+
+    def set_receipts(self, on: bool) -> dict[str, Any]:
+        """Read receipts, off by default (ADR 0019). Off, no READ goes and none shows."""
+        self.store.set_receipts(on)
+        return {"on": on}
+
+    async def _on_log(self, peer: bytes, mid: bytes, b: Body) -> None:
+        """A message or event from a contact on a chat stream (both versions)."""
+        size = len(getattr(b, "text", "").encode()) + len(getattr(b, "emoji", "").encode())
+        if not self._chat_budgets.allow(peer, size):
+            raise ConnectionAbortedError("above the contact's chat budget")
+        if shutil.disk_usage(self.cfg.data_dir).free < CHAT_DISK_RESERVE:
+            raise ConnectionAbortedError("not enough disk space for messages")
+        if not self.store.is_contact(peer):
+            raise ConnectionAbortedError("removed meanwhile")
+        if isinstance(b, ChatMsg):
+            return await self._on_chat(peer, mid, b)
+        lamport = getattr(b, "lamport", 0)
+        self._observe(peer, lamport)
+        if isinstance(b, (Text, Sticker)):
+            if not self._seen.first_sighting(peer, mid):
+                return
+            at = min(b.sent_at_ms, MAX_SENT_AT_MS)
+            if isinstance(b, Text):
+                m = Message(mid, peer, False, b.text, at, reply_to=b.reply_to, lamport=lamport)
+            else:
+                m = Message(
+                    mid,
+                    peer,
+                    False,
+                    "",
+                    at,
+                    reply_to=b.reply_to,
+                    lamport=lamport,
+                    sticker=(b.pack, b.index),
+                )
+            self._record(m)
+            self._unread.setdefault(peer, []).append(m.id)
+            for e, _ in [x for x in self._orphans.get(peer, []) if x[0].target == mid]:
+                got, out = self._apply(e, True)
+                if out == clog.APPLIED and got is not None:
+                    m = got
+            self._orphans[peer] = [x for x in self._orphans.get(peer, []) if x[0].target != mid]
+            self._announce(m)
+        elif isinstance(b, Read):
+            if self.store.receipts and lamport > self._read_l.get(peer, 0):
+                self._read_l[peer] = lamport
+                self.emit("chat.read_by", contact=short_pub(peer), lamport=lamport)
+        elif isinstance(b, (React, Edit, Delete)):
+            t = {React: MsgType.REACT, Edit: MsgType.EDIT, Delete: MsgType.DELETE}[type(b)]
+            e = clog.Event(
+                mid, peer, t, b.target, getattr(b, "emoji", ""), getattr(b, "text", ""), lamport
+            )
+            got, out = self._apply(e, True)
+            if out == clog.APPLIED and got is not None:
+                self.emit("chat.updated", message=got.public())
 
     def delete_message(self, ref: str, mid: str) -> dict[str, Any]:
         """Remove a message from this device. A pending one doesn't go any more; a file on disk
@@ -940,6 +1176,8 @@ class Node:
         c = self.store.remove_contact(self._contact(ref).pub)
         self._history.pop(c.pub, None)
         self._unread.pop(c.pub, None)
+        for d in (self._lamport, self._read_l, self._events, self._orphans, self._chat_proto):
+            d.pop(c.pub, None)
         self._outbox.done(c.pub)
         self.presence.forget(c.pub)
         self._chat_budgets.forget(c.pub)
@@ -1045,8 +1283,13 @@ class Node:
                 raise NodeError("no such message")
         page: list[dict[str, Any]] = []
         size, start = 0, end
+        pub = self._contact(ref).pub
+        read_l = self._read_l.get(pub, 0) if self.store.receipts else 0
         while start > 0 and len(page) < limit:
-            m = h[start - 1].public()
+            x = h[start - 1]
+            m = x.public()
+            if x.outgoing and x.state == "delivered" and 0 < x.lamport <= read_l:
+                m["state"] = "read"
             size += len(json.dumps(m, separators=(",", ":"))) + 1
             if page and size > max_bytes:
                 break
@@ -1234,11 +1477,15 @@ class Node:
                 await self._serve_contact(stream)
             elif stream.proto == PROTO_PUNCH:
                 await self._serve_punch(stream)
-            elif stream.proto == PROTO_CHAT:
+            elif stream.proto in (PROTO_CHAT, PROTO_CHAT_LOG):
                 peer = stream.peer_pub
-                await chat.serve(
+                log_ = stream.proto == PROTO_CHAT_LOG
+                if log_:
+                    self._chat_proto.pop(peer, None)  # it speaks 0.3.0 (again)
+                await chat.serve_log(
                     stream,
-                    lambda mid, msg: self._on_chat(peer, mid, msg),
+                    log_,
+                    lambda mid, b: self._on_log(peer, mid, b),
                     lambda hints: self._on_hints(peer, hints),
                 )
             elif stream.proto == PROTO_FILEX:
@@ -1280,13 +1527,8 @@ class Node:
         self._outbox.showed_up(peer)
 
     async def _on_chat(self, peer: bytes, mid: bytes, msg: ChatMsg) -> None:
-        # Raising ends the stream without an ACK: the sender keeps the message pending.
-        if not self._chat_budgets.allow(peer, len(msg.text.encode())):
-            raise ConnectionAbortedError("above the contact's chat budget")
-        if shutil.disk_usage(self.cfg.data_dir).free < CHAT_DISK_RESERVE:
-            raise ConnectionAbortedError("not enough disk space for messages")
-        if not self.store.is_contact(peer):
-            raise ConnectionAbortedError("removed meanwhile")
+        # Raising ends the stream without an ACK: the sender keeps the message pending. _on_log
+        # checked the budget, the disk and the contact.
         if not self._seen.first_sighting(peer, mid):
             return  # a retry whose ACK was lost: chat.serve ACKs it again, we record it once
         at = min(msg.sent_at_ms, MAX_SENT_AT_MS)
