@@ -91,6 +91,9 @@ type Config struct {
 	// NewNearby makes a nearby transport when the user turns nearby mode on at runtime (nearby.set); nil means this
 	// node can't (no Bluetooth support on this system).
 	NewNearby func() nearby.Transport
+	// Tor is the tor program (onion.Locate) for the onion route, the last way contacts reach this node (ADR 0018);
+	// "" is none.
+	Tor string
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -118,13 +121,15 @@ func (m Message) Public() map[string]any {
 
 // Node is a running Beluga peer.
 type Node struct {
-	cfg    Config
-	id     *identity.Identity
-	host   host.Host
-	store  *store.Store
-	share  *filex.ShareConfig
-	events broker
-	lock   io.Closer // holds the data folder; released by Close
+	onion     *p2p.Onion    // the Tor transport, nil without a tor program
+	onionDone chan struct{} // closed when runOnion has stopped tor
+	cfg       Config
+	id        *identity.Identity
+	host      host.Host
+	store     *store.Store
+	share     *filex.ShareConfig
+	events    broker
+	lock      io.Closer // holds the data folder; released by Close
 
 	mu              sync.Mutex
 	out             outbox                // guarded by mu (its channel needs no lock)
@@ -223,10 +228,14 @@ func New(cfg Config) (n *Node, err error) {
 		_ = st.Close()
 		return nil, err
 	}
+	var onionT *p2p.Onion
+	if cfg.Tor != "" {
+		onionT = p2p.NewOnion()
+	}
 	h, err := p2p.NewHost(id, p2p.Config{
 		Listen: cfg.Listen, PortMap: cfg.PortMap, RelayService: cfg.RelayService, BehindNAT: cfg.BehindNAT,
-		NoHolePunch: cfg.NoHolePunch,
-		IsContact:   func(pid peer.ID) bool { return isContact(st, pid) },
+		NoHolePunch: cfg.NoHolePunch, Onion: onionT,
+		IsContact: func(pid peer.ID) bool { return isContact(st, pid) },
 	})
 	if err != nil {
 		stop()
@@ -245,6 +254,10 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
 	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
+	if onionT != nil {
+		n.onion, n.onionDone = onionT, make(chan struct{})
+		go n.runOnion(n.life)
+	}
 	go n.runRelays(n.life)
 	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
 		go n.runAddressBook(n.life, sub)
@@ -371,6 +384,9 @@ func (n *Node) Close() error {
 	}
 	if n.dht != nil {
 		_ = n.dht.Close()
+	}
+	if n.onionDone != nil {
+		<-n.onionDone // tor stopped (Tor.Stop waits at most 5 s)
 	}
 	err := errors.Join(n.host.Close(), n.store.Close())
 	_ = n.lock.Close() // last: another node may start here now
@@ -990,6 +1006,11 @@ func (n *Node) serveChat(s stream, pub []byte) error {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
 		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {
 			slog.Debug("contact addresses updated", "count", len(hints)) // never the addresses
+		}
+		if pid, err := p2p.PeerIDFromPub(pub); err == nil && n.onion != nil {
+			if addrs, err := p2p.AddrsFor(pid, hints); err == nil {
+				go n.leaveTor(n.life, pid, addrs)
+			}
 		}
 	})
 }

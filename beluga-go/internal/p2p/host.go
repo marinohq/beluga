@@ -15,6 +15,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/p2p/host/observedaddrs"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
 	"github.com/libp2p/go-libp2p/p2p/security/noise"
 	quic "github.com/libp2p/go-libp2p/p2p/transport/quic"
@@ -65,6 +66,8 @@ type Config struct {
 	// BehindNAT skips reachability detection and treats the node as private from the start, so it
 	// reserves relay slots at once (the testbed sets it; AutoNAT decides otherwise).
 	BehindNAT bool
+	// Onion, if set, adds the Tor onion transport (ADR 0018); it carries nothing until it gets a route.
+	Onion *Onion
 }
 
 func init() {
@@ -110,6 +113,9 @@ func NewHost(id *identity.Identity, cfg Config) (host.Host, error) {
 	}
 	if !cfg.NoHolePunch {
 		opts = append(opts, libp2p.EnableHolePunching())
+	}
+	if cfg.Onion != nil {
+		opts = append(opts, libp2p.Transport(cfg.Onion.constructor), libp2p.SwarmOpts(swarm.WithDialRanker(onionLast)))
 	}
 	if cfg.PortMap {
 		opts = append(opts, libp2p.NATPortMap())
@@ -300,6 +306,9 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 		if _, err := a.ValueForProtocol(ma.P_CIRCUIT); err == nil {
 			return 40
 		}
+		if _, err := a.ValueForProtocol(ma.P_ONION3); err == nil {
+			return 55 // reaches the node from anywhere, slowly: after the LAN and Tailscale, inside a 4-hint invite
+		}
 		ip, err := manet.ToIP(a)
 		if err != nil {
 			return 10
@@ -340,7 +349,9 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 		}
 		_, qerr := a.ValueForProtocol(ma.P_QUIC_V1)
 		r.quic = qerr == nil
-		best = max(best, r.s)
+		if !IsOnion(a) { // an onion address alone keeps a loopback-only node's addresses (tests, testbed)
+			best = max(best, r.s)
+		}
 		rs = append(rs, r)
 	}
 	slices.SortStableFunc(rs, func(x, y ranked) int {
@@ -389,7 +400,7 @@ func AddrsFor(want peer.ID, hints []string) ([]ma.Multiaddr, error) {
 			return nil, fmt.Errorf("%w: hint is for another peer", ErrHint)
 		}
 		for _, a := range info.Addrs {
-			if c := a[0].Protocol().Code; c == ma.P_IP4 || c == ma.P_IP6 {
+			if c := a[0].Protocol().Code; c == ma.P_IP4 || c == ma.P_IP6 || c == ma.P_ONION3 {
 				out = append(out, a)
 			}
 		}

@@ -784,3 +784,20 @@ func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool,
 	s.invites = slices.Delete(s.invites, match, match+1)
 	return true, s.saveInvitesLocked(ctx, now)
 }
+
+// OnionKey is the key of this node's onion service ("ED25519-V3:..."), sealed like everything here, so its onion
+// address stays the same across restarts; "" before the first.
+func (s *Store) OnionKey(ctx context.Context) string {
+	var v struct{ Key string }
+	if err := s.loadKV(ctx, "onion", &v); err != nil {
+		return ""
+	}
+	return v.Key
+}
+
+// SetOnionKey keeps the onion service's key.
+func (s *Store) SetOnionKey(ctx context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveKVLocked(ctx, "onion", struct{ Key string }{key})
+}

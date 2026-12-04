@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Reach a contact on any network (Go):** when the tor program ships next to it, a node publishes a Tor onion service
+  and puts its address in invites and HINTS. A contact behind any router or carrier can then reach it, with nothing to
+  set up. Tor is tried last, after the direct and relayed routes, and two contacts that meet over Tor move to a direct
+  connection as soon as one works. `--onion=false` turns it off.
 - **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
   show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
   without the place and time it was recorded.
