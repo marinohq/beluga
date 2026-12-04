@@ -1,0 +1,272 @@
+package onion
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const id56 = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx"
+
+// fakeControl answers the few commands this package sends, like tor does.
+func fakeControl(t *testing.T, cookie []byte) string {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		r := bufio.NewReader(c)
+		authed := false
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			cmd := strings.TrimRight(line, "\r\n")
+			reply := "510 Unrecognized command\r\n"
+			switch {
+			case cmd == "AUTHENTICATE "+strings.ToLower(hexOf(cookie)):
+				authed, reply = true, "250 OK\r\n"
+			case strings.HasPrefix(cmd, "AUTHENTICATE"):
+				reply = "515 Authentication failed\r\n"
+			case !authed:
+				reply = "514 Authentication required\r\n"
+			case cmd == "GETINFO net/listeners/socks":
+				reply = "250-net/listeners/socks=\"127.0.0.1:9150\"\r\n250 OK\r\n"
+			case strings.HasPrefix(cmd, "ADD_ONION NEW:ED25519-V3 Port=7401,127.0.0.1:"):
+				reply = "250-ServiceID=" + id56 + "\r\n250-PrivateKey=ED25519-V3:c2VjcmV0\r\n250 OK\r\n"
+			case strings.HasPrefix(cmd, "ADD_ONION ED25519-V3:c2VjcmV0 "):
+				reply = "250-ServiceID=" + id56 + "\r\n250 OK\r\n"
+			}
+			if _, err := io.WriteString(c, reply); err != nil {
+				return
+			}
+		}
+	}()
+	return l.Addr().String()
+}
+
+func hexOf(b []byte) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, 0, 2*len(b))
+	for _, x := range b {
+		out = append(out, digits[x>>4], digits[x&15])
+	}
+	return string(out)
+}
+
+func TestControl(t *testing.T) {
+	t.Parallel()
+	cookie := []byte("0123456789abcdef0123456789abcdef")
+	dir := t.TempDir()
+	cf := filepath.Join(dir, "cookie")
+	if err := os.WriteFile(cf, cookie, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := DialControl(ctx, fakeControl(t, cookie), cf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if s, err := c.GetInfo(ctx, "net/listeners/socks"); err != nil || s != "127.0.0.1:9150" {
+		t.Fatalf("socks %q %v", s, err)
+	}
+	svc, err := c.AddOnion(ctx, "", 7401, "127.0.0.1:5555")
+	if err != nil || svc.ID != id56 || svc.Key != "ED25519-V3:c2VjcmV0" {
+		t.Fatalf("new %+v %v", svc, err)
+	}
+	again, err := c.AddOnion(ctx, svc.Key, 7401, "127.0.0.1:5555")
+	if err != nil || again.ID != id56 || again.Key != svc.Key {
+		t.Fatalf("same key %+v %v", again, err)
+	}
+	if _, err := c.AddOnion(ctx, "ED25519-V3:x Port=1,evil", 7401, "127.0.0.1:1"); !errors.Is(err, ErrControl) {
+		t.Fatalf("a key that adds words was sent: %v", err)
+	}
+	if _, err := c.Do(ctx, "GETINFO x\r\nSIGNAL HALT"); !errors.Is(err, ErrControl) {
+		t.Fatalf("two commands in one: %v", err)
+	}
+	if _, err := c.Do(ctx, "NOPE"); !errors.Is(err, ErrControl) {
+		t.Fatalf("error reply: %v", err)
+	}
+}
+
+func TestControlWrongCookie(t *testing.T) {
+	t.Parallel()
+	cf := filepath.Join(t.TempDir(), "cookie")
+	if err := os.WriteFile(cf, []byte("ffffffffffffffffffffffffffffffff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DialControl(context.Background(), fakeControl(t, []byte("0123456789abcdef0123456789abcdef")), cf); !errors.Is(err, ErrControl) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// fakeSocks accepts one SOCKS5 CONNECT to want:port and then echoes, or refuses anything else (reply 4: host
+// unreachable, what tor says for an onion service it can't reach).
+func fakeSocks(t *testing.T, want string, port int) string {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				b := make([]byte, 3)
+				if _, err := io.ReadFull(c, b); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{5, 0})
+				head := make([]byte, 5)
+				if _, err := io.ReadFull(c, head); err != nil {
+					return
+				}
+				host := make([]byte, int(head[4])+2)
+				if _, err := io.ReadFull(c, host); err != nil {
+					return
+				}
+				name, p := string(host[:len(host)-2]), int(binary.BigEndian.Uint16(host[len(host)-2:]))
+				if name != want || p != port {
+					_, _ = c.Write([]byte{5, 4, 0, 1, 0, 0, 0, 0, 0, 0})
+					return
+				}
+				_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	return l.Addr().String()
+}
+
+func TestDialSocks(t *testing.T) {
+	t.Parallel()
+	proxy := fakeSocks(t, id56+".onion", 7401)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := DialSocks(ctx, proxy, id56+".onion", 7401)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 4)
+	if _, err := io.ReadFull(c, b); err != nil || string(b) != "ping" {
+		t.Fatalf("%q %v", b, err)
+	}
+	_ = c.Close()
+	if _, err := DialSocks(ctx, proxy, strings.Repeat("b", 56)+".onion", 7401); !errors.Is(err, ErrSocks) {
+		t.Fatalf("unreachable: %v", err)
+	}
+	if _, err := DialSocks(ctx, proxy, "", 7401); !errors.Is(err, ErrSocks) {
+		t.Fatalf("empty host: %v", err)
+	}
+}
+
+func TestValidID(t *testing.T) {
+	t.Parallel()
+	for id, ok := range map[string]bool{id56: true, strings.ToUpper(id56): false, id56[:55]: false, id56[:55] + "1": false, "": false} {
+		if ValidID(id) != ok {
+			t.Errorf("%q: want %v", id, ok)
+		}
+	}
+}
+
+// With a real tor (BELUGA_TOR names it), the onion route works end to end: start, publish, reach it from a second
+// tor. Off by default: it needs the Tor network.
+func TestLiveTor(t *testing.T) {
+	bin := os.Getenv("BELUGA_TOR")
+	if bin == "" {
+		t.Skip("set BELUGA_TOR to a tor program to run this against the Tor network")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	a, err := Start(ctx, bin, filepath.Join(t.TempDir(), "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Stop()
+	b, err := Start(ctx, bin, filepath.Join(t.TempDir(), "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(c, c); _ = c.Close() }()
+		}
+	}()
+	svc, err := a.Control().AddOnion(ctx, "", 7401, l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c net.Conn
+	for c == nil { // the descriptor may take a few seconds to reach the directories
+		if c, err = DialSocks(ctx, b.Socks(), svc.ID+".onion", 7401); err != nil && ctx.Err() != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("%q %v", buf, err)
+	}
+}
+
+// Locate finds tor beside the program or where the Linux packages put it, and nothing when there is none.
+func TestLocate(t *testing.T) {
+	t.Setenv("BELUGA_TOR", "")
+	if p, err := Locate(); err == nil {
+		t.Skipf("a tor is installed next to the test binary: %s", p)
+	}
+	exe := filepath.Join(t.TempDir(), "tor")
+	if err := os.WriteFile(exe, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BELUGA_TOR", exe)
+	if p, err := Locate(); err != nil || p != exe {
+		t.Fatalf("%q %v", p, err)
+	}
+	t.Setenv("BELUGA_TOR", filepath.Dir(exe)) // a folder is not a program
+	if _, err := Locate(); !errors.Is(err, ErrNoTor) {
+		t.Fatalf("err %v", err)
+	}
+}

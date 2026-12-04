@@ -1,0 +1,183 @@
+package p2p
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/peer"
+	ma "github.com/multiformats/go-multiaddr"
+
+	"github.com/marinohq/beluga/beluga-go/internal/identity"
+)
+
+// fakeID is a v3 onion address shape: base32 of 35 bytes, lowercase.
+func fakeID(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 35)
+	_, _ = rand.Read(b)
+	b[34] = 3
+	return strings.ToLower(base32.StdEncoding.EncodeToString(b))
+}
+
+// fakeTor maps onion IDs to local listeners, in place of tor's SOCKS port and onion services.
+type fakeTor struct {
+	mu    sync.Mutex
+	addrs map[string]string
+	dials int
+}
+
+func (f *fakeTor) route(t *testing.T) *OnionRoute {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := fakeID(t)
+	f.mu.Lock()
+	f.addrs[id] = l.Addr().String()
+	f.mu.Unlock()
+	return &OnionRoute{ID: id, Listener: l, Dial: func(ctx context.Context, to string, port int) (net.Conn, error) {
+		f.mu.Lock()
+		addr, dials := f.addrs[to], f.dials+1
+		f.dials = dials
+		f.mu.Unlock()
+		if port != OnionPort || addr == "" {
+			return nil, net.ErrClosed
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", addr)
+	}}
+}
+
+func onionHost(t *testing.T, tor *fakeTor) (*Onion, *OnionRoute, host.Host) {
+	t.Helper()
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := NewOnion()
+	h, err := NewHost(id, Config{Listen: []string{"/ip4/127.0.0.1/tcp/0"}, Onion: o, NoHolePunch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	r := tor.route(t)
+	o.SetRoute(r)
+	addr, err := OnionAddr(r.ID, OnionPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Network().Listen(addr); err != nil {
+		t.Fatal(err)
+	}
+	return o, r, h
+}
+
+// Two nodes that know only each other's onion address connect through it, authenticated as on any transport, and
+// the onion address goes in the hints.
+func TestOnionConnects(t *testing.T) {
+	t.Parallel()
+	tor := &fakeTor{addrs: map[string]string{}}
+	_, _, a := onionHost(t, tor)
+	_, rb, b := onionHost(t, tor)
+	addr, _ := OnionAddr(rb.ID, OnionPort)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}}); err != nil {
+		t.Fatal(err)
+	}
+	conns := a.Network().ConnsToPeer(b.ID())
+	if len(conns) == 0 || conns[0].Stat().Limited {
+		t.Fatalf("conns %v", conns)
+	}
+	if _, err := conns[0].RemoteMultiaddr().ValueForProtocol(ma.P_ONION3); err != nil {
+		t.Fatalf("remote %s", conns[0].RemoteMultiaddr())
+	}
+	hints := Hints(b, 4, 256)
+	if !slices.ContainsFunc(hints, func(h string) bool { return strings.HasPrefix(h, "/onion3/"+rb.ID+":7401/p2p/") }) {
+		t.Fatalf("no onion hint in %v", hints)
+	}
+	// A contact's hints with an onion address keep it.
+	got, err := AddrsFor(b.ID(), hints)
+	if err != nil || !slices.ContainsFunc(got, func(a ma.Multiaddr) bool { return a.Equal(addr) }) {
+		t.Fatalf("AddrsFor %v %v", got, err)
+	}
+}
+
+// Onion addresses are dialed last, after the others had time to answer.
+func TestOnionDialedLast(t *testing.T) {
+	t.Parallel()
+	onion, _ := OnionAddr(fakeID(t), OnionPort)
+	direct := ma.StringCast("/ip4/192.168.1.20/tcp/7401")
+	relay := ma.StringCast("/ip4/8.8.8.8/tcp/7401/p2p/12D3KooWAbViyNUyK4vgrD5e6aL5wEavnZbQE3gcxjwrjcp5NHoh/p2p-circuit")
+	ranked := onionLast([]ma.Multiaddr{onion, direct, relay})
+	var od, most time.Duration
+	for _, r := range ranked {
+		if r.Addr.Equal(onion) {
+			od = r.Delay
+		} else {
+			most = max(most, r.Delay)
+		}
+	}
+	if len(ranked) != 3 || od < most+onionDelay {
+		t.Fatalf("onion delay %v, others up to %v", od, most)
+	}
+}
+
+// Without a route (no tor), the transport neither dials nor listens.
+func TestOnionWithoutTor(t *testing.T) {
+	t.Parallel()
+	o := NewOnion()
+	addr, _ := OnionAddr(fakeID(t), OnionPort)
+	if o.CanDial(addr) {
+		t.Fatal("dials without tor")
+	}
+	if _, err := o.Listen(addr); err == nil {
+		t.Fatal("listens without tor")
+	}
+}
+
+// Tor stops and starts again (a phone that needed it, then didn't, then does): the same onion address listens again.
+func TestOnionListensAgain(t *testing.T) {
+	t.Parallel()
+	tor := &fakeTor{addrs: map[string]string{}}
+	_, _, a := onionHost(t, tor)
+	ob, rb, b := onionHost(t, tor)
+	addr, _ := OnionAddr(rb.ID, OnionPort)
+	_ = rb.Listener.Close() // tor stopped
+	ob.SetRoute(nil)
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tor.mu.Lock()
+	tor.addrs[rb.ID] = l.Addr().String()
+	tor.mu.Unlock()
+	ob.SetRoute(&OnionRoute{ID: rb.ID, Listener: l, Dial: rb.Dial})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := b.Network().Listen(addr)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listen again: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}}); err != nil {
+		t.Fatal(err)
+	}
+}

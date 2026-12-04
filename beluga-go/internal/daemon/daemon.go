@@ -20,6 +20,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/keyring/system"
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/onion"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
@@ -51,6 +52,7 @@ func Run(ctx context.Context, args []string) error {
 	// Expert options, documented in the user guide's reference section.
 	lan := fs.Bool("lan", true, "find contacts on the local network (blinded beacons only your contacts recognise)")
 	useDHT := fs.Bool("dht", true, "find contacts whose addresses changed via Beluga's private DHT (seeded from contacts)")
+	useOnion := fs.Bool("onion", true, "reach and be reached through Tor onion services when nothing faster works (needs the tor program shipped with Beluga)")
 	relay := fs.String("relay", p2p.RelayContacts, `help others connect: "contacts" (default), "any" or "off" (ADR 0005)`)
 	btChannel := fs.Uint("bt-channel", 7, "RFCOMM channel for --nearby (1-30)")
 	verbose := fs.Bool("v", false, "debug logging")
@@ -119,10 +121,18 @@ func Run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	tor := ""
+	if *useOnion {
+		if p, err := onion.Locate(); err == nil {
+			tor = p
+		} else {
+			slog.Debug("no onion route: tor isn't shipped with this build")
+		}
+	}
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: *data, Listen: listen, Downloads: *downloads, Passphrase: key.Passphrase, LAN: *lan, DHT: *useDHT,
 		PortMap: *upnp, RelayService: *relay, BehindNAT: *behindNAT, NoHolePunch: !*holePunch, Nearby: near,
-		NewNearby:  newNearby,
+		NewNearby: newNearby, Tor: tor,
 		Lock:       lock,
 		Protection: key.Source, Keyring: kr, KeyringAvailable: key.Available,
 		AutoAccept: *autoAccept,

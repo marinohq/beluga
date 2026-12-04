@@ -21,7 +21,7 @@ func TestTwoNodesThroughCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.RemoveAll(dir) })
-		n, err := Start(dir, dir+"/dl", "test passphrase")
+		n, err := Start(dir, dir+"/dl", "test passphrase", "")
 		if err != nil {
 			t.Fatal(err)
 		}

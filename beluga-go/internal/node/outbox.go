@@ -5,8 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/libp2p/go-libp2p/core/event"
 
 	"github.com/marinohq/beluga/beluga-go/internal/chat"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
@@ -20,6 +25,7 @@ import (
 
 const (
 	outboxTick   = 15 * time.Second
+	netLook      = 5 * time.Second // how often a node with waiting messages checks whether its network changed
 	firstBackoff = 30 * time.Second
 	maxBackoff   = 15 * time.Minute
 	flushTimeout = 2 * streamTimeout
@@ -67,7 +73,7 @@ func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) 
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if n.isWaiting(c.Pub) {
-		_ = n.flush(ctx, c.Pub) // older messages first; the new one goes in the same round
+		_ = n.flush(byUser(ctx), c.Pub) // older messages first; the new one goes in the same round
 	} else if err := n.deliverOne(ctx, c, m); err != nil {
 		n.wait(c.Pub)
 	}
@@ -143,20 +149,22 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	defer cancel()
 	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
 	if err != nil {
-		n.wait(pub)
+		n.retryLater(ctx, pub)
 		return err
 	}
 	defer func() { _ = s.Close() }()
 	if err := chat.SendHints(s, n.Hints()); err != nil {
-		n.wait(pub)
+		n.retryLater(ctx, pub)
 		return err
 	}
 	sent := map[string]bool{}
 	stop := func(err error) error { // try the rest later; from the first step again if this round got anywhere
 		if len(sent) > 0 {
 			n.resetBackoff(pub)
+			n.wait(pub)
+		} else {
+			n.retryLater(ctx, pub)
 		}
-		n.wait(pub)
 		return err
 	}
 	for len(pending) > 0 {
@@ -304,6 +312,33 @@ func (n *Node) wait(pub []byte) {
 	n.out.waiting[k] = time.Now().Add(b)
 }
 
+// userAttempt marks a flush the user started by sending (SendChat), not the schedule.
+type userAttempt struct{}
+
+func byUser(ctx context.Context) context.Context { return context.WithValue(ctx, userAttempt{}, true) }
+
+// retryLater schedules the next attempt after a failed one. One the user started leaves an existing schedule as it
+// is: twenty messages written during a network cut are not twenty failed retries, and must not push the next one
+// out to maxBackoff (E15, testbed/partition.sh).
+func (n *Node) retryLater(ctx context.Context, pub []byte) {
+	if ctx.Value(userAttempt{}) != nil && n.isWaiting(pub) {
+		return
+	}
+	n.wait(pub)
+}
+
+// retryAll makes every waiting contact due now, with its backoff reset: this node's own addresses changed (its
+// network came back, or it joined another), so whatever failed before may work.
+func (n *Node) retryAll() {
+	n.mu.Lock()
+	now := time.Now()
+	for k := range n.out.waiting {
+		n.out.waiting[k] = now
+		n.out.backoff[k] = 0
+	}
+	n.mu.Unlock()
+}
+
 // keepWaiting schedules pub unless it already is.
 func (n *Node) keepWaiting(pub []byte) {
 	if !n.isWaiting(pub) {
@@ -348,11 +383,57 @@ func (n *Node) runOutbox(ctx context.Context) {
 	n.mu.Unlock()
 	tick := time.NewTicker(outboxTick)
 	defer tick.Stop()
-	n.retryDue(ctx)
+	var libp2pMoved <-chan any
+	if sub, err := n.host.EventBus().Subscribe(new(event.EvtLocalAddressesUpdated)); err == nil {
+		defer func() { _ = sub.Close() }()
+		libp2pMoved = sub.Out()
+	}
+	look := time.NewTicker(netLook)
+	defer look.Stop()
+	where := ownAddrs()
+	var r round
+	rctx := r.next(ctx) // the scheduled attempts on this node's current network
+	defer r.stop()
+	n.retryDue(rctx)
+	again := false // a network that just came up often can't carry the first try yet: one more at the next look
+	moved := func() {
+		// Attempts still dialing on the old network would hold their contact's lock until they time out
+		// (flushTimeout): drop them, and try everyone on the new one.
+		slog.Debug("own addresses changed: retrying every waiting contact")
+		rctx = r.next(ctx)
+		n.retryAll()
+		n.retryDue(rctx)
+		again = true
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-libp2pMoved:
+			if !ok {
+				libp2pMoved = nil
+				continue
+			}
+			moved()
+		case <-look.C:
+			// libp2p doesn't always notice a network that went away and came back with the same address, so look
+			// at the interfaces too, while something waits: one cheap call every few seconds, none when idle.
+			if !n.anyWaiting() {
+				where = ""
+				continue
+			}
+			now := ownAddrs()
+			switch {
+			case where != "" && now != "" && now != where:
+				moved()
+			case again:
+				again = false
+				n.retryAll()
+				n.retryDue(rctx)
+			}
+			if now != "" {
+				where = now
+			}
 		case pub := <-n.out.kick:
 			n.mu.Lock()
 			k := hex.EncodeToString(pub)
@@ -361,10 +442,46 @@ func (n *Node) runOutbox(ctx context.Context) {
 				n.out.backoff[k] = 0
 			}
 			n.mu.Unlock()
-			n.retryDue(ctx)
+			n.retryDue(rctx)
 		case <-tick.C:
-			n.retryDue(ctx)
+			n.retryDue(rctx)
 		}
+	}
+}
+
+// ownAddrs is this machine's interface addresses, sorted and joined; "" when they can't be read (Android 11+ refuses).
+func ownAddrs() string {
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	out := make([]string, 0, len(as))
+	for _, a := range as {
+		out = append(out, a.String())
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+func (n *Node) anyWaiting() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.out.waiting) > 0
+}
+
+// round cancels the outbox's scheduled attempts on one network; next cancels them and starts a new round.
+type round struct{ cancel context.CancelFunc }
+
+func (r *round) next(parent context.Context) context.Context {
+	r.stop()
+	ctx, cancel := context.WithCancel(parent)
+	r.cancel = cancel
+	return ctx
+}
+
+func (r *round) stop() {
+	if r.cancel != nil {
+		r.cancel()
 	}
 }
 

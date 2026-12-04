@@ -31,6 +31,7 @@ export interface FileItem {
   mime: string;
   transfer?: string;
   image?: boolean; // the Go side checked it can be shown inline at mediaURL()
+  video?: boolean; // the Go side checked it can be played inline at mediaURL(), on a click
 }
 
 /** Where the webview loads a file item's picture (desktop.Service.Media). */

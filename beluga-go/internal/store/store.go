@@ -768,6 +768,13 @@ func (s *Store) AddInvite(ctx context.Context, inv *invite.Invite) error {
 	return s.saveInvitesLocked(ctx, time.Now())
 }
 
+// HasLiveInvite reports whether an invite made here can still be redeemed.
+func (s *Store) HasLiveInvite(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.invites, func(inv *invite.Invite) bool { return !inv.Expired(now) })
+}
+
 // Redeem consumes an unexpired invite with this secret. Every secret is compared in constant time.
 func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool, error) {
 	s.mu.Lock()
@@ -783,4 +790,21 @@ func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool,
 	}
 	s.invites = slices.Delete(s.invites, match, match+1)
 	return true, s.saveInvitesLocked(ctx, now)
+}
+
+// OnionKey is the key of this node's onion service ("ED25519-V3:..."), sealed like everything here, so its onion
+// address stays the same across restarts; "" before the first.
+func (s *Store) OnionKey(ctx context.Context) string {
+	var v struct{ Key string }
+	if err := s.loadKV(ctx, "onion", &v); err != nil {
+		return ""
+	}
+	return v.Key
+}
+
+// SetOnionKey keeps the onion service's key.
+func (s *Store) SetOnionKey(ctx context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveKVLocked(ctx, "onion", struct{ Key string }{key})
 }

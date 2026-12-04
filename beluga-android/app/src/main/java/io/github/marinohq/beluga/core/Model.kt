@@ -4,7 +4,15 @@ import org.json.JSONObject
 
 // The local API's JSON shapes (spec/local-api.md), as the app uses them.
 
-data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean, val unread: Int = 0) {
+data class Contact(
+    val short: String,
+    val name: String,
+    val verified: Boolean,
+    val online: Boolean,
+    val unread: Int = 0,
+    val portrait: String = "", // a drawn Balu the contact chose ("wave-3"), checked when drawn (Portraits.chosen)
+    val picture: String = "", // the hash of the contact's own picture (picture.get), or ""
+) {
     val display: String get() = name.trim().ifEmpty { short }
 
     companion object {
@@ -14,6 +22,8 @@ data class Contact(val short: String, val name: String, val verified: Boolean, v
             verified = o.optBoolean("verified"),
             online = o.optBoolean("online"),
             unread = o.optInt("unread"),
+            portrait = o.optString("portrait").take(18),
+            picture = Portraits.pictureHash(o.optString("picture")),
         )
     }
 }

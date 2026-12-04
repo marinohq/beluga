@@ -344,3 +344,6 @@ Beluga builds on these open-source projects and specifications:
 ## License
 
 Distributed under the [MIT License](LICENSE). Copyright (c) 2026 Marino and the Beluga authors.
+
+The release builds carry the Tor Project's `tor` program for the onion route, unchanged, under its own licences (BSD
+for tor and libevent, Apache 2.0 for OpenSSL); the texts come with it, in `tor/licenses/`.

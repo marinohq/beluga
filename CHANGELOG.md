@@ -8,10 +8,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
+  videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
+  picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
+  orientation. A photo that looks damaged isn't sent. The copies live in the node's data folder and go when you
+  remove the contact.
+- **Reach a contact on any network (Go):** when the tor program ships next to it, a node publishes a Tor onion service
+  and puts its address in invites and HINTS. A contact behind any router or carrier can then reach it, with nothing to
+  set up. Tor is tried last, after the direct and relayed routes, and two contacts that meet over Tor move to a direct
+  connection as soon as one works. `--onion=false` turns it off.
+- **Tor comes with the apps:** the release archives, the desktop packages and the Android app carry the Tor Project's
+  tor program for the onion route, downloaded at build time and checked against a SHA-256 pinned in the repo
+  (`beluga-go/tor/`), so nobody installs anything. Windows on ARM gets none: Tor doesn't build for it.
+- **Tor sleeps on phones when it isn't needed:** the Android app runs tor only while an invite is live or nothing else
+  reaches the phone (no public address, no contact's relay), and stops it ten minutes after that. Making an invite wakes
+  it and waits for it, a few seconds, so the invite always holds the onion address. Desktops and servers keep it running.
+- **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
+  show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
+  without the place and time it was recorded.
 - **Profile pictures:** choose one of the drawn Balus or a photo of your own as your picture. Contacts see it, and your new
   name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
   256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on
   pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
+- **Choose your picture on Android:** Settings offers the eight Balus in seven colours and **Use a photo** (the system
+  photo picker, no permission); contacts' own pictures and Balus show in the list and the chat.
 - **Choose your picture in the desktop app:** **Settings > You** offers the eight Balus in seven colours and **Use a
   photo…**; contacts' own pictures and Balus show in the list and the conversation, and change as soon as they do.
 - **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
@@ -44,6 +64,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **The website's fish, calf and bar:** scrolling back up turned the school of fish out of view instead of round (all
   but one fish vanished); Balu's calf was dragged along flat by the window and now swims after it; and the bar at the
   top is solid, so the page no longer shows through it while it scrolls.
+- **Messages written during a network cut go soon after it ends:** each message sent while a contact couldn't be reached
+  counted as a failed retry, so a few dozen of them pushed the next try out to 15 minutes. Only the outbox's own retries
+  back off now, and when a node's own addresses change (its network comes back, or it joins another) every contact
+  with waiting messages is tried again at once. Both nodes; found with the new partition test (`testbed/partition.sh`).
 - **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
   nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
 

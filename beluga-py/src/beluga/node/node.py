@@ -265,7 +265,7 @@ class Node:
         self.ident = load_identity(self.cfg.data_dir, self.cfg.passphrase)
         self.store = Store(self.cfg.data_dir)
         self.share = share.ShareConfig.load(self.cfg.data_dir)
-        self._outbox = Outbox(self._flush)
+        self._outbox = Outbox(self._flush, where=lambda: self.hints)
         self._sending_items: set[bytes] = set()  # file items with a transfer running
         self._file_locks: dict[bytes, asyncio.Lock] = {}  # one round of file retries per contact
         self.presence = Presence(self._presence_changed)
@@ -680,7 +680,7 @@ class Node:
         self._record(m)
         self.emit("chat.sent", message=m.public())
         if self._outbox.is_waiting(c.pub):
-            await self._flush(c.pub)
+            await self._flush(c.pub, by_user=True)
         else:
             seen = self._outbox.seen(c.pub)
             try:
@@ -705,8 +705,11 @@ class Node:
         finally:
             await stream.close()
 
-    async def _flush(self, pub: bytes) -> None:
-        """Send a contact's pending messages. Only one flush per contact runs at a time."""
+    async def _flush(self, pub: bytes, *, by_user: bool = False) -> None:
+        """Send a contact's pending messages. Only one flush per contact runs at a time. One the
+        user started by sending (`by_user`) that fails leaves the schedule as it is: messages
+        written during a network cut are not failed retries, and must not push the next one out
+        to MAX_BACKOFF (E15)."""
         async with self._outbox.lock(pub):
             seen = self._outbox.seen(pub)
             pending = [m for m in self._history.get(pub, []) if m.state == "pending"]
@@ -717,12 +720,11 @@ class Node:
                 return
             try:
                 await self._deliver(c, pending)
-            except _UNDELIVERED:
-                self._wait(pub, seen)
-                return
             except Exception as e:  # B4: keep the contact scheduled, whatever broke
-                log.warning("delivery failed unexpectedly: %s", type(e).__name__)
-                self._wait(pub, seen)
+                if not isinstance(e, _UNDELIVERED):
+                    log.warning("delivery failed unexpectedly: %s", type(e).__name__)
+                if not (by_user and self._outbox.is_waiting(pub)):
+                    self._wait(pub, seen)
                 return
             self._outbox.done(pub)
             self._outbox.spawn(self._retry_files(pub))  # messages first, then files
