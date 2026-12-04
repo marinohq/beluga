@@ -47,6 +47,22 @@
     box.style.colorScheme = isDark(roles.bg) ? "dark" : "light";
   });
 
+  // The preview stays on top while the choices scroll under it: what is scrolled to, or focused, stops below it.
+  $effect(() => {
+    const scroller = box?.closest<HTMLElement>(".dialog-body");
+    if (!box || !scroller || !window.ResizeObserver) return;
+    const preview = box;
+    const ro = new ResizeObserver(() => {
+      const sticky = getComputedStyle(preview).position === "sticky";
+      scroller.style.scrollPaddingTop = sticky ? `${preview.offsetHeight + 8}px` : "";
+    });
+    ro.observe(preview);
+    return () => {
+      ro.disconnect();
+      scroller.style.scrollPaddingTop = "";
+    };
+  });
+
   function set(role: Role, color: string) {
     if (isHex(color)) {
       delete typed[role];

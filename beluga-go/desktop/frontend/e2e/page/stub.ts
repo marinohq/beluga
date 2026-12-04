@@ -85,7 +85,7 @@ export const edit = async (short: string, id: string, text: string): Promise<Mes
 export const deleteForBoth = async (short: string, id: string): Promise<Message> => ({ ...shown(short, id), text: "", deleted: true });
 export const deleteHere = async (): Promise<void> => {};
 let receiptsOn = false;
-export const receipts = async (): Promise<{ on: boolean }> => { throw new Error("x" + receiptsOn); };
+export const receipts = async (): Promise<{ on: boolean }> => ({ on: receiptsOn });
 export const setReceipts = async (on: boolean): Promise<{ on: boolean }> => ({ on: (receiptsOn = on) });
 export function onEvent(fn: (e: NodeEvent) => void): () => void {
   listener = fn;

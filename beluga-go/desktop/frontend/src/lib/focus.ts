@@ -9,7 +9,7 @@ const binding = ".primary, .danger, [type=submit], [data-once]";
 
 const usable = (e: HTMLElement): boolean =>
   // visibility: hidden can't take focus either (a message's menu button until the pointer or the keyboard is there).
-  e.tabIndex >= 0 && !e.matches(":disabled") && (e.checkVisibility?.() ?? true) && !e.closest("[inert]");
+  e.tabIndex >= 0 && !e.matches(":disabled") && (e.checkVisibility?.({ checkVisibilityCSS: true }) ?? true) && !e.closest("[inert]");
 
 const middle = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2];
 
