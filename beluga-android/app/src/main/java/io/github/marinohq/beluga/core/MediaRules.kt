@@ -85,6 +85,68 @@ object MediaRules {
         }
     }
 
+    /** Video types played inline, on a tap. */
+    val playable = setOf("video/mp4", "video/webm", "video/3gpp")
+
+    /** Whether a file's first bytes are an MP4/3GP (ftyp box) or a WebM/Matroska (EBML) container. */
+    fun looksLikeVideo(head: ByteArray): Boolean =
+        (head.size >= 12 && String(head, 4, 4, Charsets.US_ASCII) == "ftyp") ||
+            (head.size >= 4 && head[0] == 0x1a.toByte() && head[1] == 0x45.toByte() && head[2] == 0xdf.toByte() && head[3] == 0xa3.toByte())
+
+    /**
+     * Blanks the metadata of an MP4/MOV/3GP file in place: every `udta` and `meta` box in `moov` and in its tracks becomes
+     * a `free` box of the same size, full of zeros. That is where phones put the place and time a video was recorded
+     * (©xyz, the QuickTime location key) and the camera model. Sizes and offsets don't change, so the video still plays.
+     * Returns how many boxes were blanked; a file that isn't one of these containers is left as it is.
+     */
+    fun scrubMp4(f: java.io.RandomAccessFile): Int {
+        val len = f.length()
+        if (len < 8) return 0
+        var blanked = 0
+
+        fun header(at: Long, end: Long): Pair<Long, String>? { // box size and type, or null at a bad box
+            if (at + 8 > end) return null
+            f.seek(at)
+            var size = f.readInt().toLong() and 0xffffffffL
+            val type = ByteArray(4).also { f.readFully(it) }.toString(Charsets.ISO_8859_1)
+            if (size == 1L) { if (at + 16 > end) return null; size = f.readLong() }
+            if (size == 0L) size = end - at
+            return if (size < 8 || at + size > end) null else size to type
+        }
+
+        fun blank(at: Long, size: Long) {
+            f.seek(at + 4)
+            f.write("free".toByteArray(Charsets.ISO_8859_1))
+            val zeros = ByteArray(64 shl 10)
+            var pos = at + 8
+            if ((f.readIntAt(at)) == 1) pos += 8 // a 64-bit size stays as it is
+            f.seek(pos)
+            var left = at + size - pos
+            while (left > 0) { val n = minOf(left, zeros.size.toLong()).toInt(); f.write(zeros, 0, n); left -= n }
+            blanked++
+        }
+
+        fun walk(from: Long, end: Long, depth: Int) {
+            var at = from
+            var count = 0
+            while (at < end && count++ < 10_000) {
+                val (size, type) = header(at, end) ?: return
+                when {
+                    depth > 0 && (type == "udta" || type == "meta") -> blank(at, size)
+                    depth == 0 && type == "moov" || depth == 1 && type == "trak" -> walk(at + 8, at + size, depth + 1)
+                }
+                at += size
+            }
+        }
+
+        f.seek(4)
+        if (ByteArray(4).also { f.readFully(it) }.toString(Charsets.ISO_8859_1) != "ftyp") return 0
+        walk(0, len, 0)
+        return blanked
+    }
+
+    private fun java.io.RandomAccessFile.readIntAt(at: Long): Int { seek(at); return readInt() }
+
     /** Copies at most [limit] bytes of [input]; a bigger one is refused, whatever its provider said. */
     fun copyAtMost(input: InputStream, out: OutputStream, limit: Long) {
         val buf = ByteArray(64 shl 10)

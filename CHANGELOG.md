@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
+  show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
+  without the place and time it was recorded.
 - **Profile pictures:** choose one of the drawn Balus or a photo of your own as your picture. Contacts see it, and your new
   name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
   256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on

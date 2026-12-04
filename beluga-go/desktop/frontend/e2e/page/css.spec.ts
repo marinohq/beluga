@@ -90,3 +90,20 @@ test("narrow windows and large text", async ({ page }) => {
     await expect(page.getByRole("heading", { name })).toBeVisible();
   });
 });
+
+test("a video plays where it is, and nothing is fetched before the play button", async ({ page }) => {
+  const asked: string[] = [];
+  await page.route("**/media/**", (r) => {
+    asked.push(r.request().url());
+    return r.fulfill({ status: 404 });
+  });
+  await chat(page);
+  await emit(page, { type: "chat.message", short: bob.short, message: msg({ text: "", file: { name: "clip.mp4", size: 4_000_000, mime: "video/mp4", video: true }, sent_at_ms: Date.now() }) });
+  const v = page.locator("video.vid");
+  await expect(v).toHaveAttribute("preload", "none");
+  await expect(v).toHaveAttribute("aria-label", /Video clip\.mp4, 3\.8 MiB/);
+  expect(await v.evaluate((e) => (e as HTMLVideoElement).autoplay || !(e as HTMLVideoElement).paused)).toBe(false);
+  await page.waitForTimeout(300);
+  expect(asked).toEqual([]);
+  await page.screenshot({ path: "test-results/page/video.png" });
+});

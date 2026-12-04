@@ -39,6 +39,18 @@ object Media {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    private fun head(f: File): ByteArray = ByteArray(12).also { b -> runCatching { f.inputStream().use { it.read(b) } } }
+
+    /** Whether a file item can be played inline: a video type by name and by its first bytes. Background thread. */
+    fun canPlay(f: FileItem): Boolean {
+        if (f.mime !in MediaRules.playable || f.size <= 0 || f.path.isEmpty()) return false
+        val file = File(f.path)
+        if (!file.isFile) return false
+        val head = ByteArray(12)
+        val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        return n == head.size && MediaRules.looksLikeVideo(head)
+    }
+
     fun canPreview(f: FileItem): Boolean = f.mime in previewable && f.size in 1..MAX_PREVIEW_BYTES && f.path.isNotEmpty()
 
     fun safeName(raw: String?): String = MediaRules.safeName(raw)
@@ -100,6 +112,8 @@ object Media {
                 raw.delete()
                 return out
             }
+            // A video goes without the place and time it was recorded (MediaRules.scrubMp4): this is our own copy.
+            if (head(raw).let { MediaRules.looksLikeVideo(it) }) java.io.RandomAccessFile(raw, "rw").use { MediaRules.scrubMp4(it) }
             val out = File(dir, safeName(name))
             if (!raw.renameTo(out)) throw BelugaError("That file could not be prepared.")
             return out

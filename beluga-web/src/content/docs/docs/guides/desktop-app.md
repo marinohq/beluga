@@ -45,7 +45,8 @@ they come back.
 
 ## Files
 
-Drop a file on the conversation, or use the paper clip. Pictures show in the conversation. Files up to 25 MiB arrive on
+Drop a file on the conversation, or use the paper clip. Pictures show in the conversation, and videos (MP4, WebM) play
+there when you press play: nothing of them is loaded before. Files up to 25 MiB arrive on
 their own; for a bigger one you choose **Accept** or **Decline**. A program asks you to look twice: open it only if you
 expected it.
 
