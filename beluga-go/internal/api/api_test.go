@@ -212,6 +212,78 @@ func TestRetryFileGoneCode(t *testing.T) {
 	}
 }
 
+// The conversation log's methods (chat 0.3.0): replies, stickers, reactions, edits, delete for both, receipts.
+func TestConversationLogMethods(t *testing.T) {
+	t.Parallel()
+	_, sockA := start(t)
+	_, sockB := start(t)
+	ca, cb := dial(t, sockA), dial(t, sockB)
+	var inv struct{ URI string }
+	if err := ca.Call("invite.create", nil, &inv); err != nil {
+		t.Fatal(err)
+	}
+	if err := cb.Call("contact.add", map[string]any{"uri": inv.URI, "name": "alice"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := cb.Call("chat.send", map[string]any{"contact": "alice", "text": "hi"}, &m); err != nil {
+		t.Fatal(err)
+	}
+	id := m["id"].(string)
+	var reply map[string]any
+	if err := cb.Call("chat.send", map[string]any{"contact": "alice", "text": "me again", "reply_to": id}, &reply); err != nil ||
+		reply["reply_to"] != id {
+		t.Fatalf("reply: %v %v", reply, err)
+	}
+	var st map[string]any
+	if err := cb.Call("chat.send", map[string]any{"contact": "alice", "sticker": map[string]any{"pack": 0, "index": 2}}, &st); err != nil ||
+		st["sticker"] == nil {
+		t.Fatalf("sticker: %v %v", st, err)
+	}
+	for name, params := range map[string]map[string]any{
+		"text and sticker":     {"contact": "alice", "text": "x", "sticker": map[string]any{"pack": 0, "index": 0}},
+		"neither":              {"contact": "alice"},
+		"sticker without pack": {"contact": "alice", "sticker": map[string]any{"index": 0}},
+		"bad reply_to":         {"contact": "alice", "text": "x", "reply_to": "abcd"},
+		"unknown reply_to":     {"contact": "alice", "text": "x", "reply_to": strings.Repeat("ab", 16)},
+	} {
+		if err := cb.Call("chat.send", params, nil); err == nil {
+			t.Errorf("chat.send with %s succeeded", name)
+		}
+	}
+	var r map[string]any
+	if err := cb.Call("chat.react", map[string]any{"contact": "alice", "id": id, "emoji": "🐋"}, &r); err != nil ||
+		r["reactions"].(map[string]any)["mine"] != "🐋" {
+		t.Fatalf("react: %v %v", r, err)
+	}
+	if err := cb.Call("chat.react", map[string]any{"contact": "alice", "id": id}, nil); err == nil {
+		t.Error("chat.react without emoji succeeded")
+	}
+	var e map[string]any
+	if err := cb.Call("chat.edit", map[string]any{"contact": "alice", "id": id, "text": "hello"}, &e); err != nil ||
+		e["edited"] != true || e["text"] != "hello" {
+		t.Fatalf("edit: %v %v", e, err)
+	}
+	if err := cb.Call("chat.delete", map[string]any{"contact": "alice", "id": id, "for": "everyone"}, nil); err == nil {
+		t.Error(`chat.delete for "everyone" succeeded`)
+	}
+	var d map[string]any
+	if err := cb.Call("chat.delete", map[string]any{"contact": "alice", "id": id, "for": "both"}, &d); err != nil ||
+		d["deleted"] != true {
+		t.Fatalf("delete for both: %v %v", d, err)
+	}
+	var rc map[string]any
+	if err := cb.Call("receipts.get", nil, &rc); err != nil || rc["on"] != false {
+		t.Fatalf("receipts are not off by default: %v %v", rc, err)
+	}
+	if err := cb.Call("receipts.set", map[string]any{"on": true}, &rc); err != nil || rc["on"] != true {
+		t.Fatalf("receipts.set: %v %v", rc, err)
+	}
+	if err := cb.Call("receipts.set", nil, nil); err == nil {
+		t.Error("receipts.set without on succeeded")
+	}
+}
+
 // profile.picture sets a portrait or a picture from a file; node.info and picture.get show it.
 func TestProfilePicture(t *testing.T) {
 	_, sock := start(t)

@@ -304,7 +304,7 @@ func sendShared(rw io.ReadWriter, root, path, name string, progress Progress) (*
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return nil, &ShareFailed{wire.ShareNotFound}
 	}
-	return sendOpen(rw, f, name, progress)
+	return sendOpen(rw, f, nil, name, progress)
 }
 
 func ask(rw io.ReadWriter, req wire.Body) (wire.Body, error) {
