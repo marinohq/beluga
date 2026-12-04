@@ -298,6 +298,10 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
       - id: push
         uses: docker/build-push-action@v6
+        env:
+          # The build record it would upload as an artifact (*.dockerbuild) can't be unpacked by download-artifact,
+          # so github-release, which downloads every artifact of the run, failed on it.
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}

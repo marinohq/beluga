@@ -6,15 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
+  other networks can reach you without a firewall question on first start.
+- **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
+  a contact, and dials it from its IPv6 listener, so two contacts with IPv6 connect directly more often.
+- **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
+  its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
+  hardware address are never announced.
+- **Contacts reach you over IPv6:** the Go node listens on IPv6 as well as IPv4, and invites list a public IPv6 address
+  right after a public IPv4 one. Phones on mobile data and many homes have a public IPv6 address but no public IPv4
+  one, so more people on different networks connect directly, with nothing to set up.
+
 ### Changed
 
 - **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
   start beside it. On Windows a release is a single `.exe`, or an installer.
 
-### Added
+### Security
 
-- **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
-  other networks can reach you without a firewall question on first start.
+- **IPv6 addresses built from the network card's hardware address are never shared:** they would name the device on
+  every network it joins. Invites and announcements use the system's private IPv6 addresses instead.
 
 ## [0.1.0-alpha.2] - 2026-12-02
 

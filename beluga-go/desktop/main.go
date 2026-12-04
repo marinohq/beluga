@@ -257,16 +257,10 @@ func (b *Beluga) close() {
 	}
 }
 
-// Unlock starts the node with the user's passphrase after Info said "key_missing", and returns the new Info. An error
-// means that the passphrase doesn't open the data, or that the node didn't start; nothing was changed.
-func (b *Beluga) Unlock(passphrase string) (desktop.Info, error) {
-	if err := b.connect(passphrase); err != nil {
-		if errors.Is(err, client.ErrKey) {
-			return desktop.Info{}, errors.New("that passphrase doesn't open your data")
-		}
-		return desktop.Info{}, err
-	}
-	return b.svc.Info()
+// Unlock starts the node with the user's passphrase after Info said "key_missing". Nothing changes when it fails;
+// Locked says the passphrase was wrong.
+func (b *Beluga) Unlock(passphrase string) desktop.UnlockResult {
+	return desktop.Unlocked(b.connect(passphrase))
 }
 
 // Protect encrypts this computer's data: with a key in the system keyring, or with a passphrase.

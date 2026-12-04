@@ -173,7 +173,7 @@ test("executable offers warn, and failed transfers can be dismissed", async ({ p
   await failed.getByRole("button", { name: "Dismiss movie.mkv" }).press("Enter");
   await expect(failed).toHaveCount(0);
   await page.waitForTimeout(100);
-  expect(await at_(page)).not.toBe("BODY");
+  await expect.poll(() => at_(page)).not.toBe("BODY"); // the keyboard moves a frame later
 });
 
 test("an offer pushed under the pointer by the next one is not taken (round 3 review)", async ({ page }) => {
