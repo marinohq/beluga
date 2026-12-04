@@ -161,7 +161,7 @@ func TestUnlocked(t *testing.T) {
 	if r := Unlocked(fmt.Errorf("start: %w", client.ErrKey)); r.OK || !r.Locked {
 		t.Fatalf("%+v", r)
 	}
-	if r := Unlocked(errors.New("the node didn't start‮")); r.OK || r.Locked || r.Message != "the node didn't start" {
+	if r := Unlocked(errors.New("the node didn't start" + string(rune(0x202e)))); r.OK || r.Locked || r.Message != "the node didn't start" {
 		t.Fatalf("%+v", r)
 	}
 }
