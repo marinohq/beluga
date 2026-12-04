@@ -303,9 +303,11 @@ const faqGroups = [
                 style="translate: calc(var(--px, -0.6) * var(--fx, 1) * 1px) calc(var(--py, 0) * 1px); transition: translate 180ms ease-out"></circle>
             </g>
           </defs>
-          <use href="#fish" x="0" y="30"></use><use href="#fish" x="40" y="10"></use><use href="#fish" x="46" y="52"></use>
-          <use href="#fish" x="86" y="30"></use><use href="#fish" x="96" y="74"></use><use href="#fish" x="130" y="12"></use>
-          <use href="#fish" x="140" y="50"></use><use href="#fish" x="186" y="34"></use><use href="#fish" x="200" y="80"></use>
+          <!-- Placed by a group, so each fish turns about its own middle in every browser (Firefox leaves a <use>'s x and y
+               out of its fill-box and turned the fish out of view) -->
+          <g transform="translate(0 30)"><use href="#fish"></use></g><g transform="translate(40 10)"><use href="#fish"></use></g><g transform="translate(46 52)"><use href="#fish"></use></g>
+          <g transform="translate(86 30)"><use href="#fish"></use></g><g transform="translate(96 74)"><use href="#fish"></use></g><g transform="translate(130 12)"><use href="#fish"></use></g>
+          <g transform="translate(140 50)"><use href="#fish"></use></g><g transform="translate(186 34)"><use href="#fish"></use></g><g transform="translate(200 80)"><use href="#fish"></use></g>
         </svg>
         <div class="problem-copy">
           <h2>Most chat apps put a company in the middle</h2>

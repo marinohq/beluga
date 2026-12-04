@@ -104,11 +104,49 @@ async def listen(addr: str, handler: Callable[[TcpConn], Awaitable[None]]) -> as
 
     # SO_REUSEPORT: the node also dials from this port (relay attach, hole punching), so the NAT
     # maps those connections to the public port that contacts are told to punch to.
+    if host in {"0.0.0.0", ""} and port != 0:  # noqa: S104 - comparing, not binding
+        # Every IPv4 address and every IPv6 one, on the same port (asyncio makes IPv6 sockets
+        # IPv6-only). Many phones and homes have a public IPv6 address but no public IPv4 one.
+        # A host without IPv6 listens on IPv4 alone.
+        with contextlib.suppress(OSError):
+            return await asyncio.start_server(on_conn, ["0.0.0.0", "::"], port, reuse_port=True)  # noqa: S104
     return await asyncio.start_server(on_conn, host, port, reuse_port=True)
+
+
+def listens_v6(server: asyncio.Server) -> bool:
+    return any(s.family == socket.AF_INET6 for s in server.sockets)
 
 
 def bound_port(server: asyncio.Server) -> int:
     return int(server.sockets[0].getsockname()[1])
+
+
+def from_mac(ip: ipaddress.IPv6Address) -> bool:
+    """Whether an IPv6 interface ID is built from the MAC address (EUI-64: ff:fe in its middle).
+    Such an address names the device on every network, so it is never announced."""
+    b = ip.packed
+    return b[11] == 0xFF and b[12] == 0xFE
+
+
+def public_ipv6(ip: str) -> bool:
+    """A global IPv6 address that may go in hints: not local, not unique-local, not from the MAC."""
+    try:
+        a = ipaddress.IPv6Address(ip)
+    except ValueError:
+        return False
+    return a.is_global and not a.ipv4_mapped and not from_mac(a)
+
+
+def primary_ip6() -> str | None:
+    """The global IPv6 address this host would use to reach the internet (with RFC 4941 the
+    temporary one), or None. UDP connect() sends no packets."""
+    with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("2001:4860::1", 9))  # any global address: only the route lookup matters
+            ip = str(s.getsockname()[0]).split("%")[0]
+        except OSError:
+            return None
+    return ip if public_ipv6(ip) else None
 
 
 def primary_ip() -> str:

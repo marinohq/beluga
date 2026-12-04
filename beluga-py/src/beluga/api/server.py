@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -222,6 +223,21 @@ async def _profile_set(node: Node, p: dict[str, Any]) -> Any:
     return {"name": node.set_name(_text("name", name))}
 
 
+async def _profile_picture(node: Node, p: dict[str, Any]) -> Any:
+    portrait, path = p.get("portrait"), p.get("path")
+    if (portrait is None) == (path is None):
+        raise RpcError(INVALID_PARAMS, "expected portrait or path")
+    if path is not None:
+        raise RpcError(INVALID_PARAMS, "this node makes no pictures from photos: choose a portrait")
+    if not isinstance(portrait, str):
+        raise RpcError(INVALID_PARAMS, "portrait: expected a string")
+    return node.set_portrait(portrait)
+
+
+async def _picture_get(node: Node, p: dict[str, Any]) -> Any:
+    return {"data": base64.b64encode(node.picture(_str(p, "picture"))).decode()}
+
+
 async def _file_accept(node: Node, p: dict[str, Any]) -> Any:
     accept = p.get("accept")
     if not isinstance(accept, bool):
@@ -293,6 +309,8 @@ METHODS: dict[str, Handler] = {
     "file.retry": _file_retry,
     "file.accept": _file_accept,
     "profile.set": _profile_set,
+    "profile.picture": _profile_picture,
+    "picture.get": _picture_get,
     "share.set": _share_set,
     "share.allow": _share_allow,
     "share.status": _share_status,

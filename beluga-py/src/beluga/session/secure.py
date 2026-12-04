@@ -43,10 +43,19 @@ PROTO_CONTACT = "/beluga/contact/0.2.0"
 PROTO_CHAT = "/beluga/chat/0.2.0"
 PROTO_CHAT_LOG = "/beluga/chat/0.3.0"  # the conversation log (app-protocol §5.5)
 PROTO_FILEX = "/beluga/filex/0.2.0"
+PROTO_PROFILE = "/beluga/profile/0.1.0"
 PROTO_RELAY = "/beluga/relay/0.1.0"  # Python-only contact relay (spec/py-transport.md)
 PROTO_PUNCH = "/beluga/punch/0.1.0"  # Python-only hole punching over the relay
 PROTOCOLS = frozenset(
-    {PROTO_CONTACT, PROTO_CHAT, PROTO_CHAT_LOG, PROTO_FILEX, PROTO_RELAY, PROTO_PUNCH}
+    {
+        PROTO_CONTACT,
+        PROTO_CHAT,
+        PROTO_CHAT_LOG,
+        PROTO_FILEX,
+        PROTO_PROFILE,
+        PROTO_RELAY,
+        PROTO_PUNCH,
+    }
 )
 
 
