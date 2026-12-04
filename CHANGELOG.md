@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
+  its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
+  hardware address are never announced.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

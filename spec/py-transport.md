@@ -2,6 +2,13 @@
 
 The raw-socket stack used by the prototype (ADR 0004). Go uses go-libp2p instead.
 
+## Addresses
+- TCP hints are `host:port`, `[v6]:port` for IPv6, and always an IP address (names are never looked up).
+- Listening on the wildcard (`0.0.0.0:<port>`, the default) means every IPv4 and every IPv6 address on that port. The
+  node announces its main IPv4 address and, when it has one, the global IPv6 address it uses to reach the internet
+  (with temporary addresses, the temporary one). Never one built from the MAC address (EUI-64), a unique-local one or
+  a link-local one.
+
 ## Handshake
 - First contact: `Noise_XX_25519_ChaChaPoly_BLAKE2s`. Known contact: `Noise_IK_25519_ChaChaPoly_BLAKE2s`.
   Implemented in `beluga-py/src/beluga/crypto/noise.py` and checked against the public cacophony vectors.
