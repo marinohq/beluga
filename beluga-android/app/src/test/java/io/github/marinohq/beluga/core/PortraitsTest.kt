@@ -26,4 +26,19 @@ class PortraitsTest {
             assertEquals(pose, Regex("<path ").findAll(svg).count(), Portraits.shapes(svg).size)
         }
     }
+
+    @Test
+    fun chosenPortraitsAreOnlyOnesThisAppDraws() {
+        assertEquals(Portraits.Pick("swim", portraits.tints[2]), portraits.chosen("swim-2"))
+        for (bad in listOf("dragon-1", "swim-9", "swim", "../x-1", "Swim-1", "", "swim-22")) assertEquals(bad, null, portraits.chosen(bad))
+        assertEquals(portraits.of("aaaa0000aaaa0000"), portraits.face("aaaa0000aaaa0000", "dragon-1"))
+        assertEquals(Portraits.Pick("party", portraits.tints[4]), portraits.face("aaaa0000aaaa0000", "party-4"))
+    }
+
+    @Test
+    fun pictureHashesAreHexOnly() {
+        val ok = "ab".repeat(32)
+        assertEquals(ok, Portraits.pictureHash(ok))
+        for (bad in listOf("AB".repeat(32), "ab".repeat(31), "../../etc/passwd", "zz".repeat(32), "")) assertEquals(bad, "", Portraits.pictureHash(bad))
+    }
 }

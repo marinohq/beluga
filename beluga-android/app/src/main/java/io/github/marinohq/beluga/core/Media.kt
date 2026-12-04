@@ -109,6 +109,50 @@ object Media {
         }
     }
 
+    /** The longest side of a photo handed to the node for a profile picture, which makes it 256×256 itself. */
+    private const val PROFILE_EDGE = 1024
+
+    /**
+     * Turns the photo the user picked into a JPEG the node can make a profile picture from (it reads JPEG, PNG and GIF;
+     * phones often take HEIF). Decoded here with the same bounds as any picture, upright, at most [PROFILE_EDGE] on its
+     * long side; the re-encode drops its metadata. Returns the temporary file; the caller deletes it. Background thread.
+     */
+    fun prepareProfilePhoto(context: Context, uri: Uri): File {
+        val dir = File(context.cacheDir, "profile").apply { deleteRecursively(); mkdirs() }
+        val raw = File(dir, ".copy")
+        try {
+            (context.contentResolver.openInputStream(uri) ?: throw BelugaError("That picture could not be read.")).use { input ->
+                raw.outputStream().use { out -> MediaRules.copyAtMost(input, out, MAX_PREVIEW_BYTES) }
+            }
+            val bitmap = decodeUncached(raw.path, PROFILE_EDGE, photos) ?: throw BelugaError("Use a photo: JPEG, PNG, HEIF or WebP.")
+            val out = File(dir, "picture.jpg")
+            out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            bitmap.recycle()
+            return out
+        } finally {
+            raw.delete()
+        }
+    }
+
+    /** A received profile picture (at most 64 KiB, 512×512, already checked by the node) as a bitmap, or null. */
+    fun profilePicture(data: ByteArray): Bitmap? {
+        if (data.isEmpty() || data.size > 64 * 1024) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512 || bounds.outMimeType !in previewable) return null
+        return BitmapFactory.decodeByteArray(data, 0, data.size)
+    }
+
+    private fun decodeUncached(path: String, edge: Int, types: Set<String>): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS) return null
+        if (bounds.outMimeType !in types) return null
+        val rotation = runCatching { orientation(ExifInterface(path)) }.getOrDefault(0)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample(bounds.outWidth, bounds.outHeight, edge) }
+        return fit(BitmapFactory.decodeFile(path, opts) ?: return null, edge, rotation)
+    }
+
     /** The picture type of a file from its bytes: what BitmapFactory recognises, plus HEIF by its brand. */
     fun sniff(f: File): String? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

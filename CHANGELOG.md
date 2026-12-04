@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
   256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on
   pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
+- **Choose your picture on Android:** Settings offers the eight Balus in seven colours and **Use a photo** (the system
+  photo picker, no permission); contacts' own pictures and Balus show in the list and the chat.
 
 ## [0.1.0-alpha.2] - 2026-12-02
 
