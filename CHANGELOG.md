@@ -41,6 +41,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The website's fish, calf and bar:** scrolling back up turned the school of fish out of view instead of round (all
+  but one fish vanished); Balu's calf was dragged along flat by the window and now swims after it; and the bar at the
+  top is solid, so the page no longer shows through it while it scrolls.
 - **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
   nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
 
