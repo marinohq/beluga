@@ -131,3 +131,55 @@ async def test_a_refused_attach_leaves_the_ports_free(tmp_path: Path) -> None:
     finally:
         await a.close()
         await c.close()
+
+
+def _has_ipv6_loopback() -> bool:
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback here")
+async def test_dial_from_over_ipv6() -> None:
+    """A punch dial to an IPv6 address leaves from the IPv6 listener's own port, which it shares
+    with that listener (SO_REUSEPORT): the contact's firewall sees the address it was told."""
+    seen: list[str] = []
+
+    async def on_conn(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        peer = w.get_extra_info("peername")
+        seen.append(f"[{peer[0]}]:{peer[1]}")
+        w.close()
+
+    target = await asyncio.start_server(on_conn, "::1", 0, reuse_port=True)
+    ours = await asyncio.start_server(on_conn, "::1", 0, reuse_port=True)
+    port = ours.sockets[0].getsockname()[1]
+    try:
+        conn = await punch.dial_from(f"[::1]:{target.sockets[0].getsockname()[1]}", port, 2.0)
+        await conn.close()
+        for _ in range(50):
+            if seen:
+                break
+            await asyncio.sleep(0.02)
+        assert seen == [f"[::1]:{port}"]
+    finally:
+        for s in (target, ours):
+            s.close()
+            await s.wait_closed()
+
+
+async def test_punch_addrs_put_public_ipv6_first(tmp_path: Path, monkeypatch: Any) -> None:
+    """A public IPv6 hint is offered for a punch even when the relays saw an IPv4 address, and
+    first; a unique-local one is not."""
+    n = await _node(tmp_path / "n")
+    try:
+        v6 = "[2a01:4f8:c17:1234::5]:7400"
+        hints = ["192.0.2.7:7400", "[fd00::1]:7400", v6, "relay:x"]
+        monkeypatch.setattr(type(n), "hints", property(lambda _self: hints))
+        assert n._punch_addrs() == [v6, "192.0.2.7:7400", "[fd00::1]:7400"]
+    finally:
+        await n.close()

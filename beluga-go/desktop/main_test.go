@@ -89,3 +89,19 @@ func TestWindowColourUsesChosenTheme(t *testing.T) {
 		t.Fatalf("fallback light: got %+v, want %+v", got, want)
 	}
 }
+
+// The app runs the node in its own binary: "node" goes to the daemon, with belugad's flags, and nothing else does.
+func TestNodeMode(t *testing.T) {
+	if _, ok := nodeMode(nil); ok {
+		t.Fatal("no arguments: the app, not the node")
+	}
+	if _, ok := nodeMode([]string{"--data", "x"}); ok {
+		t.Fatal("app flags: the app, not the node")
+	}
+	if code, ok := nodeMode([]string{"node", "--help"}); !ok || code != 0 {
+		t.Fatalf("node --help: code %d ok %v", code, ok)
+	}
+	if code, ok := nodeMode([]string{"node", "--no-such-flag"}); !ok || code == 0 {
+		t.Fatalf("node with a bad flag: code %d ok %v", code, ok)
+	}
+}

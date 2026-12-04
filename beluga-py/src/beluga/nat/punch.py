@@ -62,14 +62,20 @@ def parse_sync(env: Envelope) -> None:
 
 async def dial_from(addr: str, local_port: int, budget: float) -> TcpConn:
     """Connect to addr from local_port (shared with the listener through SO_REUSEPORT), so the
-    NAT maps this connection to the same public port the relay saw."""
+    NAT maps this connection to the same public port the relay saw. Over IPv6 there is usually no
+    NAT, only a stateful firewall: the outgoing SYN opens it for the contact's."""
     host, port = split_ip_addr(addr)
     loop = asyncio.get_running_loop()
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    v6 = ":" in host
+    sock = socket.socket(socket.AF_INET6 if v6 else socket.AF_INET, socket.SOCK_STREAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-        sock.bind(("0.0.0.0", local_port))  # noqa: S104 - the listen port on every interface
+        if v6:  # the IPv6 listener is IPv6-only (asyncio sets it), so this socket is too
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            sock.bind(("::", local_port))
+        else:
+            sock.bind(("0.0.0.0", local_port))  # noqa: S104 - the listen port on every interface
         sock.setblocking(False)
         async with asyncio.timeout(budget):
             await loop.sock_connect(sock, (host, port))
