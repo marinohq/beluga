@@ -51,6 +51,8 @@ class ModelTest {
         assertEquals(Actions(reply = true, react = true, edit = true, deleteBoth = true), actionsFor(out("a")))
         assertEquals(Actions(reply = true, react = true, edit = false, deleteBoth = false), actionsFor(out("a") { copy(outgoing = false) }))
         assertEquals(false, actionsFor(out("a") { copy(sticker = true) }).edit)
+        val file = out("a") { copy(file = FileItem("map.png", 1, "image/png", "", "t")) }
+        assertEquals(Actions(reply = true, react = true, edit = false, deleteBoth = true), actionsFor(file))
         assertEquals(Actions(false, false, false, false), actionsFor(out("a") { copy(deleted = true) }))
         assertEquals(Actions(reply = true, react = false, edit = false, deleteBoth = false), actionsFor(out("a"), tooOld = true))
     }

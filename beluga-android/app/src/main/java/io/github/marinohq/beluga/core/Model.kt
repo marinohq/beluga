@@ -87,7 +87,7 @@ data class Actions(val reply: Boolean, val react: Boolean, val edit: Boolean, va
 fun actionsFor(m: Message, tooOld: Boolean = false): Actions {
     val live = !m.deleted && m.state != "sending"
     return Actions(
-        reply = live && m.file == null,
+        reply = live,
         react = live && !tooOld,
         edit = live && !tooOld && m.outgoing && m.file == null && !m.sticker,
         deleteBoth = live && !tooOld && m.outgoing,
