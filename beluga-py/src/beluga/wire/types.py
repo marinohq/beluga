@@ -12,7 +12,7 @@ class MsgType(IntEnum):
     CHAT_MSG = 10
     CHAT_ACK = 11
     HINTS = 12
-    # Chat 0.3.0, the conversation log (spec §5.5). CHAT_MSG (10) is 0.2.0's message.
+    # Chat 0.3.0, the conversation log (spec §5.6). CHAT_MSG (10) is 0.2.0's message.
     TEXT = 13
     REACT = 14
     EDIT = 15
@@ -30,3 +30,6 @@ class MsgType(IntEnum):
     SHARE_ENTRIES = 33
     SHARE_READ = 34
     SHARE_ERROR = 35
+    PROFILE = 40
+    PICTURE_GET = 41
+    PICTURE = 42

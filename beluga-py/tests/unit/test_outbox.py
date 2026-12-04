@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from beluga.node import Config, Node
+from beluga.node.outbox import FIRST_BACKOFF
 
 
 async def _node(path: Path) -> Node:
@@ -107,3 +109,23 @@ async def test_unexpected_send_error_still_retries(
     finally:
         await alice.close()
         await bob.close()
+
+
+async def test_sends_during_a_cut_keep_the_schedule(tmp_path: Path) -> None:
+    """Messages written while a contact can't be reached don't push the next retry out: only
+    scheduled retries back off (E15, testbed/partition.sh)."""
+    alice, bob = await _node(tmp_path / "a"), await _node(tmp_path / "b")
+    try:
+        await bob.add_contact(alice.create_invite(), name="alice")
+        await bob.close()
+        pub = bob.ident.public_key
+        for i in range(6):
+            m = await alice.send_chat(bob.ident.short, f"during the cut {i}")
+            assert m.state == "pending"
+        ob = alice._outbox
+        assert ob._backoff[pub] == FIRST_BACKOFF
+        assert ob._waiting[pub] - time.monotonic() <= FIRST_BACKOFF
+        ob.retry_all()  # this node's addresses changed: everyone waiting is due now
+        assert ob._waiting[pub] == 0.0
+    finally:
+        await alice.close()
