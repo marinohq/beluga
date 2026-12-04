@@ -60,6 +60,11 @@ func (p *presence) record(pid peer.ID, short string, connected func() bool) {
 	if !known || prev != now {
 		p.n.events.emit("contact.presence", Event{"contact": short, "online": now})
 	}
+	if !now { // the next connection gets the profile again: the contact may have lost it (a new install)
+		p.n.mu.Lock()
+		delete(p.n.toldProfile, pid)
+		p.n.mu.Unlock()
+	}
 }
 
 func (p *presence) Connected(_ network.Network, c network.Conn)    { go p.update(c.RemotePeer()) }

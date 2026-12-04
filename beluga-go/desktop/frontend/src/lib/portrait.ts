@@ -19,3 +19,23 @@ export function portrait(short: string): Portrait {
   const pose = data.poses[(h & 0xffff) % data.poses.length];
   return { pose, tint: data.tints[(h >>> 16) % data.tints.length], url: urls[pose] };
 }
+
+/** The poses and colours a user may choose for their own picture (app-protocol §5.5 `portrait`). */
+export const poses: readonly string[] = data.poses;
+export const tints: readonly string[] = data.tints;
+
+/** A drawn Balu by its protocol id, "<pose>-<tint index>", or null for one this app doesn't draw. */
+export function chosen(id: string): Portrait | null {
+  const m = /^([a-z]{1,16})-([0-9])$/.exec(id);
+  if (!m || !urls[m[1]] || !poses.includes(m[1])) return null;
+  const tint = tints[Number(m[2])];
+  return tint ? { pose: m[1], tint, url: urls[m[1]] } : null;
+}
+
+/** What someone looks like: their own picture, else the Balu they chose, else the one drawn from their ID. */
+export type Face = ({ kind: "balu" } & Portrait) | { kind: "picture"; url: string };
+
+export function face(short: string, portraitId = "", picture = ""): Face {
+  if (/^[0-9a-f]{64}$/.test(picture)) return { kind: "picture", url: `/media/picture/${picture}` };
+  return { kind: "balu", ...(chosen(portraitId) ?? portrait(short)) };
+}

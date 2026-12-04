@@ -39,7 +39,7 @@
           aria-current={c.short === selected ? "true" : undefined}
           onclick={() => onselect(c.short)}
         >
-          <Portrait short={c.short} online={c.online} />
+          <Portrait short={c.short} online={c.online} portrait={c.portrait} picture={c.picture} />
           <span class="cname" dir="auto">{displayName(c)}{#if c.verified}<span class="tick" aria-hidden="true">✓</span>{/if}</span>
           <span class="sr">{c.verified ? ", verified" : ""}, {c.online ? "online" : "offline"}{n ? `, ${n} unread` : ""}</span>
           {#if n}<span class="badge" aria-hidden="true">{n}</span>{/if}

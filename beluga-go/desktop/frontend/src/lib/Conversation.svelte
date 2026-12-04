@@ -229,7 +229,7 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
-    <Portrait short={contact.short} online={contact.online} />
+    <Portrait short={contact.short} online={contact.online} portrait={contact.portrait} picture={contact.picture} />
     <div class="conv-title">
       <h1 class="name-heading" dir="auto" title={name}>{name}</h1>
       <span class="status">
@@ -274,6 +274,20 @@
             <button type="button" class="pic" onclick={() => (viewing = m)} aria-label="Picture {f.name}, {formatSize(f.size)}. Open.">
               <img src={mediaURL(m)} alt="" loading="lazy" decoding="async" onload={() => stuck && toEnd()} onerror={() => (broken = { ...broken, [m.id]: true })} />
             </button>
+          {:else if f.video && !broken[m.id]}
+            <!-- No autoplay and preload="none": nothing is fetched or decoded before the user presses play. A contact's
+                 video comes as one file, with no captions to offer. -->
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              class="vid"
+              src={mediaURL(m)}
+              controls
+              preload="none"
+              playsinline
+              disablepictureinpicture
+              aria-label="Video {f.name}, {formatSize(f.size)}"
+              onerror={() => (broken = { ...broken, [m.id]: true })}
+            ></video>
           {:else}
             <div class="bubble file-bubble">
               <span class="file-icon" aria-hidden="true">{ext(f.name)}</span>

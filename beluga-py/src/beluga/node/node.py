@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from beluga import chat, filex
+from beluga import chat, filex, profile
 from beluga.discovery import lan, rdv
 from beluga.discovery.invite import Invite, InviteError
 from beluga.discovery.lan import LanBeacon
@@ -53,6 +53,7 @@ from beluga.session import (
     PROTO_CHAT,
     PROTO_CONTACT,
     PROTO_FILEX,
+    PROTO_PROFILE,
     PROTO_PUNCH,
     PROTO_RELAY,
     HandshakeError,
@@ -64,7 +65,14 @@ from beluga.session import (
 from beluga.store import Contact, ReceivedFile, Store
 from beluga.transport import TcpConn, bluetooth, dial, join_addr, listen
 from beluga.transport.base import Conn
-from beluga.transport.tcp import bound_port, primary_ip
+from beluga.transport.tcp import (
+    bound_port,
+    listens_v6,
+    primary_ip,
+    primary_ip6,
+    public_ipv6,
+    split_addr,
+)
 from beluga.wire import WireError
 from beluga.wire.bodies import (
     ChatMsg,
@@ -72,8 +80,10 @@ from beluga.wire.bodies import (
     FileOffer,
     InviteRedeem,
     InviteResult,
+    Profile,
     expect,
     valid_display_name,
+    valid_portrait,
     valid_share_path,
 )
 
@@ -228,6 +238,8 @@ class Node:
     _offers: dict[str, asyncio.Future[bool]] = field(default_factory=dict, init=False)
     _pair_secrets: dict[bytes, bytes] = field(default_factory=dict, repr=False, init=False)
     _punched: set[bytes] = field(default_factory=set, init=False)  # contacts punched this session
+    # the PROFILE version last sent per contact this session (§5.5)
+    _told_profile: dict[bytes, int] = field(default_factory=dict, init=False)
     # Remote address -> (connection, released): a punch partner whose SYN our listener accepted.
     _punch_waiters: dict[str, tuple[asyncio.Future[TcpConn], asyncio.Event]] = field(
         default_factory=dict, init=False
@@ -325,9 +337,13 @@ class Node:
         if self.cfg.advertise:
             return self.cfg.advertise + relayed
         host = self.cfg.listen.rpartition(":")[0].strip("[]")
-        if host in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
-            host = primary_ip()
-        return (join_addr(host, self._port), *relayed)
+        if host not in {"0.0.0.0", "::", ""}:  # noqa: S104 - comparing, not binding
+            return (join_addr(host, self._port), *relayed)
+        own = [join_addr(primary_ip(), self._port)]
+        v6 = primary_ip6() if self._server is not None and listens_v6(self._server) else None
+        if v6:
+            own.append(join_addr(v6, self._port))  # a phone on mobile data may reach only this one
+        return (*own, *relayed)
 
     def info(self) -> dict[str, Any]:
         return {
@@ -336,6 +352,8 @@ class Node:
             "short": self.ident.short,
             "public_key": self.ident.public_key.hex(),
             "name": self.store.profile_name,
+            "portrait": self.store.profile[2],
+            "picture": self.store.profile[3].hex(),
             "listen": self.hints,
             "contacts": len(self.store.contacts()),
             "observed": self._attach.observed() if self._attach else [],
@@ -531,7 +549,79 @@ class Node:
         if not valid_display_name(name):
             raise NodeError("name: at most 64 bytes, no control or direction characters")
         self.store.set_profile_name(name)
+        self._tell_profile_all()  # contacts see the new name (§5.5)
         return name
+
+    def set_portrait(self, portrait: str) -> dict[str, str]:
+        """Make a drawn Balu ("wave-3") the profile picture; "" removes it."""
+        if not valid_portrait(portrait):
+            raise NodeError("portrait: expected <pose>-<digit>")
+        if self.store.set_portrait(portrait):
+            self._tell_profile_all()
+        _, _, now, pic = self.store.profile
+        return {"portrait": now, "picture": pic.hex()}
+
+    def picture(self, hash_hex: str) -> bytes:
+        """A profile picture by its hex hash: this node's or a contact's."""
+        data = self.store.picture(hash_hex)
+        if data is None:
+            raise NodeError("no such picture")
+        return data
+
+    async def _serve_profile(self, stream: SecureStream) -> None:
+        """A contact's PROFILE (§5.5); a picture the store lacks comes on the same stream."""
+        pub = stream.peer_pub
+        c = self.store.contact(pub)
+        if c is None:
+            return
+
+        def need(p: Profile) -> bool:
+            return p.version > c.profile_version and self.store.picture(p.picture.hex()) is None
+
+        async with asyncio.timeout(15):
+            p, data = await profile.receive(stream, need)
+        if p.picture and data is None and need(p):
+            return  # not fetched: keep the old profile until the picture comes with it
+        updated, changed = self.store.set_contact_profile(
+            pub, p.version, p.name, p.portrait, p.picture, data
+        )
+        if changed:
+            self.emit("contact.updated", contact=self.view(updated))
+
+    def _tell_profile_soon(self, pub: bytes) -> None:
+        version = self.store.profile[0]
+        if self._told_profile.get(pub) != version:
+            self._told_profile[pub] = version
+            self._outbox.spawn(self._tell_profile(pub, version))
+
+    def _tell_profile_all(self) -> None:
+        for c in self.store.contacts():
+            self._told_profile.pop(c.pub, None)
+            if self.presence.online(c.pub):
+                self._tell_profile_soon(c.pub)
+
+    async def _tell_profile(self, pub: bytes, version: int) -> None:
+        """Send this node's profile to a contact; on failure, try again on its next connection."""
+        c = self.store.contact(pub)
+        if c is None:
+            return
+        _, name, portrait, pic = self.store.profile
+        try:
+            stream = await self._open(c.hints, PROTO_PROFILE, pub, known=True)
+        except NodeError, OSError, TimeoutError, HandshakeError, ConnectionError:
+            self._told_profile.pop(pub, None)
+            return
+        try:
+            async with asyncio.timeout(15):
+                await profile.send(
+                    stream,
+                    Profile(version, name, portrait, pic),
+                    lambda: self.store.picture(pic.hex()),
+                )
+        except WireError, TimeoutError, asyncio.IncompleteReadError, ConnectionError:
+            self._told_profile.pop(pub, None)
+        finally:
+            await stream.close()
 
     def create_invite(self, ttl_s: int = 86_400, max_hints: int = 0) -> str:
         hints = self.hints[:max_hints] if max_hints > 0 else self.hints
@@ -560,9 +650,10 @@ class Node:
             raise NodeError("invite was rejected (used or expired)")
         # The user's name wins, then the inviter's own suggestion; an existing contact keeps its
         # name unless the user gave one (Store.put_contact).
+        suggested = False
         if not name and not self.store.is_contact(inv.pub):
-            name = self.store.unique_name(res.name, inv.pub)
-        self.store.put_contact(Contact(inv.pub, name, inv.hints))
+            name, suggested = self.store.unique_name(res.name, inv.pub), True
+        self.store.put_contact(Contact(inv.pub, name, inv.hints, name_suggested=suggested))
         c = self.store.contact(inv.pub)
         assert c is not None
         self.emit("contact.added", contact=self.view(c))
@@ -1094,7 +1185,11 @@ class Node:
         port, else our own TCP hints."""
         seen = self._attach.observed() if self._attach else []
         own = [h for h in self.hints if not h.startswith(("relay:", "bt:", "/"))]
-        return (seen or own)[: punch.MAX_ADDRS]
+        # A public IPv6 address is what the contact sees (no NAT): it goes in even when the relays
+        # saw an IPv4 one, and first, since IPv6 firewalls let a punch through more often.
+        v6 = [h for h in own if h.startswith("[") and public_ipv6(split_addr(h)[0])]
+        rest = [a for a in (seen or own) if a not in v6]
+        return (v6 + rest)[: punch.MAX_ADDRS]
 
     @contextlib.contextmanager
     def _punch_expect(self, addrs: tuple[str, ...]) -> Iterator[_Expected]:
@@ -1224,6 +1319,7 @@ class Node:
             self._handshakes -= 1
         if self.store.is_contact(stream.peer_pub):
             self.presence.seen(stream.peer_pub)
+            self._tell_profile_soon(stream.peer_pub)
             self._outbox.showed_up(
                 stream.peer_pub
             )  # online and reaching us: pending messages can go
@@ -1243,7 +1339,15 @@ class Node:
                 )
             elif stream.proto == PROTO_FILEX:
                 await self._serve_filex(stream)
-        except (WireError, TimeoutError, asyncio.IncompleteReadError, ConnectionError) as e:
+            elif stream.proto == PROTO_PROFILE:
+                await self._serve_profile(stream)
+        except (
+            WireError,
+            TimeoutError,
+            asyncio.IncompleteReadError,
+            ConnectionError,
+            profile.PictureError,
+        ) as e:
             log.debug("stream %s ended: %s", stream.proto, type(e).__name__)
         except (filex.TransferError, NodeError) as e:
             log.info("inbound transfer failed: %s", e)
@@ -1262,7 +1366,9 @@ class Node:
             # A new contact gets the name it suggested; an existing one keeps the user's name.
             known = self.store.is_contact(stream.peer_pub)
             name = "" if known else self.store.unique_name(req.name, stream.peer_pub)
-            self.store.put_contact(Contact(stream.peer_pub, name, req.hints))
+            self.store.put_contact(
+                Contact(stream.peer_pub, name, req.hints, name_suggested=not known)
+            )
             c = self.store.contact(stream.peer_pub)
             assert c is not None
             self.emit("contact.added", contact=self.view(c))

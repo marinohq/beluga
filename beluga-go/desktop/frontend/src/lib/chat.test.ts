@@ -60,7 +60,10 @@ describe("chat state", () => {
     expect(s.contacts[0].online).toBe(true);
     s = applyEvent(s, { type: "contact.added", contact: bob });
     s = select(s, bob.short);
+    s = applyEvent(s, { type: "contact.updated", contact: { ...bob, name: "Bobby", portrait: "wave-1" } });
+    expect(s.contacts.find((c) => c.short === bob.short)).toMatchObject({ name: "Bobby", portrait: "wave-1" });
     s = applyEvent(s, { type: "contact.removed", contact: bob });
+    expect(applyEvent(s, { type: "contact.updated", contact: bob }).contacts.some((c) => c.short === bob.short)).toBe(false);
     expect(s.contacts.map((c) => c.short)).toEqual([alice.short]);
     expect(s.selected).toBeNull();
   });

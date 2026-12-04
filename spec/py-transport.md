@@ -2,6 +2,13 @@
 
 The raw-socket stack used by the prototype (ADR 0004). Go uses go-libp2p instead.
 
+## Addresses
+- TCP hints are `host:port`, `[v6]:port` for IPv6, and always an IP address (names are never looked up).
+- Listening on the wildcard (`0.0.0.0:<port>`, the default) means every IPv4 and every IPv6 address on that port. The
+  node announces its main IPv4 address and, when it has one, the global IPv6 address it uses to reach the internet
+  (with temporary addresses, the temporary one). Never one built from the MAC address (EUI-64), a unique-local one or
+  a link-local one.
+
 ## Handshake
 - First contact: `Noise_XX_25519_ChaChaPoly_BLAKE2s`. Known contact: `Noise_IK_25519_ChaChaPoly_BLAKE2s`.
   Implemented in `beluga-py/src/beluga/crypto/noise.py` and checked against the public cacophony vectors.
@@ -14,7 +21,7 @@ hello    = "BLG0" ‖ pattern:u8 (1 = XX, 2 = IK) ‖ proto_len:u8 ‖ proto (AS
 prologue = "beluga-py/0" ‖ hello
 ```
 
-  `proto` is one of the app protocol IDs (`/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0`).
+  `proto` is one of the app protocol IDs (`/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0`, `/beluga/profile/0.1.0`).
   The hello is bound into the handshake through the prologue, so changing it in transit breaks the handshake.
 - **Identity payload:** the handshake message that carries a side's static key also carries CBOR `{0: ed25519_pub}`
   (XX: responder in message 2, initiator in message 3; IK: initiator in message 1). The receiver maps the Ed25519 key
@@ -95,8 +102,11 @@ prototype opens one connection per stream, so a punch pays off only for long str
 | 106 | PUNCH_CONNECT | `{0: addrs [text]}`, 1–8 `host:port` | dialer → peer, then peer → dialer |
 | 107 | PUNCH_SYNC | `{}` | dialer → peer |
 
-1. The dialer sends PUNCH_CONNECT with its public addresses (those its relays observe; its own TCP hints if it
-   has none) and times the reply, the peer's PUNCH_CONNECT. That is one round trip, `rtt`.
+1. The dialer sends PUNCH_CONNECT with its public addresses and times the reply, the peer's PUNCH_CONNECT: its
+   global IPv6 hints first (IPv6 has no NAT, so the address is what the contact sees, and stateful IPv6 firewalls
+   let a crossing SYN through), then the IPv4 addresses its relays observe (its own TCP hints if it has none). Each
+   side dials an IPv6 address from its IPv6 listener's port (an IPv6-only socket) and an IPv4 one from its IPv4
+   listener's. That is one round trip, `rtt`.
 2. The dialer starts to accept a connection from the peer's addresses, sends PUNCH_SYNC and waits `rtt / 2`; the peer
    starts on receiving it. Both now connect to each of the other's addresses **from their listen port**, retrying for
    up to 5 s. When the SYNs cross, each NAT already has the mapping that lets the other's SYN in.

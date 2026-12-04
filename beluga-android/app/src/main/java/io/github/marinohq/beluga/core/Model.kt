@@ -4,7 +4,15 @@ import org.json.JSONObject
 
 // The local API's JSON shapes (spec/local-api.md), as the app uses them.
 
-data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean, val unread: Int = 0) {
+data class Contact(
+    val short: String,
+    val name: String,
+    val verified: Boolean,
+    val online: Boolean,
+    val unread: Int = 0,
+    val portrait: String = "", // a drawn Balu the contact chose ("wave-3"), checked when drawn (Portraits.chosen)
+    val picture: String = "", // the hash of the contact's own picture (picture.get), or ""
+) {
     val display: String get() = name.trim().ifEmpty { short }
 
     companion object {
@@ -14,6 +22,8 @@ data class Contact(val short: String, val name: String, val verified: Boolean, v
             verified = o.optBoolean("verified"),
             online = o.optBoolean("online"),
             unread = o.optInt("unread"),
+            portrait = o.optString("portrait").take(18),
+            picture = Portraits.pictureHash(o.optString("picture")),
         )
     }
 }
@@ -38,6 +48,16 @@ data class Message(
             file = o.optJSONObject("file")?.let { FileItem.from(it) },
         )
     }
+}
+
+/**
+ * The conversation with an older page in front, or null if the page no longer fits: it was asked for the messages
+ * before [anchor], and the conversation was loaded again meanwhile, so joining them could leave a gap.
+ */
+fun withOlder(have: List<Message>, anchor: String, older: List<Message>): List<Message>? {
+    if (have.firstOrNull()?.id != anchor) return null
+    val ids = have.mapTo(HashSet()) { it.id }
+    return older.filterNot { it.id in ids } + have
 }
 
 /** A message's time is another person's clock. What is beyond the year 9999 can't be shown as a date everywhere. */
