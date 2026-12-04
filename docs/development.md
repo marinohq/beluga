@@ -51,6 +51,9 @@ uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon a
 - **Pull request for every change into `main`:** what and why, how it was tested (commands and results), and the
   checklist: protocol atomic, docs and `PRIVACY.md`/threat model in sync, `CHANGELOG.md` under `[Unreleased]` for
   anything a user would notice. Squash or rebase merge (linear history); delete the branch after.
+- **Optimization and security are requirements, not extras.** Every change weighs what it costs (download and binary
+  size, speed, memory, battery) and what it exposes (keys, permissions, signing, network surface, new dependencies).
+  The pull request says what was measured and checked for both. Never trade security for size or speed.
 - **Lint and tests before every commit** for what you touched, all green (`make lint test` at the root runs them
   all; `make check` adds the desktop e2e):
 
