@@ -45,11 +45,12 @@ func Start(dataDir, downloads, passphrase, tor string) (*Node, error) {
 	if dataDir == "" || passphrase == "" {
 		return nil, errors.New("mobile: data directory and passphrase are required")
 	}
-	// The mobile profile: the defaults belugad uses, minus router port mapping (phones sit behind carrier NAT).
+	// The mobile profile: the defaults belugad uses, minus router port mapping (phones sit behind carrier NAT), and tor
+	// only while it is needed.
 	n, err := node.New(node.Config{ //nolint:contextcheck // the node has its own lifetime, ended by Close
 		DataDir: dataDir, Listen: listen, Downloads: downloads, Passphrase: []byte(passphrase),
-		Protection: keyring.FromKeyring, // the Android Keystore wraps it
-		LAN:        true, DHT: true, RelayService: p2p.RelayContacts, Tor: tor,
+		Protection: keyring.FromKeyring,                                                               // the Android Keystore wraps it
+		LAN:        true, DHT: true, RelayService: p2p.RelayContacts, Tor: tor, OnionWhenNeeded: true, // battery
 	})
 	if err != nil {
 		return nil, err

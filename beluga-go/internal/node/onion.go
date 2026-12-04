@@ -16,15 +16,30 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
 
+// onionIdle is how long the onion service stays up once it is no longer needed (Config.OnionWhenNeeded), so a node
+// that keeps losing and finding its relay doesn't start tor over and over.
+const onionIdle = 10 * time.Minute
+
+// onionCheck is how often a node with Config.OnionWhenNeeded looks again whether it needs tor.
+const onionCheck = 30 * time.Second
+
 // runOnion starts tor and publishes this node's onion service, so a contact anywhere can reach it with nothing set
 // up (ADR 0018, the last route). The address goes in invites and HINTS. A tor that ends is started again, with a
-// pause that grows up to ten minutes.
+// pause that grows up to ten minutes. With Config.OnionWhenNeeded, tor runs only while needOnion says so.
 func (n *Node) runOnion(ctx context.Context) {
 	defer close(n.onionDone)
 	wait := 5 * time.Second
 	for ctx.Err() == nil {
+		for !n.needOnion() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-n.onionWake:
+			case <-time.After(onionCheck):
+			}
+		}
 		started := time.Now()
-		if err := n.serveOnion(ctx); err != nil && ctx.Err() == nil {
+		if err := n.serveOnion(n.whileNeeded(ctx)); err != nil && ctx.Err() == nil {
 			slog.Debug("onion route down", "err", err)
 		}
 		if time.Since(started) > 10*time.Minute {
@@ -33,11 +48,76 @@ func (n *Node) runOnion(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-n.onionWake: // an invite wants it now
 		case <-time.After(wait):
 		}
 		wait = min(2*wait, 10*time.Minute)
 	}
 }
+
+// whileNeeded is ctx, ended once needOnion has said no for onionIdle.
+func (n *Node) whileNeeded(ctx context.Context) context.Context {
+	if !n.cfg.OnionWhenNeeded {
+		return ctx
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		defer cancel()
+		last := time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(onionCheck):
+			}
+			if n.needOnion() {
+				last = time.Now()
+			} else if time.Since(last) >= onionIdle {
+				slog.Debug("onion route not needed: tor stops")
+				return
+			}
+		}
+	}()
+	return ctx
+}
+
+// needOnion reports whether this node needs its onion service: always, unless Config.OnionWhenNeeded; then while an
+// invite is being made or is live (its redeemer may have no other way in), or while nothing else reaches the node
+// from outside: no public address and no relay (ADR 0018, battery).
+func (n *Node) needOnion() bool {
+	if !n.cfg.OnionWhenNeeded || n.inviting.Load() > 0 || n.store.HasLiveInvite(time.Now()) {
+		return true
+	}
+	if len(n.relayHints()) > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(n.host.Addrs(), func(a ma.Multiaddr) bool { return p2p.Announced(a) })
+}
+
+// onionForInvite makes sure an invite made now holds the onion address: it wakes tor if it sleeps and waits for it,
+// at most onionInviteWait (about 3 s with a recent consensus, 7 s without; measured).
+func (n *Node) onionForInvite(ctx context.Context) {
+	if n.onion == nil || n.onionReady.Load() {
+		return
+	}
+	n.inviting.Add(1) // until the invite is stored, needOnion has nothing else to go by
+	defer n.inviting.Add(-1)
+	select {
+	case n.onionWake <- struct{}{}:
+	default:
+	}
+	ctx, cancel := context.WithTimeout(ctx, onionInviteWait)
+	defer cancel()
+	for !n.onionReady.Load() {
+		select {
+		case <-ctx.Done():
+			return // the invite goes out without it: the other routes are in it
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+const onionInviteWait = 20 * time.Second
 
 func (n *Node) serveOnion(ctx context.Context) error {
 	startCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
@@ -72,6 +152,8 @@ func (n *Node) serveOnion(ctx context.Context) error {
 	if err := n.host.Network().Listen(addr); err != nil {
 		return err
 	}
+	n.onionReady.Store(true)
+	defer n.onionReady.Store(false)
 	slog.Info("reachable through tor") // never the address: it names this node
 	n.addrsChanged()
 	select {

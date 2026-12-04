@@ -621,6 +621,13 @@ func (s *Store) AddInvite(ctx context.Context, inv *invite.Invite) error {
 	return s.saveInvitesLocked(ctx, time.Now())
 }
 
+// HasLiveInvite reports whether an invite made here can still be redeemed.
+func (s *Store) HasLiveInvite(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.invites, func(inv *invite.Invite) bool { return !inv.Expired(now) })
+}
+
 // Redeem consumes an unexpired invite with this secret. Every secret is compared in constant time.
 func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool, error) {
 	s.mu.Lock()
