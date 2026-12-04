@@ -248,8 +248,9 @@ special files from listings, so no request reaches outside the shared folder. `m
 
 ### 5.5 Chat protocol 0.3.0: the conversation log (`/beluga/chat/0.3.0`)
 
-Status: the six bodies are in both nodes' decoders and in the vectors. Neither node offers the protocol yet.
-ADR 0019 explains the choices.
+Status: the six bodies are in both nodes' decoders and in the vectors. The Go node offers 0.3.0 next to 0.2.0
+and opens chat streams with 0.3.0 first. The Python node doesn't offer it yet. Nearby (Bluetooth) streams name one
+protocol in their hello and stay on 0.2.0 for now. ADR 0019 explains the choices.
 
 0.3.0 keeps 0.2.0's flow (§5.2): HINTS first, then messages and events, each answered with CHAT_ACK and resent
 with the same envelope `id` until acknowledged. A receiver records a repeated `id` once. What changes is what a
@@ -258,7 +259,8 @@ conversation holds:
 - **Messages** are TEXT and STICKER. A sticker sends no picture: `pack` 0 is the built-in pack that every node
   ships, and a receiver shows a placeholder for a pack or index it doesn't know. `reply_to` names the message
   answered.
-- **Events** point at a message by its **target**: a TEXT or STICKER envelope `id`, or a FILE_OFFER `file_id`.
+- **Events** point at a message by its **target**: a TEXT or STICKER envelope `id`, or a FILE_OFFER `file_id`
+  (file targets come with the next file protocol, whose items share the offer's id).
   - **REACT** sets the sender's one reaction to a message (a later one replaces it), or removes it with an empty `emoji`.
   - **EDIT** replaces the text of one of the sender's own TEXT messages. The receiver keeps only the latest text and marks the message edited.
   - **DELETE** asks the receiver to delete one of the sender's own messages. The receiver keeps a tombstone

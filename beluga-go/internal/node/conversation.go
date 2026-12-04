@@ -9,10 +9,10 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
-// What the user does with a conversation on this device: nothing here goes on the wire.
+// What the user does with a conversation on this device: nothing here goes on the wire but a read receipt.
 
-// ReadChat records that the user saw a conversation up to the message id ("" for all of it). It is not a read receipt:
-// only this node's own clients learn it (chat.read).
+// ReadChat records that the user saw a conversation up to the message id ("" for all of it). Only this node's own
+// clients learn it (chat.read), unless the user turned read receipts on: then the contact gets a READ (spec §5.5).
 func (n *Node) ReadChat(ctx context.Context, ref, id string) (map[string]any, error) {
 	c, err := n.find(ref)
 	if err != nil {
@@ -33,6 +33,7 @@ func (n *Node) ReadChat(ctx context.Context, ref, id string) (map[string]any, er
 	}
 	out := map[string]any{"contact": c.Short(), "unread": unread}
 	n.events.emit("chat.read", Event{"contact": c.Short(), "unread": unread})
+	n.sendReceipt(ctx, c.Pub) // a READ for the contact, only when the user turned receipts on
 	return out, nil
 }
 

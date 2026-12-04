@@ -39,9 +39,9 @@ func Send(rw io.ReadWriter, text string) ([]byte, *wire.ChatMsg, error) {
 	return env.ID, msg, nil
 }
 
-// SendWithID sends a message under a fixed envelope ID: a retry of a pending message reuses its ID, so the
-// receiver records it once (spec §5.2).
-func SendWithID(rw io.ReadWriter, id []byte, msg *wire.ChatMsg) error {
+// SendWithID sends a message or event under a fixed envelope ID and waits for its CHAT_ACK: a retry of a pending
+// one reuses its ID, so the receiver records it once (spec §5.2).
+func SendWithID(rw io.ReadWriter, id []byte, msg wire.Body) error {
 	env, err := wire.EnvelopeWithID(msg, id)
 	if err != nil {
 		return err
@@ -49,7 +49,7 @@ func SendWithID(rw io.ReadWriter, id []byte, msg *wire.ChatMsg) error {
 	return SendEnvelope(rw, env)
 }
 
-// SendEnvelope writes a CHAT_MSG envelope and waits for its CHAT_ACK.
+// SendEnvelope writes a message or event envelope and waits for its CHAT_ACK.
 func SendEnvelope(rw io.ReadWriter, env *wire.Envelope) error {
 	if err := wire.WriteMessage(rw, env); err != nil {
 		return fmt.Errorf("chat: send: %w", err)
@@ -68,11 +68,23 @@ func SendEnvelope(rw io.ReadWriter, env *wire.Envelope) error {
 	return nil
 }
 
-// Serve receives messages until the peer closes the stream, acknowledging each one after onMessage returns nil. If
-// onMessage fails (the message couldn't be recorded), Serve returns that error without the ACK: the sender keeps
-// the message pending and sends it again (spec §5.2), instead of believing it was delivered. A HINTS message may
-// come first; onHints (if not nil) gets it.
+// Serve receives 0.2.0 messages (CHAT_MSG) until the peer closes the stream. See ServeLog.
 func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg) error, onHints func(hints []string)) error {
+	return ServeLog(rw, false, func(id []byte, b wire.Body) error { return onMessage(id, b.(*wire.ChatMsg)) }, onHints)
+}
+
+// logTypes are what a 0.3.0 stream carries after HINTS (spec §5.5). CHAT_MSG is 0.2.0's and closes it.
+var logTypes = map[uint64]bool{
+	wire.TypeText: true, wire.TypeReact: true, wire.TypeEdit: true, wire.TypeDelete: true, wire.TypeRead: true,
+	wire.TypeSticker: true,
+}
+
+// ServeLog receives messages and events until the peer closes the stream, acknowledging each one after onBody
+// returns nil. A 0.2.0 stream (log false) carries CHAT_MSG, a 0.3.0 one the conversation log's types; anything else
+// closes it. If onBody fails (it couldn't be recorded), ServeLog returns that error without the ACK: the sender
+// keeps it pending and sends it again (spec §5.2), instead of believing it was delivered. A HINTS message may come
+// first; onHints (if not nil) gets it.
+func ServeLog(rw io.ReadWriter, log bool, onBody func(id []byte, b wire.Body) error, onHints func(hints []string)) error {
 	for first := true; ; first = false {
 		env, err := wire.ReadMessage(rw)
 		if errors.Is(err, io.EOF) {
@@ -91,11 +103,14 @@ func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg) error,
 			}
 			continue
 		}
-		msg, err := wire.Expect[wire.ChatMsg](env)
+		if log != logTypes[env.T] || (!log && env.T != wire.TypeChatMsg) {
+			return fmt.Errorf("chat: message type %d on this version: %w", env.T, wire.ErrWire)
+		}
+		b, err := wire.ParseBody(env)
 		if err != nil {
 			return err
 		}
-		if err := onMessage(env.ID, msg); err != nil {
+		if err := onBody(env.ID, b); err != nil {
 			return fmt.Errorf("chat: not recorded, not acknowledged: %w", err)
 		}
 		ack, err := wire.NewEnvelope(&wire.ChatAck{AckedID: env.ID})

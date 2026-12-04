@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/protocol"
+
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 )
@@ -30,6 +32,7 @@ func setDeadline(rw io.ReadWriteCloser, d time.Duration) {
 
 func (s nearbyStream) ExtendDeadline()              { setDeadline(s.raw, streamTimeout) }
 func (s nearbyStream) WaitDeadline(d time.Duration) { setDeadline(s.raw, d) }
+func (s nearbyStream) proto() protocol.ID           { return protocol.ID(s.Protocol) }
 
 // startNearby listens on the nearby transport (ADR 0006): the one from the config, or a new one when the user turned
 // nearby mode on earlier (nearby.set). A failure of the stored choice is logged, not fatal: the radio may be gone.

@@ -38,6 +38,9 @@ type Contact struct {
 	// ReadSeq is the last message of the conversation that the user saw, by its place in the store (local only, never a
 	// receipt). Nil in rows sealed before it existed.
 	ReadSeq *int64 `json:"read_seq,omitempty"`
+	// Lamport is the conversation's counter (spec §5.5); ReadL how far the contact said it read (READ).
+	Lamport uint64 `json:"lamport,omitempty"`
+	ReadL   uint64 `json:"read_l,omitempty"`
 }
 
 // NodeID returns SHA-256(pub).
@@ -78,6 +81,8 @@ type Settings struct {
 	Nearby bool `json:"nearby,omitempty"`
 	// BackupAtMS is when the last backup was exported (0: never).
 	BackupAtMS int64 `json:"backup_at_ms,omitempty"`
+	// Receipts: the user turned read receipts on (off by default, ADR 0019). This one is shown to contacts, as READ.
+	Receipts bool `json:"receipts,omitempty"`
 }
 
 // profile is this node's own display name, sent to contacts on first contact (spec §5.1).
@@ -215,12 +220,16 @@ func (s *Store) sealJSONWith(rowAD []byte, v any) ([]byte, error) {
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
 
 func (s *Store) openJSON(table string, id, sealed []byte, v any) error {
-	plain, err := s.k.open(sealed, ad(table, id))
+	return s.openJSONWith(ad(table, id), sealed, v)
+}
+
+func (s *Store) openJSONWith(rowAD, sealed []byte, v any) error {
+	plain, err := s.k.open(sealed, rowAD)
 	if err != nil {
 		return err
 	}
 	if err := json.Unmarshal(plain, v); err != nil {
-		return fmt.Errorf("store: %s row: %w", table, err)
+		return fmt.Errorf("store: row: %w", err)
 	}
 	return nil
 }
@@ -539,6 +548,12 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 		return fmt.Errorf("store: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM unheard WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM orphans WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

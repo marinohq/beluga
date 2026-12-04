@@ -33,6 +33,7 @@ type Contact struct {
 	Hints    []string `cbor:"2,keyasint"`
 	AddedAt  int64    `cbor:"3,keyasint"`
 	Verified bool     `cbor:"4,keyasint"`
+	Lamport  uint64   `cbor:"5,keyasint,omitempty"` // the conversation's counter (chat 0.3.0)
 }
 
 // Message is one chat message as stored in a backup.
@@ -44,6 +45,27 @@ type Message struct {
 	SentAtMS uint64 `cbor:"4,keyasint"`
 	State    string `cbor:"5,keyasint"`
 	File     *File  `cbor:"6,keyasint,omitempty"` // a file item (spec/local-api.md); the file itself is not in the backup
+	// The conversation log (chat 0.3.0); absent for messages without them, so older backups read the same.
+	ReplyTo []byte    `cbor:"7,keyasint,omitempty"`
+	Lamport uint64    `cbor:"8,keyasint,omitempty"`
+	Sticker *Sticker  `cbor:"9,keyasint,omitempty"`
+	Edited  bool      `cbor:"10,keyasint,omitempty"`
+	Deleted bool      `cbor:"11,keyasint,omitempty"`
+	Mine    *Reaction `cbor:"12,keyasint,omitempty"`
+	Theirs  *Reaction `cbor:"13,keyasint,omitempty"`
+	EditL   uint64    `cbor:"14,keyasint,omitempty"`
+}
+
+// Sticker is a sticker message's pack and index.
+type Sticker struct {
+	Pack  uint64 `cbor:"0,keyasint"`
+	Index uint64 `cbor:"1,keyasint"`
+}
+
+// Reaction is one person's reaction and its Lamport value.
+type Reaction struct {
+	Emoji string `cbor:"0,keyasint"`
+	L     uint64 `cbor:"1,keyasint"`
 }
 
 // File is a file item's attachment as stored in a backup: its name and size, and where it was on the machine that

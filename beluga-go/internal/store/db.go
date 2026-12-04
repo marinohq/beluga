@@ -53,6 +53,23 @@ CREATE TABLE IF NOT EXISTS unheard (
 	sealed BLOB NOT NULL,
 	UNIQUE (conv, fid)
 );
+CREATE TABLE IF NOT EXISTS events (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	conv BLOB NOT NULL,
+	eid BLOB NOT NULL,
+	kind INTEGER NOT NULL,
+	sealed BLOB NOT NULL,
+	UNIQUE (conv, eid)
+);
+CREATE TABLE IF NOT EXISTS orphans (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	conv BLOB NOT NULL,
+	target BLOB NOT NULL,
+	at INTEGER NOT NULL,
+	sealed BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_conv ON events (conv, seq);
+CREATE INDEX IF NOT EXISTS orphans_target ON orphans (conv, target);
 CREATE INDEX IF NOT EXISTS deleted_conv ON deleted (conv, seq);
 CREATE INDEX IF NOT EXISTS messages_conv ON messages (conv, seq);
 CREATE INDEX IF NOT EXISTS messages_pending ON messages (pending) WHERE pending = 1;

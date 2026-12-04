@@ -29,6 +29,7 @@ import (
 const (
 	ProtoContact protocol.ID = "/beluga/contact/0.2.0"
 	ProtoChat    protocol.ID = "/beluga/chat/0.2.0"
+	ProtoChatLog protocol.ID = "/beluga/chat/0.3.0" // the conversation log (spec §5.5)
 	ProtoFilex   protocol.ID = "/beluga/filex/0.2.0"
 )
 
