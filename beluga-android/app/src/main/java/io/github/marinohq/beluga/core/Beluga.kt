@@ -30,6 +30,8 @@ data class AppState(
     val failed: String? = null,
     val me: String = "",
     val short: String = "",
+    val portrait: String = "", // this user's chosen Balu, or ""
+    val picture: String = "", // the hash of this user's own picture, or ""
     val contacts: List<Contact> = emptyList(),
     val history: Map<String, List<Message>> = emptyMap(),
     val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
@@ -115,6 +117,8 @@ class Beluga(private val context: Context) {
                 unread = contacts.filter { c -> c.unread > 0 }.associate { c -> c.short to c.unread },
                 me = clean(info.optString("name")),
                 short = info.optString("short"),
+                portrait = info.optString("portrait").take(18),
+                picture = Portraits.pictureHash(info.optString("picture")),
                 contacts = contacts,
             )
         }
@@ -132,12 +136,8 @@ class Beluga(private val context: Context) {
         val first = _state.value.history[short]?.firstOrNull() ?: return
         val (list, more) = page(short, first.id)
         _state.update { s ->
-            val have = s.history[short] ?: emptyList()
-            val ids = have.mapTo(HashSet()) { it.id }
-            s.copy(
-                history = s.history + (short to list.filterNot { it.id in ids } + have),
-                older = if (more) s.older + short else s.older - short,
-            )
+            val joined = withOlder(s.history[short] ?: emptyList(), first.id, list) ?: return@update s
+            s.copy(history = s.history + (short to joined), older = if (more) s.older + short else s.older - short)
         }
     }
 
@@ -180,6 +180,34 @@ class Beluga(private val context: Context) {
                 SendRules.sendNotice(e, hasItem)?.let { notice(it) }
             }
         }
+    }
+
+    /** Makes a drawn Balu ("wave-3") this user's picture; "" goes back to the one from their ID. */
+    suspend fun setPortrait(portrait: String) {
+        call("profile.picture", JSONObject().put("portrait", portrait))
+        refresh()
+    }
+
+    /** Makes the photo the user picked their picture: prepared here (Media.prepareProfilePhoto), finished by the node. */
+    suspend fun setPhoto(uri: android.net.Uri) = withContext(Dispatchers.IO) {
+        val f = Media.prepareProfilePhoto(context, uri)
+        try {
+            call("profile.picture", JSONObject().put("path", f.path))
+        } finally {
+            f.delete()
+        }
+        refresh()
+    }
+
+    private val pictures = android.util.LruCache<String, android.graphics.Bitmap>(48)
+
+    /** A profile picture by its hash, from the node; null if it isn't there or isn't a picture. */
+    suspend fun picture(hash: String): android.graphics.Bitmap? {
+        if (Portraits.pictureHash(hash).isEmpty()) return null
+        pictures.get(hash)?.let { return it }
+        val data = runCatching { call("picture.get", JSONObject().put("picture", hash)).getString("data") }.getOrNull() ?: return null
+        val bytes = runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+        return withContext(Dispatchers.Default) { Media.profilePicture(bytes) }?.also { pictures.put(hash, it) }
     }
 
     /** Sends a failed file item again (file.retry). */
@@ -270,6 +298,10 @@ class Beluga(private val context: Context) {
     private fun onEvent(e: JSONObject) {
         when (e.optString("type")) {
             "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
+            "contact.updated" -> _state.update { s -> // a new name or picture from the contact; never a removed one back
+                val c = Contact.from(e.getJSONObject("contact"))
+                s.copy(contacts = s.contacts.map { if (it.short == c.short) c.copy(unread = it.unread) else it })
+            }
             "contact.removed" -> {
                 val short = e.getJSONObject("contact").getString("short")
                 val copies = _state.value.history[short].orEmpty().filter { it.outgoing }.mapNotNull { it.file?.path }

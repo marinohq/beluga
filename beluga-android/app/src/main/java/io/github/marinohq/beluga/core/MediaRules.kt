@@ -147,6 +147,19 @@ object MediaRules {
 
     private fun java.io.RandomAccessFile.readIntAt(at: Long): Int { seek(at); return readInt() }
 
+    /** Copies at most [limit] bytes of [input]; a bigger one is refused, whatever its provider said. */
+    fun copyAtMost(input: InputStream, out: OutputStream, limit: Long) {
+        val buf = ByteArray(64 shl 10)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return
+            total += n
+            if (total > limit) throw BelugaError("That picture is too big.")
+            out.write(buf, 0, n)
+        }
+    }
+
     private val hex = Regex("[0-9a-f]+")
 
     /** Where a copy of a file sent to [contact] goes; removing the contact removes the folder above it. */
