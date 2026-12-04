@@ -144,14 +144,6 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium-headless-shell
         working-directory: beluga-go/desktop/frontend
       - run: bash frontend/e2e/run.sh
-      # What the page looked like when a test failed (Playwright's error context and screenshots).
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-e2e-results
-          path: beluga-go/desktop/frontend/test-results
-          retention-days: 7
-          if-no-files-found: ignore
 
   repo:
     # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the

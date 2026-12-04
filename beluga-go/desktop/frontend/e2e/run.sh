@@ -127,7 +127,11 @@ status=0
 for impl in "$@"; do
   if [ "$impl" = page ]; then
     echo "== the page alone"
-    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else r=FAILED; status=1; fi
+    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else
+      r=FAILED; status=1
+      # Where the page was when a test failed: the next runs clear test-results, and CI keeps only the log.
+      find "$front/test-results/page" -name error-context.md -exec sh -c 'for f; do echo "--- $f"; head -c 20000 "$f"; done' sh {} + 2>/dev/null || :
+    fi
     echo "   page: $r"
     continue
   fi
