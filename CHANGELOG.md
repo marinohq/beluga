@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
+  a contact, and dials it from its IPv6 listener, so two contacts with IPv6 connect directly more often.
 - **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
   its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
   hardware address are never announced.

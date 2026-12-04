@@ -102,8 +102,11 @@ prototype opens one connection per stream, so a punch pays off only for long str
 | 106 | PUNCH_CONNECT | `{0: addrs [text]}`, 1–8 `host:port` | dialer → peer, then peer → dialer |
 | 107 | PUNCH_SYNC | `{}` | dialer → peer |
 
-1. The dialer sends PUNCH_CONNECT with its public addresses (those its relays observe; its own TCP hints if it
-   has none) and times the reply, the peer's PUNCH_CONNECT. That is one round trip, `rtt`.
+1. The dialer sends PUNCH_CONNECT with its public addresses and times the reply, the peer's PUNCH_CONNECT: its
+   global IPv6 hints first (IPv6 has no NAT, so the address is what the contact sees, and stateful IPv6 firewalls
+   let a crossing SYN through), then the IPv4 addresses its relays observe (its own TCP hints if it has none). Each
+   side dials an IPv6 address from its IPv6 listener's port (an IPv6-only socket) and an IPv4 one from its IPv4
+   listener's. That is one round trip, `rtt`.
 2. The dialer starts to accept a connection from the peer's addresses, sends PUNCH_SYNC and waits `rtt / 2`; the peer
    starts on receiving it. Both now connect to each of the other's addresses **from their listen port**, retrying for
    up to 5 s. When the SYNs cross, each NAT already has the mapping that lets the other's SYN in.
