@@ -93,9 +93,9 @@ jobs:
         working-directory: beluga-go/desktop/frontend
       - name: Build
         run: |
-          flags=()
-          [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui)
-          go build -tags production "${flags[@]}" -o bin/ .
+          flags=(); exe=""
+          [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui) && exe=".exe"
+          go build -tags production "${flags[@]}" -o "bin/beluga-desktop$exe" .
       - name: The node runs from the app's own binary
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
