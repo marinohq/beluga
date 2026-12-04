@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -834,7 +835,7 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		"transfer": tid, "direction": "out", "contact": c.Short(), "name": item.File.Name,
 		"size": int64(item.File.Size), "id": id, //nolint:gosec // a file size fits
 	})
-	offer, err := filex.SendFile(s, path, func(done, total uint64) {
+	offer, err := filex.SendFile(s, item.ID, path, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
@@ -1077,10 +1078,15 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	}
 	s.ExtendDeadline()
 	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
-	// is done: "delivered" means recorded.
-	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return err
+	// is done: "delivered" means recorded. It takes the offer's file_id, as the sender's item does, so reactions and
+	// replies can name it (app-protocol §5.5); an ID that is already taken here gets a fresh one instead, and that
+	// file just can't be named.
+	id := bytes.Clone(offer.FileID)
+	if _, err := n.store.GetMessage(n.life, pub, id); !errors.Is(err, store.ErrNoMessage) {
+		id = make([]byte, 16)
+		if _, err := rand.Read(id); err != nil {
+			return err
+		}
 	}
 	var item store.Message
 	var got store.ReceivedFile
@@ -1116,6 +1122,14 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	name := ""
 	if c, ok := n.store.Get(pub); ok {
 		name = c.Name
+	}
+	// Reactions and replies' events that came before the file apply now, as for a message.
+	if early, err := n.store.TakeOrphans(n.life, pub, item.ID); err == nil {
+		for _, e := range early {
+			if m, out, err := n.store.Apply(n.life, e, true); err == nil && out == store.Applied {
+				item = m
+			}
+		}
 	}
 	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
 	release() // the contact's next file needn't wait for this one's end

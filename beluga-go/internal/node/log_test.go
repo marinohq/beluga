@@ -3,6 +3,8 @@ package node
 import (
 	"context"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -140,6 +142,41 @@ func TestReadReceiptsNeedBothSides(t *testing.T) {
 }
 
 // An edit that arrives before its message is kept aside and applied when the message comes.
+// A file is one item with one ID on both sides (the offer's file_id), so reactions and replies can name it.
+func TestFileTargets(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, toBob, toAlice := pair(t)
+	src := filepath.Join(t.TempDir(), "map.txt")
+	if err := os.WriteFile(src, []byte("north"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := alice.SendFile(ctx, toBob, src)
+	if err != nil || f["state"] != store.StateDelivered {
+		t.Fatalf("%v %v", f, err)
+	}
+	id := f["id"].(string)
+	got := eventually(t, bob, toAlice, func(ms []Message) bool { return len(ms) == 1 })
+	if hex.EncodeToString(got[0].ID) != id || got[0].File == nil {
+		t.Fatalf("bob's item %x, alice's %s", got[0].ID, id)
+	}
+	if _, err := bob.React(ctx, toAlice, id, "👍"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.Send(ctx, toAlice, Draft{Text: "thanks", ReplyTo: got[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	mine := eventually(t, alice, toBob, func(ms []Message) bool {
+		return len(ms) == 2 && ms[0].Theirs != nil && ms[0].Theirs.Emoji == "👍"
+	})
+	if hex.EncodeToString(mine[1].ReplyTo) != id {
+		t.Fatalf("the reply names %x, not the file %s", mine[1].ReplyTo, id)
+	}
+	if _, err := bob.Edit(ctx, toAlice, id, "x"); err == nil {
+		t.Fatal("a file was edited")
+	}
+}
+
 func TestEarlyEventWaitsForItsMessage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
