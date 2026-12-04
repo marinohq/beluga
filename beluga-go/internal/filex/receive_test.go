@@ -31,7 +31,7 @@ func transfer(t *testing.T, dest string, progress Progress, keep func(string) er
 	a, b := net.Pipe()
 	sent := make(chan sendResult, 1)
 	go func() {
-		offer, err := SendFile(a, src, nil)
+		offer, err := SendFile(a, nil, src, nil)
 		_ = a.Close()
 		sent <- sendResult{offer, err}
 	}()
@@ -124,7 +124,7 @@ func TestAlreadyHave(t *testing.T) {
 	a, b := net.Pipe()
 	sent := make(chan sendResult, 1)
 	go func() {
-		offer, err := SendFile(a, src, func(uint64, uint64) { t.Error("pulled again") })
+		offer, err := SendFile(a, nil, src, func(uint64, uint64) { t.Error("pulled again") })
 		sent <- sendResult{offer, err}
 	}()
 	env, err := wire.ReadMessage(b)
