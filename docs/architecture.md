@@ -53,6 +53,7 @@
 | `discovery/invite` | `beluga://invite/…` (pubkey + addr hints + one-time secret), QR | same format |
 | `discovery/lan` | blinded beacon on `239.255.66.85:7402` (spec §7), transport 1, on by default | the same beacon format, transport 0 |
 | `discovery/dht` | go-libp2p-kad-dht, private (`/beluga` prefix), seeded from contacts, on by default (`--dht=false`); stores only blinded rendezvous records (`discovery/rdv`, spec §6), no lookups by peer ID | none: contacts' relays and the LAN instead |
+| `onion` | runs the shipped tor program (client only, 127.0.0.1, cookie auth) and speaks its control protocol and SOCKS5 itself; `p2p` adds an `/onion3/` transport dialed last (ADR 0018), on by default when tor is shipped (`--onion=false`) | none yet |
 | `p2p` / `transport`+`session`+`nat` | libp2p host (Noise on TCP, TLS 1.3 on QUIC). Protocols `/beluga/contact/0.2.0`, `/beluga/chat/0.2.0`, `/beluga/filex/0.2.0` | raw TCP, Noise XX/IK, framing, TCP hole punch signalled over a contact's relay (ADR 0010) |
 | `wire` | CBOR app envelope + padding buckets | same |
 | `chat` | 1:1 text, IDs, acks, ordering | same |
