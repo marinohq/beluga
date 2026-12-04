@@ -96,6 +96,14 @@ jobs:
           flags=()
           [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui)
           go build -tags production "${flags[@]}" -o bin/ .
+      - name: The node runs from the app's own binary
+        run: |
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          "bin/beluga-desktop$exe" node --help
+          if "bin/beluga-desktop$exe" node --no-such-flag; then echo "::error::node mode accepted a bad flag"; exit 1; fi
+      - name: Windows installer (with its firewall rule)
+        if: runner.os == 'Windows'
+        run: sh build/windows/installer.sh bin/beluga-desktop.exe bin/beluga-desktop-setup.exe
       - name: Linux packages (the AppImage only in a release)
         if: runner.os == 'Linux'
         run: |

@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
+  start beside it. On Windows a release is a single `.exe`, or an installer.
+
+### Added
+
+- **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
+  other networks can reach you without a firewall question on first start.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added
