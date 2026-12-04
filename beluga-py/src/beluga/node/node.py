@@ -884,12 +884,7 @@ class Node:
                 )
             self._record(m)
             self._unread.setdefault(peer, []).append(m.id)
-            for e, _ in [x for x in self._orphans.get(peer, []) if x[0].target == mid]:
-                got, out = self._apply(e, True)
-                if out == clog.APPLIED and got is not None:
-                    m = got
-            self._orphans[peer] = [x for x in self._orphans.get(peer, []) if x[0].target != mid]
-            self._announce(m)
+            self._announce(self._early(m))
         elif isinstance(b, Read):
             if self.store.receipts and lamport > self._read_l.get(peer, 0):
                 self._read_l[peer] = lamport
@@ -951,6 +946,17 @@ class Node:
             self._outbox.wait(pub, seen)
         else:
             self._outbox.done(pub)
+
+    def _early(self, m: Message) -> Message:
+        """`m` after the events that came before it (they travel on other streams)."""
+        for e, _ in [x for x in self._orphans.get(m.contact, []) if x[0].target == m.id]:
+            got, out = self._apply(e, True)
+            if out == clog.APPLIED and got is not None:
+                m = got
+        self._orphans[m.contact] = [
+            x for x in self._orphans.get(m.contact, []) if x[0].target != m.id
+        ]
+        return m
 
     def _find_message(self, pub: bytes, mid: bytes) -> Message | None:
         return next((m for m in self._history.get(pub, []) if m.id == mid), None)
@@ -1094,7 +1100,7 @@ class Node:
 
         sent = False
         try:
-            offer = await filex.send_file(stream, path, progress=progress)
+            offer = await filex.send_file(stream, path, file_id=item.id, progress=progress)
             sent = True
         except filex.NotAcceptedError:
             end("waiting")  # busy, or short of disk space: not a broken transfer
@@ -1671,8 +1677,11 @@ class Node:
             remembered.append(self.store.add_received(stream.peer_pub, offer, path))
 
         def keep(path: Path) -> None:
+            # The file takes the offer's file_id, as the sender's item does, so reactions and
+            # replies can name it (app-protocol §5.5); an ID already taken here gets a fresh one.
+            taken = self._find_message(stream.peer_pub, offer.file_id) is not None
             item = Message(
-                id=secrets.token_bytes(16),
+                id=secrets.token_bytes(16) if taken else offer.file_id,
                 contact=stream.peer_pub,
                 outgoing=False,
                 text="",
@@ -1714,7 +1723,7 @@ class Node:
             path=str(got.path),
             id=item.id.hex(),
         )
-        self._announce(item)
+        self._announce(self._early(item))
         return f, got.goodbye
 
     async def _serve_share(self, stream: SecureStream, first: Any) -> None:

@@ -78,6 +78,31 @@ async def test_conversation_log(pair: tuple[Node, Node, str]) -> None:
     assert "reactions" not in p
 
 
+async def test_file_targets(pair: tuple[Node, Node, str], tmp_path: Path) -> None:
+    """A file is one item with one ID on both sides (the offer's file_id), so reactions and replies
+    can name it (TestFileTargets in Go)."""
+    alice, bob, to_bob = pair
+    src = tmp_path / "map.txt"
+    src.write_text("north")
+    f = await alice.send_file(to_bob, src)
+    assert f["state"] == "delivered"
+    await _until(lambda: len(bob.history("alice")) == 1, "bob has the file")
+    item = bob.history("alice")[0]
+    assert item.id.hex() == f["id"]
+    assert item.file is not None
+    bob.react("alice", f["id"], "👍")
+    await bob.send_chat("alice", "thanks", reply_to=item.id)
+
+    def alice_sees() -> bool:
+        h = alice.history(to_bob)
+        return len(h) == 2 and h[0].theirs is not None and h[0].theirs[0] == "👍"
+
+    await _until(alice_sees, "alice sees the reaction on her file")
+    assert alice.history(to_bob)[1].reply_to.hex() == f["id"]
+    with pytest.raises(Exception, match="own messages"):
+        bob.edit("alice", f["id"], "x")
+
+
 async def test_read_receipts_need_both_sides(pair: tuple[Node, Node, str]) -> None:
     alice, bob, to_bob = pair
     m = await alice.send_chat(to_bob, "did you read this?")
