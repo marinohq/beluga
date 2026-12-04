@@ -229,7 +229,7 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
-    <Portrait short={contact.short} online={contact.online} />
+    <Portrait short={contact.short} online={contact.online} portrait={contact.portrait} picture={contact.picture} />
     <div class="conv-title">
       <h1 class="name-heading" dir="auto" title={name}>{name}</h1>
       <span class="status">

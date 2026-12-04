@@ -30,7 +30,9 @@ type Contact struct {
 	Name     string `json:"name"`
 	Verified bool   `json:"verified"`
 	Online   bool   `json:"online"`
-	Unread   int    `json:"unread"` // messages the user hasn't seen, shared by the node's apps
+	Unread   int    `json:"unread"`   // messages the user hasn't seen, shared by the node's apps
+	Portrait string `json:"portrait"` // a drawn Balu the contact chose ("wave-3"), or ""
+	Picture  string `json:"picture"`  // hex hash of the contact's own picture (picture.get), or ""
 }
 
 type Message struct {
