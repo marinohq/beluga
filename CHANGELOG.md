@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
+  show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
+  without the place and time it was recorded.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added

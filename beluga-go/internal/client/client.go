@@ -76,6 +76,8 @@ type File struct {
 	Transfer string `json:"transfer,omitempty"`
 	// Image is set by the desktop app (never by the node): the file can be shown inline (Service.Media).
 	Image bool `json:"image,omitempty"`
+	// Video is set by the desktop app (never by the node): the file can be played inline (Service.Media).
+	Video bool `json:"video,omitempty"`
 }
 
 // Conn serialises calls on one connection: apps call from many goroutines, and one API connection carries one

@@ -39,8 +39,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **Add a friend:** show your invite as a QR code or share the link. A `beluga://invite/…` link that you tap opens in the
   app. It can't scan codes itself yet, but the phone's camera app can read one and open the link.
 - **Verify** them by comparing the safety number, in person or on a call.
-- **Pictures** show in the conversation, other files open or can be shared on. Photos are made smaller and lose their
-  location and camera data before they go; a photo that can't be cleaned isn't sent. Other files go as they are.
+- **Pictures** show in the conversation, and **videos** play there when you tap them; other files open or can be shared
+  on. Photos are made smaller and lose their location and camera data before they go; a photo that can't be cleaned
+  isn't sent. Videos go without the place and time they were recorded. Other files go as they are.
 - **Settings** has the same themes and wallpapers as the desktop app.
 
 ## In the background
