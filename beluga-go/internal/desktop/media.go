@@ -36,6 +36,13 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // carry scripts and external references, so it gets a file bubble.
 var previewable = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
 
+// playable are the video types the webview plays inline, on a click (the page asks for nothing before that). By
+// their bytes too: Go's sniffer knows MP4 (ftyp) and WebM (EBML with the webm doctype).
+var playable = map[string]bool{"video/mp4": true, "video/webm": true}
+
+// MaxVideo is the largest video played inline (bytes); bigger ones get a file bubble.
+const MaxVideo = 4 << 30
+
 type fileRef struct{ path, mime string }
 
 // files remembers file items by contact + "/" + message ID.
@@ -80,10 +87,11 @@ func (s *Service) track(m *client.Message) {
 		return
 	}
 	f.Name = client.Clean(f.Name, false)
-	f.Image = false
+	f.Image, f.Video = false, false
 	if f.Path != "" && shortRe.MatchString(m.Contact) && idRe.MatchString(m.ID) {
 		s.files.put(m.Contact+"/"+m.ID, fileRef{path: f.Path, mime: f.Mime})
 		f.Image = previewable[f.Mime] && f.Size > 0 && f.Size <= MaxPreview
+		f.Video = playable[f.Mime] && f.Size > 0 && f.Size <= MaxVideo
 	}
 	f.Path = ""
 }
@@ -129,13 +137,13 @@ func (s *Service) RetryFile(short, id string) error {
 	return nil
 }
 
-// Media serves the picture of a file item at MediaPrefix + "{contact}/{id}" to the webview: only files the page was
+// Media serves the picture or video of a file item at MediaPrefix + "{contact}/{id}" to the webview: only files the page was
 // told about, only when their bytes are one of the previewable picture types (checked, not trusted from the name),
 // and with headers that keep the webview from treating them as anything else.
 func (s *Service) Media(w http.ResponseWriter, r *http.Request) {
 	short, id, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, MediaPrefix), "/")
 	ref, err := s.lookup(short, id)
-	if err != nil || !previewable[ref.mime] {
+	if err != nil || !previewable[ref.mime] && !playable[ref.mime] {
 		http.NotFound(w, r)
 		return
 	}
@@ -146,18 +154,26 @@ func (s *Service) Media(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxPreview {
+	if err != nil || !fi.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(f, head)
 	kind := http.DetectContentType(head[:n])
-	if !previewable[kind] {
-		http.NotFound(w, r)
-		return
-	}
-	if px, ok := pixels(f, kind); !ok || px > MaxPixels {
+	switch {
+	case previewable[kind] && previewable[ref.mime] && fi.Size() <= MaxPreview:
+		if px, ok := pixels(f, kind); !ok || px > MaxPixels {
+			http.NotFound(w, r)
+			return
+		}
+	case playable[kind] && playable[ref.mime] && fi.Size() <= MaxVideo:
+		// Played by the webview's media stack on a click; ServeContent answers its range requests.
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	default:
 		http.NotFound(w, r)
 		return
 	}

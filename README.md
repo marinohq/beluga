@@ -217,8 +217,9 @@ timing and the volume. The full design is in
 | State | What |
 |-------|------|
 | Done | App protocol and vectors, chat and files, local API and CLI · blinded LAN beacons, DHT rendezvous · NAT traversal (AutoNAT, UPnP, hole punching, contact relays; Python with its own) · Bluetooth nearby channel · encrypted store, verification, recovery files · terminal, desktop and Android apps · docs site · benchmarks against a baseline ([ADR 0002](docs/adr/0002-tailcat-benchmark-baseline.md)) |
-| Next | Packages for the desktop app · profile updates · replies, reactions, edits (protocol 0.3) · resumable files |
-| Later | Voice and video messages, calls, small groups, several devices, a mailbox on a device of one's own |
+| Now | **Reach anyone without setup** ([ADR 0018](docs/adr/0018-reach-anyone-without-setup.md)): IPv6, then a Tor onion route so a first contact works across any router or mobile carrier, upgraded to a direct connection whenever one works · **one-file desktop app**: a single program (no separate node to start), an installer that adds the firewall rule, signed builds |
+| Next | Profile pictures (a Belu portrait or your own picture, re-encoded without its metadata) · videos in chat, played inline like pictures (no autoplay, location tags removed) · replies, reactions, edits (protocol 0.3) · resumable files |
+| Later | Voice and video messages, calls, small groups, several devices, a mailbox on a device of one's own, Tor bridges for countries that block Tor |
 
 For the detailed phase breakdown check [architecture section 8](docs/architecture.md#8-roadmap).
 
@@ -238,6 +239,7 @@ All notable changes are tracked in [CHANGELOG](CHANGELOG.md).
 | Threat model | [`docs/threat-model.md`](docs/threat-model.md) |
 | Local control API (shared) | [`spec/local-api.md`](spec/local-api.md) |
 | Security standard | [`docs/standards/security.md`](docs/standards/security.md) |
+| Product rules (ease of use, privacy, security) | [`docs/standards/product.md`](docs/standards/product.md) |
 | Go and Python coding standards | [`docs/standards/go.md`](docs/standards/go.md), [`docs/standards/python.md`](docs/standards/python.md) |
 | Brand kit | [`assets/brand/palette.md`](assets/brand/palette.md) |
 | Privacy, in plain words | [`PRIVACY.md`](PRIVACY.md) |
@@ -342,3 +344,6 @@ Beluga builds on these open-source projects and specifications:
 ## License
 
 Distributed under the [MIT License](LICENSE). Copyright (c) 2026 Marino and the Beluga authors.
+
+The release builds carry the Tor Project's `tor` program for the onion route, unchanged, under its own licences (BSD
+for tor and libevent, Apache 2.0 for OpenSSL); the texts come with it, in `tor/licenses/`.

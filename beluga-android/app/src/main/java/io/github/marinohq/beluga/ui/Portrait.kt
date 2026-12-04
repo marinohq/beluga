@@ -1,6 +1,7 @@
 package io.github.marinohq.beluga.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,11 +10,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -49,17 +56,36 @@ private fun vector(context: Context, pose: String): ImageVector = vectors.getOrP
     }.build()
 }
 
-/** The contact's own Balu; offline is paler, with a hollow dot. Decoration: the words beside it say the same. */
+/** Profile pictures by hash (Beluga.picture); the app provides it, previews and tests get none. */
+val LocalPictures = staticCompositionLocalOf<suspend (String) -> Bitmap?> { { null } }
+
+/** The poses and colours a user may choose for their own picture. */
+fun portraitChoices(context: Context): Portraits = portraits(context)
+
+/**
+ * Someone's own picture, else the Balu they chose, else the one from their ID; offline is paler, with a hollow dot
+ * ([dot] false: no dot). Decoration: the words beside it say the same.
+ */
 @Composable
-fun Presence(short: String, size: Dp, online: Boolean) {
+fun Presence(short: String, size: Dp, online: Boolean, portrait: String = "", picture: String = "", dot: Boolean = true) {
     val r = LocalRoles.current
     val context = LocalContext.current
-    val pick = remember(short) { portraits(context).of(short) }
+    val load = LocalPictures.current
+    val pick = remember(short, portrait) { portraits(context).face(short, portrait) }
     val painter = rememberVectorPainter(remember(pick.pose) { vector(context, pick.pose) })
+    val photo by produceState<ImageBitmap?>(null, picture) { value = if (picture.isEmpty()) null else load(picture)?.asImageBitmap() }
     val tint = hex(pick.tint)
     Box(Modifier.size(size)) {
-        Image(painter, contentDescription = null, modifier = Modifier.size(size).clip(CircleShape).background(if (online) tint else lerp(r.panel, tint, 0.45f)))
-        val dot = Modifier.align(Alignment.BottomEnd).size(size / 3).background(r.panel, CircleShape).padding(2.dp)
-        Box(if (online) dot.background(r.ok, CircleShape) else dot.border(2.dp, r.muted, CircleShape))
+        val round = Modifier.size(size).clip(CircleShape)
+        val shown = photo
+        if (shown != null) {
+            Image(shown, contentDescription = null, contentScale = ContentScale.Crop, alpha = if (online) 1f else 0.6f, modifier = round)
+        } else {
+            Image(painter, contentDescription = null, modifier = round.background(if (online) tint else lerp(r.panel, tint, 0.45f)))
+        }
+        if (dot) {
+            val d = Modifier.align(Alignment.BottomEnd).size(size / 3).background(r.panel, CircleShape).padding(2.dp)
+            Box(if (online) d.background(r.ok, CircleShape) else d.border(2.dp, r.muted, CircleShape))
+        }
     }
 }
