@@ -34,7 +34,9 @@ uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon a
 ## Guardrails
 
 - **App-protocol changes are atomic:** `spec/app-protocol.md` + `spec/vectors/` + `beluga-go` + `beluga-py` in the same change.
-- **No dedicated infrastructure** (§1.3): no servers, no default third-party relays. Relay service is opt-in for volunteer peers.
+- **No dedicated infrastructure** (§1.3): no servers, no default third-party relays. Relays are contacts (ADR 0005).
+  The one outside network allowed is Tor, as an untrusted transport for reaching people on other networks (ADR 0018).
+- **Users configure nothing; ease of use, privacy and security come first:** [`docs/standards/product.md`](standards/product.md).
 - **No custom crypto, no telemetry.**
 - **tailcat** is a benchmark baseline only (`-tags tailcat`), never part of a node. See ADR 0002.
 - Never log keys, plaintext, invites or peer IPs.
@@ -51,6 +53,9 @@ uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon a
 - **Pull request for every change into `main`:** what and why, how it was tested (commands and results), and the
   checklist: protocol atomic, docs and `PRIVACY.md`/threat model in sync, `CHANGELOG.md` under `[Unreleased]` for
   anything a user would notice. Squash or rebase merge (linear history); delete the branch after.
+- **Optimization and security are requirements, not extras.** Every change weighs what it costs (download and binary
+  size, speed, memory, battery) and what it exposes (keys, permissions, signing, network surface, new dependencies).
+  The pull request says what was measured and checked for both. Never trade security for size or speed.
 - **Lint and tests before every commit** for what you touched, all green (`make lint test` at the root runs them
   all; `make check` adds the desktop e2e):
 
