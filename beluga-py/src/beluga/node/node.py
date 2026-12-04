@@ -142,7 +142,7 @@ class Message:
     # A file item (local-api.md): {name, size, path, transfer}; text is "". Outgoing file items are
     # "sending", then "delivered" or "failed".
     file: dict[str, Any] | None = None
-    # The conversation log (app-protocol §5.5); none of these for messages from 0.2.0 nodes.
+    # The conversation log (app-protocol §5.6); none of these for messages from 0.2.0 nodes.
     reply_to: bytes = b""
     lamport: int = 0
     sticker: tuple[int, int] | None = None  # (pack, index); text is ""
@@ -251,7 +251,7 @@ class Node:
     _subs: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set, init=False)
     _history: dict[bytes, list[Message]] = field(default_factory=dict, init=False)
     _unread: dict[bytes, list[bytes]] = field(default_factory=dict, init=False)  # IDs, oldest first
-    # The conversation log (§5.5), in memory like the history: the Lamport counter and how far the
+    # The conversation log (§5.6), in memory like the history: the Lamport counter and how far the
     # contact read, per contact; the user's events waiting to go; the contact's events waiting for
     # their target (with when they came); and which chat version each contact spoke last.
     _lamport: dict[bytes, int] = field(default_factory=dict, init=False)
@@ -850,7 +850,7 @@ class Node:
     # read receipt when the user turned them on.
     def read_chat(self, ref: str, mid: str) -> dict[str, Any]:
         """The user saw the conversation up to a message ("" for all of it). Only this node's own
-        clients learn it, unless read receipts are on: then the contact gets a READ (§5.5)."""
+        clients learn it, unless read receipts are on: then the contact gets a READ (§5.6)."""
         c = self._contact(ref)
         h = self._history.get(c.pub, [])
         upto = len(h) - 1
@@ -868,7 +868,7 @@ class Node:
             )
         return {"contact": c.short, "unread": len(left)}
 
-    # The conversation log (§5.5): the user's reactions, edits and deletes, and receipts.
+    # The conversation log (§5.6): the user's reactions, edits and deletes, and receipts.
     def _tick(self, pub: bytes) -> int:
         self._lamport[pub] = clog.tick(self._lamport.get(pub, 0))
         return self._lamport[pub]
@@ -933,7 +933,7 @@ class Node:
 
     def delete_for_both(self, ref: str, mid: str) -> Message:
         """Delete one of the user's own messages here and ask the contact's node to do the same
-        (a request: their software decides, §5.5)."""
+        (a request: their software decides, §5.6)."""
         return self._change(ref, mid, MsgType.DELETE)
 
     @property
@@ -1786,7 +1786,7 @@ class Node:
 
         def keep(path: Path) -> None:
             # The file takes the offer's file_id, as the sender's item does, so reactions and
-            # replies can name it (app-protocol §5.5); an ID already taken here gets a fresh one.
+            # replies can name it (app-protocol §5.6); an ID already taken here gets a fresh one.
             taken = self._find_message(stream.peer_pub, offer.file_id) is not None
             item = Message(
                 id=secrets.token_bytes(16) if taken else offer.file_id,

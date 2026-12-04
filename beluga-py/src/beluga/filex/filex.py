@@ -145,7 +145,7 @@ async def send_file(
     chunk_size: int = DEFAULT_CHUNK,
     progress: Progress | None = None,
 ) -> FileOffer:
-    """Offer `path` under `file_id`, the conversation item's ID (random if None; §5.5: both sides'
+    """Offer `path` under `file_id`, the conversation item's ID (random if None; §5.6: both sides'
     items share it), and serve chunk requests until the receiver reports the result."""
     if file_id is not None and len(file_id) != 16:
         raise TransferError("a file ID is 16 bytes")

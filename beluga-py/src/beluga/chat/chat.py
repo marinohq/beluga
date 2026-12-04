@@ -1,4 +1,4 @@
-"""Chat protocol (spec/app-protocol.md §5.2, §5.5): messages and events, each answered by
+"""Chat protocol (spec/app-protocol.md §5.2, §5.6): messages and events, each answered by
 CHAT_ACK."""
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ async def send(stream: SecureStream, text: str) -> tuple[bytes, ChatMsg]:
     return env.id, msg
 
 
-# What a 0.3.0 stream carries after HINTS (§5.5). CHAT_MSG is 0.2.0's and closes it.
+# What a 0.3.0 stream carries after HINTS (§5.6). CHAT_MSG is 0.2.0's and closes it.
 LOG_TYPES = frozenset(
     {MsgType.TEXT, MsgType.REACT, MsgType.EDIT, MsgType.DELETE, MsgType.READ, MsgType.STICKER}
 )

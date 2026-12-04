@@ -1,4 +1,4 @@
-"""The conversation log (app-protocol §5.5, ADR 0019): the same scenarios as the Go node's
+"""The conversation log (app-protocol §5.6, ADR 0019): the same scenarios as the Go node's
 internal/node/log_test.go and internal/store/log_test.go."""
 
 from __future__ import annotations

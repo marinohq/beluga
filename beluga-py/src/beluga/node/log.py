@@ -1,4 +1,4 @@
-"""The conversation log (app-protocol §5.5, ADR 0019): the rules for reactions, edits and deletes,
+"""The conversation log (app-protocol §5.6, ADR 0019): the rules for reactions, edits and deletes,
 and how a message or event is written for each chat version. Mirrors beluga-go/internal/store/log.go
 and internal/node/log.go."""
 

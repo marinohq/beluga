@@ -41,7 +41,7 @@ _MAX_PLAINTEXT = MAX_MESSAGE - TAGLEN
 
 PROTO_CONTACT = "/beluga/contact/0.2.0"
 PROTO_CHAT = "/beluga/chat/0.2.0"
-PROTO_CHAT_LOG = "/beluga/chat/0.3.0"  # the conversation log (app-protocol §5.5)
+PROTO_CHAT_LOG = "/beluga/chat/0.3.0"  # the conversation log (app-protocol §5.6)
 PROTO_FILEX = "/beluga/filex/0.2.0"
 PROTO_PROFILE = "/beluga/profile/0.1.0"
 PROTO_RELAY = "/beluga/relay/0.1.0"  # Python-only contact relay (spec/py-transport.md)
