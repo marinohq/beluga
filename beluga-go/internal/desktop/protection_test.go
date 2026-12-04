@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +149,19 @@ func TestProtectionIsClaimedOnlyForTheGoNode(t *testing.T) {
 		if err != nil || i.Name != "Ana" || i.Protection != want || i.BackupMade != (want != "") || i.KeyringAvailable != (want != "") {
 			t.Errorf("%q: %+v %v", impl, i, err)
 		}
+	}
+}
+
+// A wrong passphrase is a flag, not a sentence the page has to recognise (R13).
+func TestUnlocked(t *testing.T) {
+	t.Parallel()
+	if r := Unlocked(nil); !r.OK || r.Locked {
+		t.Fatalf("%+v", r)
+	}
+	if r := Unlocked(fmt.Errorf("start: %w", client.ErrKey)); r.OK || !r.Locked {
+		t.Fatalf("%+v", r)
+	}
+	if r := Unlocked(errors.New("the node didn't start‮")); r.OK || r.Locked || r.Message != "the node didn't start" {
+		t.Fatalf("%+v", r)
 	}
 }
