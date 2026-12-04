@@ -115,9 +115,27 @@ func (n *Node) leaveTor(ctx context.Context, pid peer.ID, addrs []ma.Multiaddr) 
 		slog.Debug("no direct route", "err", err)
 		return // nothing faster: stay on tor
 	}
+	// New streams take the direct connection now (libp2p prefers one that isn't proxied). The tor ones close once
+	// what runs on them has finished, so a message or a file in flight isn't cut off.
 	for _, c := range n.host.Network().ConnsToPeer(pid) {
 		if p2p.IsOnion(c.RemoteMultiaddr()) {
-			_ = c.Close()
+			go closeWhenIdle(ctx, c)
 		}
 	}
 }
+
+// closeWhenIdle closes c once it carries no stream, or after torDrain.
+func closeWhenIdle(ctx context.Context, c network.Conn) {
+	ctx, cancel := context.WithTimeout(ctx, torDrain)
+	defer cancel()
+	for len(c.GetStreams()) > 0 && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	_ = c.Close()
+}
+
+// torDrain bounds how long a tor connection stays open for its last streams once a direct one is up.
+const torDrain = 2 * time.Minute
