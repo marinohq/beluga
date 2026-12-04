@@ -141,15 +141,19 @@ async def send_file(
     stream: SecureStream,
     path: Path,
     *,
+    file_id: bytes | None = None,
     chunk_size: int = DEFAULT_CHUNK,
     progress: Progress | None = None,
 ) -> FileOffer:
-    """Offer `path` and serve chunk requests until the receiver reports the result."""
+    """Offer `path` under `file_id`, the conversation item's ID (random if None; §5.6: both sides'
+    items share it), and serve chunk requests until the receiver reports the result."""
+    if file_id is not None and len(file_id) != 16:
+        raise TransferError("a file ID is 16 bytes")
     name = path.name
     if not valid_file_name(name):
         raise TransferError("file name not allowed")
     size, digest = await asyncio.to_thread(_hash_file, path)
-    offer = FileOffer(secrets.token_bytes(16), name, size, chunk_size, digest)
+    offer = FileOffer(file_id or secrets.token_bytes(16), name, size, chunk_size, digest)
     await stream.send_message(offer.envelope())
     try:
         async with asyncio.timeout(ACCEPT_TIMEOUT):
