@@ -14,6 +14,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+import blake3
 import cbor2
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
@@ -34,8 +35,11 @@ from beluga.wire.bodies import (
     Hints,
     InviteRedeem,
     InviteResult,
+    Picture,
+    PictureGet,
     Ping,
     Pong,
+    Profile,
     ShareEntries,
     ShareError,
     ShareRead,
@@ -48,6 +52,15 @@ from beluga.wire.bodies import (
 OUT = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 RFC8032_SEED = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
 RFC8032_PUB = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+
+
+# A 1x1 PNG (one white pixel) for the PICTURE vectors, and its BLAKE3-256 hash
+# for PROFILE and PICTURE_GET.
+PICTURE_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de"
+    "0000000c4944415478da63f8ffff3f0005fe02fe331295140000000049454e44ae426082"
+)
+PICTURE_HASH = blake3.blake3(PICTURE_PNG).digest()
 
 
 def write(name: str, obj: object) -> None:
@@ -322,6 +335,11 @@ def message_vectors() -> None:
         ),
         ("share_read", ShareRead("photos/2026/belu.png")),
         ("share_error_not_found", ShareError(2)),
+        ("profile_portrait", Profile(3, "Sam \U0001f40b", "wave-3", b"")),
+        ("profile_picture", Profile(4, "Sam", "", PICTURE_HASH)),
+        ("profile_none", Profile(1, "", "", b"")),
+        ("picture_get", PictureGet(PICTURE_HASH)),
+        ("picture", Picture(PICTURE_PNG)),
     ]
     out = []
     for i, (name, body) in enumerate(cases):
@@ -383,6 +401,18 @@ def message_vectors() -> None:
         ("read_backslash", 34, {0: "a\\b"}),
         ("error_code_zero", 35, {0: 0}),
         ("error_code_unknown", 35, {0: 5}),
+        ("profile_missing_picture", 40, {0: 1, 1: "", 2: ""}),
+        ("profile_portrait_and_picture", 40, {0: 1, 1: "", 2: "wave-3", 3: PICTURE_HASH}),
+        ("profile_portrait_uppercase", 40, {0: 1, 1: "", 2: "Wave-3", 3: b""}),
+        ("profile_portrait_two_digits", 40, {0: 1, 1: "", 2: "wave-12", 3: b""}),
+        ("profile_portrait_no_tint", 40, {0: 1, 1: "", 2: "wave", 3: b""}),
+        ("profile_picture_31", 40, {0: 1, 1: "", 2: "", 3: b"\x00" * 31}),
+        ("profile_name_bidi_override", 40, {0: 1, 1: "abc\u202edcba", 2: "", 3: b""}),
+        ("profile_negative_version", 40, {0: -1, 1: "", 2: "", 3: b""}),
+        ("picture_get_31", 41, {0: b"\x00" * 31}),
+        ("picture_empty", 42, {0: b""}),
+        ("picture_too_big", 42, {0: PICTURE_PNG + b"\x00" * 65536}),
+        ("picture_svg", 42, {0: b"<svg xmlns='http://www.w3.org/2000/svg'/>"}),
         ("unknown_type", 99, {0: 0}),
     ]
     bad = []

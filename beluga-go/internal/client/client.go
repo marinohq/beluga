@@ -30,7 +30,9 @@ type Contact struct {
 	Name     string `json:"name"`
 	Verified bool   `json:"verified"`
 	Online   bool   `json:"online"`
-	Unread   int    `json:"unread"` // messages the user hasn't seen, shared by the node's apps
+	Unread   int    `json:"unread"`   // messages the user hasn't seen, shared by the node's apps
+	Portrait string `json:"portrait"` // a drawn Balu the contact chose ("wave-3"), or ""
+	Picture  string `json:"picture"`  // hex hash of the contact's own picture (picture.get), or ""
 }
 
 type Message struct {
@@ -76,6 +78,8 @@ type File struct {
 	Transfer string `json:"transfer,omitempty"`
 	// Image is set by the desktop app (never by the node): the file can be shown inline (Service.Media).
 	Image bool `json:"image,omitempty"`
+	// Video is set by the desktop app (never by the node): the file can be played inline (Service.Media).
+	Video bool `json:"video,omitempty"`
 }
 
 // Conn serialises calls on one connection: apps call from many goroutines, and one API connection carries one

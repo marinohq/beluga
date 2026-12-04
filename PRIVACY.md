@@ -16,7 +16,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 
 | Party | Can see | Cannot see |
 |-------|---------|------------|
-| Your contact | Your messages and files, your Beluga key, your IP address when you connect directly | Anything you didn't send them |
+| Your contact | Your messages and files, your Beluga key, your name and profile picture, your IP address when you connect directly | Anything you didn't send them, or the location and camera data of the photo your picture was made from |
 | A relay peer (one of your contacts, when a direct connection fails or isn't there yet) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
 | Peers in the lookup network (DHT; on by default in the Go node and the apps, `--dht=false` turns it off) | That an encrypted record exists, when it is stored or fetched, and your IP address. These are your contacts, and nodes reached through them | Your messages, your addresses, whose record it is, or who is being looked for |
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |

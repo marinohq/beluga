@@ -18,6 +18,8 @@ DEFAULT_CHUNK = 61440
 MAX_PATH = 1024
 MAX_ENTRIES = 64
 MAX_DISPLAY_NAME = 64
+MAX_PICTURE = 65536
+PICTURE_HASH_LEN = 32
 # Bidirectional formatting characters: they can make a name display as something else.
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
@@ -448,6 +450,92 @@ class ShareError(Body):
         return cls(code)
 
 
+def valid_portrait(p: str) -> bool:
+    """§5.5: empty, or <pose>-<tint>: 1-16 lowercase ASCII letters, a hyphen, one digit."""
+    if p == "":
+        return True
+    pose, sep, tint = p.partition("-")
+    return (
+        sep == "-"
+        and 1 <= len(pose) <= 16
+        and all("a" <= c <= "z" for c in pose)
+        and len(tint) == 1
+        and "0" <= tint <= "9"
+    )
+
+
+def picture_format(data: bytes) -> bool:
+    """Whether data starts like a JPEG, PNG or WebP image."""
+    return (
+        data[:3] == b"\xff\xd8\xff"
+        or data[:8] == b"\x89PNG\r\n\x1a\n"
+        or (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Profile(Body):
+    """A contact's display name and picture (§5.5); at most one of portrait and picture is set."""
+
+    TYPE: ClassVar[MsgType] = MsgType.PROFILE
+    version: int
+    name: str
+    portrait: str
+    picture: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.version, 1: self.name, 2: self.portrait, 3: self.picture}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 4, "PROFILE")
+        portrait = _text(body[2], "portrait", 0, 18)
+        if not valid_portrait(portrait):
+            raise WireError("portrait: expected empty or <pose>-<digit>")
+        picture = _bytes(body[3], "picture")
+        if len(picture) not in (0, PICTURE_HASH_LEN):
+            raise WireError(f"picture: expected empty or {PICTURE_HASH_LEN} bytes")
+        if portrait and picture:
+            raise WireError("portrait and picture are not both set")
+        return cls(_uint(body[0], "version"), _display_name(body[1]), portrait, picture)
+
+
+@dataclass(frozen=True, slots=True)
+class PictureGet(Body):
+    TYPE: ClassVar[MsgType] = MsgType.PICTURE_GET
+    picture: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.picture}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "PICTURE_GET")
+        return cls(_bytes(body[0], "picture", PICTURE_HASH_LEN))
+
+
+@dataclass(frozen=True, slots=True)
+class Picture(Body):
+    TYPE: ClassVar[MsgType] = MsgType.PICTURE
+    data: bytes
+
+    def __repr__(self) -> str:  # the picture's bytes stay out of logs
+        return f"Picture(len={len(self.data)})"
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.data}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "PICTURE")
+        data = _bytes(body[0], "data", max_len=MAX_PICTURE)
+        if not data:
+            raise WireError("data: empty")
+        if not picture_format(data):
+            raise WireError("data: expected a JPEG, PNG or WebP image")
+        return cls(data)
+
+
 BODIES: dict[int, type[Body]] = {
     c.TYPE: c
     for c in (
@@ -469,6 +557,9 @@ BODIES: dict[int, type[Body]] = {
         ShareEntries,
         ShareRead,
         ShareError,
+        Profile,
+        PictureGet,
+        Picture,
     )
 }
 

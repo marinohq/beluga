@@ -46,6 +46,19 @@ android {
     }
     sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand/res"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/brand/assets"))
+    // One APK per processor, so a phone downloads only the Go core it runs. The release asks for it (-PabiSplits=true)
+    // and builds the core for exactly these two; a local build stays one APK for whatever cores build-core.sh made.
+    // Same versionCode for both: a phone only ever installs its own.
+    splits {
+        abi {
+            isEnable = findProperty("abiSplits") == "true"
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+    // Compressed native libraries: the download is what people wait for, and the Go core shrinks to about a third.
+    // Android unpacks them once at install.
     packaging {
         jniLibs.useLegacyPackaging = true
     }
