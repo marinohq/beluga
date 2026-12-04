@@ -264,6 +264,7 @@ rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga
 | [0013](docs/adr/0013-encrypted-store-keyed-from-identity.md) | An encrypted SQLite store, keyed from the identity |
 | [0014](docs/adr/0014-account-and-device-keys.md) | One account on several devices: move first, then linked devices (not built) |
 | [0017](docs/adr/0017-encrypted-by-default.md) | New installs are encrypted by default, with the key in the system keyring |
+| [0019](docs/adr/0019-conversation-log.md) | The conversation log: replies, reactions, edits, deletes, opt-in read receipts and stickers in chat 0.3.0 |
 
 ## Repository Layout
 

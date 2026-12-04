@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **The conversation log, protocol 0.3 (first part):** replies, reactions, edits, deletes, read receipts and stickers
+  have their message types, limits and test vectors, and both nodes decode them. Read receipts are off by default and
+  work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
+
 ## [0.1.0-alpha.2] - 2026-12-02
 
 ### Added
