@@ -58,7 +58,8 @@ export async function newest(repoUrl: string): Promise<Release | null> {
           arch: file(/^beluga-desktop-.*-linux-amd64\.pkg\.tar\.zst$/),
         },
         mac: file(/^beluga-desktop-.*-macos-arm64\.tar\.gz$/),
-        windows: file(/^beluga-desktop-.*-windows-amd64\.zip$/),
+        // The installer (it adds the firewall rule); releases before 0.1.0-alpha.3 had a zip.
+        windows: file(/^beluga-desktop-.*-windows-amd64-setup\.exe$/) ?? file(/^beluga-desktop-.*-windows-amd64\.zip$/),
         android: file(/^beluga-android-.*\.apk$/),
       };
       if (out.mac || out.windows || out.android || Object.values(out.linux).some(Boolean)) return out;

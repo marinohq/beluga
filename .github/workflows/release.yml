@@ -2,7 +2,8 @@ name: release
 
 # A tag vX.Y.Z (the version in beluga-py/pyproject.toml) runs the full CI, then builds and publishes:
 #   Go: belugad, beluga and beluga-tui for Linux, macOS, Windows (amd64, arm64) and Android (arm64, e.g. Termux)
-#   Desktop: the app with belugad, beluga and beluga-tui beside it, for Linux, macOS and Windows (unsigned for now)
+#   Desktop: the app (the node is inside it) for Linux, macOS and Windows (unsigned for now). Windows: one .exe and an
+#   installer that adds the firewall rule; Linux and macOS: belugad, beluga and beluga-tui beside it for the terminal
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
 #   Containers: ghcr.io/marinohq/beluga-go and ghcr.io/marinohq/beluga-py, multi-arch, with provenance and SBOM
 # Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marinohq/beluga`).
@@ -112,20 +113,28 @@ jobs:
           cache: pnpm
           cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-      - name: Build the app and the node beside it
+      - name: Build the app
         run: |
           name="beluga-desktop-${VERSION}-${{ matrix.platform }}"
           out="$PWD/dist/$name"; mkdir -p "$out"
           ld="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}"
           gui=""; exe=""; [ "$RUNNER_OS" = Windows ] && gui="-H=windowsgui" && exe=".exe"
-          (cd beluga-go && CGO_ENABLED=0 go build -trimpath -ldflags="$ld" -o "$out/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui)
+          if [ "$RUNNER_OS" != Windows ]; then
+            (cd beluga-go && CGO_ENABLED=0 go build -trimpath -ldflags="$ld" -o "$out/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui)
+          fi
           cd beluga-go/desktop
           wails3 generate bindings -f '-tags production' -clean=true -ts
           (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
           go build -tags production -trimpath -ldflags="$ld $gui" -o "$out/beluga-desktop$exe" .
-          cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
-          cd "$GITHUB_WORKSPACE/dist"
-          if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$name.zip" "$name"; else tar -czf "$name.tar.gz" "$name"; fi
+          "$out/beluga-desktop$exe" node --help
+          if [ "$RUNNER_OS" = Windows ]; then
+            # One program to download, or its installer; the command line tools are in the beluga-go zip.
+            sh build/windows/installer.sh "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name-setup.exe" "$VERSION"
+            mv "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name.exe"
+          else
+            cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
+            (cd "$GITHUB_WORKSPACE/dist" && tar -czf "$name.tar.gz" "$name")
+          fi
       - name: Packages (deb, rpm, Arch, AppImage)
         if: runner.os == 'Linux'
         run: |
@@ -136,7 +145,7 @@ jobs:
           name: desktop-${{ matrix.platform }}
           path: |
             dist/*.tar.gz
-            dist/*.zip
+            dist/*.exe
             dist/*.deb
             dist/*.rpm
             dist/*.pkg.tar.zst
