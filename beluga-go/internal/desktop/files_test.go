@@ -1,8 +1,13 @@
 package desktop
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/jpeg"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +38,7 @@ func (f *fileNode) Call(method string, params, _ any) error {
 		}
 	case "file.accept":
 		f.acc = p
+	case "contact.remove":
 	default:
 		return errors.New("unexpected " + method)
 	}
@@ -186,5 +192,60 @@ func TestFileEventsAndNotifications(t *testing.T) {
 	}})
 	if len(r.nts) != 0 {
 		t.Errorf("notified while focused: %q", r.nts)
+	}
+}
+
+// A photo goes out as a copy without its location (package scrub), under its own name, in SentDir/<contact>/; a
+// damaged one isn't sent; removing the contact removes the copies.
+func TestSendFilesCleansPhotos(t *testing.T) {
+	f, r := &fileNode{}, &recorder{}
+	sent := t.TempDir()
+	s := &Service{API: f, Emit: r.emit, SentDir: sent}
+	home := t.TempDir()
+	var enc bytes.Buffer
+	if err := jpeg.Encode(&enc, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	gps := []byte("\xFF\xE1\x00\x1BExif\x00\x00GPS 52.5200 N 13.40")
+	photo := append(append(append([]byte{}, enc.Bytes()[:2]...), gps...), enc.Bytes()[2:]...)
+	orig := filepath.Join(home, "Holiday.JPG")
+	if err := os.WriteFile(orig, photo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(home, "broken.jpg")
+	if err := os.WriteFile(broken, []byte("\xFF\xD8\xFF\xE1\x00\x40Exif"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(home, "notes.txt")
+	if err := os.WriteFile(notes, []byte("GPS 52.52"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SendFiles(alice, []string{orig, broken, notes}); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	slices.Sort(f.sent)
+	if len(f.sent) != 2 || f.sent[1] != notes {
+		t.Fatalf("sent %v", f.sent)
+	}
+	copyPath := f.sent[0]
+	if filepath.Base(copyPath) != "Holiday.JPG" || !strings.HasPrefix(copyPath, filepath.Join(sent, alice)+string(filepath.Separator)) {
+		t.Fatalf("copy at %s", copyPath)
+	}
+	got, err := os.ReadFile(copyPath) //nolint:gosec // the test's own file
+	if err != nil || bytes.Contains(got, []byte("52.52")) {
+		t.Fatalf("location still in the copy (%v)", err)
+	}
+	if b, _ := os.ReadFile(orig); !bytes.Equal(b, photo) { //nolint:gosec // the test's own file
+		t.Fatal("the original changed")
+	}
+	if len(r.evs) != 1 || r.evs[0].Name != "broken.jpg" || !strings.Contains(r.evs[0].Error, "damaged") {
+		t.Fatalf("events %+v", r.evs)
+	}
+	if err := s.RemoveContact(alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(sent, alice)); !os.IsNotExist(err) {
+		t.Fatal("copies kept after the contact was removed")
 	}
 }

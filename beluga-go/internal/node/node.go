@@ -15,8 +15,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/event"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -91,6 +93,12 @@ type Config struct {
 	// NewNearby makes a nearby transport when the user turns nearby mode on at runtime (nearby.set); nil means this
 	// node can't (no Bluetooth support on this system).
 	NewNearby func() nearby.Transport
+	// Tor is the tor program (onion.Locate) for the onion route, the last way contacts reach this node (ADR 0018);
+	// "" is none.
+	Tor string
+	// OnionWhenNeeded runs tor only while an invite is live or nothing else reaches the node (phones: battery).
+	// Otherwise it runs all the time.
+	OnionWhenNeeded bool
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -143,13 +151,18 @@ func (m Message) Public() map[string]any {
 
 // Node is a running Beluga peer.
 type Node struct {
-	cfg    Config
-	id     *identity.Identity
-	host   host.Host
-	store  *store.Store
-	share  *filex.ShareConfig
-	events broker
-	lock   io.Closer // holds the data folder; released by Close
+	onion      *p2p.Onion    // the Tor transport, nil without a tor program
+	onionDone  chan struct{} // closed when runOnion has stopped tor
+	onionWake  chan struct{} // starts a sleeping tor at once (an invite is being made)
+	onionReady atomic.Bool   // the onion address is listening: it is in Hints
+	inviting   atomic.Int32  // invites waiting for the onion address
+	cfg        Config
+	id         *identity.Identity
+	host       host.Host
+	store      *store.Store
+	share      *filex.ShareConfig
+	events     broker
+	lock       io.Closer // holds the data folder; released by Close
 
 	mu              sync.Mutex
 	out             outbox                // guarded by mu (its channel needs no lock)
@@ -162,6 +175,7 @@ type Node struct {
 	pairSecrets     map[string][]byte     // guarded by mu; per contact (hex public key), for LAN beacons
 	relays          relays                // guarded by mu
 	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
+	toldProfile     map[peer.ID]uint64    // guarded by mu; the PROFILE version last sent per contact
 
 	protecting sync.Mutex // held during Protect
 	protectMu  sync.Mutex
@@ -247,10 +261,14 @@ func New(cfg Config) (n *Node, err error) {
 		_ = st.Close()
 		return nil, err
 	}
+	var onionT *p2p.Onion
+	if cfg.Tor != "" {
+		onionT = p2p.NewOnion()
+	}
 	h, err := p2p.NewHost(id, p2p.Config{
 		Listen: cfg.Listen, PortMap: cfg.PortMap, RelayService: cfg.RelayService, BehindNAT: cfg.BehindNAT,
-		NoHolePunch: cfg.NoHolePunch,
-		IsContact:   func(pid peer.ID) bool { return isContact(st, pid) },
+		NoHolePunch: cfg.NoHolePunch, Onion: onionT,
+		IsContact: func(pid peer.ID) bool { return isContact(st, pid) },
 	})
 	if err != nil {
 		stop()
@@ -259,7 +277,7 @@ func New(cfg Config) (n *Node, err error) {
 	}
 	n = &Node{
 		cfg: cfg, lock: lock, id: id, protection: cfg.Protection, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, toldProfile: map[peer.ID]uint64{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	n.chatBudgets.set(chatBurst, chatRate)
@@ -268,9 +286,18 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoChatLog, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
+	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
+	if onionT != nil {
+		n.onion, n.onionDone, n.onionWake = onionT, make(chan struct{}), make(chan struct{}, 1)
+		go n.runOnion(n.life)
+	}
 	go n.runRelays(n.life)
-	go n.runAddressBook(n.life)
+	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
+		go n.runAddressBook(n.life, sub)
+	} else {
+		slog.Debug("identify events unavailable", "err", err)
+	}
 	go n.runOutbox(n.life)
 	if err := n.startNearby(); err != nil {
 		_ = n.Close()
@@ -392,6 +419,9 @@ func (n *Node) Close() error {
 	if n.dht != nil {
 		_ = n.dht.Close()
 	}
+	if n.onionDone != nil {
+		<-n.onionDone // tor stopped (Tor.Stop waits at most 5 s)
+	}
 	err := errors.Join(n.host.Close(), n.store.Close())
 	_ = n.lock.Close() // last: another node may start here now
 	return err
@@ -422,7 +452,9 @@ func (n *Node) Hints() []string {
 // Info is the node.info result.
 func (n *Node) Info() map[string]any {
 	nid := n.id.NodeID()
+	prof := n.store.Profile()
 	return map[string]any{
+		"portrait": prof.Portrait, "picture": hex.EncodeToString(prof.Picture),
 		"impl": "beluga-go", "node_id": hex.EncodeToString(nid[:]), "short": identity.Short(nid),
 		"public_key": hex.EncodeToString(n.id.PublicKey()), "listen": n.Hints(), "name": n.store.ProfileName(),
 		"contacts":   len(n.store.Contacts()),
@@ -600,6 +632,7 @@ func (n *Node) SetName(name string) (string, error) {
 	if err := n.store.SetProfileName(n.life, name); err != nil {
 		return "", err
 	}
+	n.tellProfileAll() // contacts see the new name (spec §5.5)
 	return name, nil
 }
 
@@ -611,6 +644,7 @@ func (n *Node) CreateInvite(ttl time.Duration) (string, error) {
 // CreateInviteN is CreateInvite with at most maxHints addresses (0 = all, up to the protocol's 16), best first:
 // a QR code has to stay small.
 func (n *Node) CreateInviteN(ttl time.Duration, maxHints int) (string, error) {
+	n.onionForInvite(n.life)
 	hints := n.Hints()
 	if maxHints > 0 && len(hints) > maxHints {
 		hints = hints[:maxHints]
@@ -666,10 +700,11 @@ func (n *Node) AddContact(ctx context.Context, uri, name string) (store.Contact,
 	}
 	// The user's name wins, then the inviter's own suggestion. An existing contact keeps its name unless the user
 	// gave one (store.Put); a new contact without any name gets its short ID.
+	suggested := false
 	if name == "" && !n.store.IsContact(inv.Pub) {
-		name = n.store.UniqueName(res.Name, inv.Pub)
+		name, suggested = n.store.UniqueName(res.Name, inv.Pub), true
 	}
-	c := store.Contact{Pub: inv.Pub, Name: name, Hints: inv.Hints}
+	c := store.Contact{Pub: inv.Pub, Name: name, Hints: inv.Hints, NameSuggested: suggested}
 	if err := n.store.Put(ctx, c); err != nil {
 		return store.Contact{}, err
 	}
@@ -816,7 +851,7 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		}
 		if state == store.StateWaiting {
 			// Waiting is normal (design rule 4), like a pending message: not an error.
-			n.wait(c.Pub)
+			n.keepWaiting(c.Pub) // a file sent during a cut doesn't push the next retry out either
 			slog.Debug("file waits for its contact", "why", msg)
 			return map[string]any{
 				"transfer": tid, "name": item.File.Name, "size": item.File.Size, "contact": c.Short(), "id": id,
@@ -967,11 +1002,11 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 	}
 	if ok {
 		// A new contact gets the name it suggested; an existing one keeps the user's name (research V2).
-		name := ""
+		name, suggested := "", false
 		if !n.store.IsContact(pub) {
-			name = n.store.UniqueName(req.Name, pub)
+			name, suggested = n.store.UniqueName(req.Name, pub), true
 		}
-		if err := n.store.Put(n.life, store.Contact{Pub: pub, Name: name, Hints: req.Hints}); err != nil {
+		if err := n.store.Put(n.life, store.Contact{Pub: pub, Name: name, Hints: req.Hints, NameSuggested: suggested}); err != nil {
 			return err
 		}
 		c, _ := n.store.Get(pub)
@@ -1003,6 +1038,11 @@ func (n *Node) serveChat(s stream, pub []byte) error {
 		// The contact's own current addresses (spec §5.2) replace the stored ones.
 		if changed, err := n.store.SetHints(n.life, pub, hints); err == nil && changed {
 			slog.Debug("contact addresses updated", "count", len(hints)) // never the addresses
+		}
+		if pid, err := p2p.PeerIDFromPub(pub); err == nil && n.onion != nil {
+			if addrs, err := p2p.AddrsFor(pid, hints); err == nil {
+				go n.leaveTor(n.life, pid, addrs)
+			}
 		}
 	})
 }

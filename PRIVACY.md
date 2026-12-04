@@ -16,7 +16,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 
 | Party | Can see | Cannot see |
 |-------|---------|------------|
-| Your contact | Your messages and files, your Beluga key, your IP address when you connect directly | Anything you didn't send them |
+| Your contact | Your messages and files, your Beluga key, your name and profile picture, your IP address when you connect directly | Anything you didn't send them, or the location and camera data of the photo your picture was made from |
 | A relay peer (one of your contacts, when a direct connection fails or isn't there yet) | That two IP addresses are talking, when, and roughly how much | Message or file contents (end-to-end encrypted), who you are beyond your IP |
 | Peers in the lookup network (DHT; on by default in the Go node and the apps, `--dht=false` turns it off) | That an encrypted record exists, when it is stored or fetched, and your IP address. These are your contacts, and nodes reached through them | Your messages, your addresses, whose record it is, or who is being looked for |
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
@@ -65,10 +65,14 @@ This page explains, in plain words, what happens to your data. It is not a legal
   files where they are. The Android app keeps its own copy of each file you send, for previews and sending it again,
   and deletes those copies when you remove the contact; it keeps received files in its own storage, where other apps
   can't read them (files received by earlier versions on Android 8–10 stay where other apps with storage access can).
-- **Files go as they are, metadata included** (a photo's location, camera and time), with one exception: the
-  Android app re-encodes photos before sending them, which removes that metadata, and refuses to send a photo it
-  can't re-encode (HEIC needs Android 9 or later). GIFs, videos and documents are sent unchanged, and a file's name
-  (camera names often contain the date and time) goes with it. Photos the Android app re-encodes get a neutral name.
+- **Photos and videos lose their hidden details before they go** (where and when they were taken, the camera):
+  the Android app re-encodes photos and blanks the metadata of MP4 videos, and refuses to send a photo it can't
+  re-encode (HEIC needs Android 9 or later). The desktop app sends a cleaned copy of JPEG, PNG and WebP photos and of
+  MP4 and MOV videos, without decoding them again, so nothing is lost; it keeps a photo's orientation and colour
+  profile, and refuses to send one that looks damaged. It keeps those copies in the node's data folder and deletes
+  them when you remove the contact. Other files go as they are (GIFs, HEIC photos from the desktop, documents),
+  and so does the command line (`beluga send`). A file's name (camera names often contain the date and time) goes
+  with it; photos the Android app re-encodes get a neutral name.
 - **Pictures from contacts are shown in the chat by themselves** (up to 25 MiB arrive without asking), so your
   device decodes them. Beluga checks the file's real type and size first and never displays SVG.
 - **The Android app keeps running when you close its window** (you can turn that off), so that messages arrive: nobody else

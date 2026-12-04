@@ -107,4 +107,46 @@ class MediaRulesTest {
         assertFalse(MediaRules.isSentCopy(root, "/data/files/outgoing/../node/identity.cbor"))
         assertFalse(MediaRules.isSentCopy(root, "/data/files/outgoing2/x"))
     }
+
+    @Test
+    fun videosAreKnownByTheirFirstBytes() {
+        val mp4 = byteArrayOf(0, 0, 0, 0x18) + "ftypmp42".toByteArray()
+        val webm = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+        assertTrue(MediaRules.looksLikeVideo(mp4))
+        assertTrue(MediaRules.looksLikeVideo(webm))
+        assertFalse(MediaRules.looksLikeVideo("<html><body>".toByteArray()))
+        assertFalse(MediaRules.looksLikeVideo(ByteArray(3)))
+    }
+
+    private fun box(type: String, vararg body: ByteArray): ByteArray {
+        val content = body.fold(ByteArray(0)) { a, b -> a + b }
+        val size = 8 + content.size
+        return byteArrayOf((size shr 24).toByte(), (size shr 16).toByte(), (size shr 8).toByte(), size.toByte()) + type.toByteArray(Charsets.ISO_8859_1) + content
+    }
+
+    @Test
+    fun videoMetadataIsBlankedAndTheRestKept() {
+        val where = "+52.5200+013.4050/".toByteArray()
+        val file = box("ftyp", "mp42isom".toByteArray()) +
+            box("moov", box("mvhd", ByteArray(20) { 1 }), box("udta", box("\u00a9xyz", where)), box("trak", box("tkhd", ByteArray(8) { 2 }), box("meta", "Pixel 9".toByteArray()))) +
+            box("mdat", ByteArray(64) { 3 })
+        val f = File.createTempFile("video", ".mp4").apply { writeBytes(file) }
+        try {
+            assertEquals(2, java.io.RandomAccessFile(f, "rw").use { MediaRules.scrubMp4(it) })
+            val out = f.readBytes()
+            assertEquals(file.size, out.size)
+            val text = String(out, Charsets.ISO_8859_1)
+            assertFalse(text.contains("52.5200") || text.contains("Pixel") || text.contains("udta") || text.contains("meta"))
+            assertTrue(text.contains("mvhd") && text.contains("tkhd") && text.contains("mdat"))
+            assertTrue(out.takeLast(64).all { it == 3.toByte() }) // the video itself is untouched
+            // Not an MP4, or a broken one: nothing changes.
+            val html = "<html>not a video</html>".toByteArray()
+            f.writeBytes(html)
+            assertEquals(0, java.io.RandomAccessFile(f, "rw").use { MediaRules.scrubMp4(it) })
+            f.writeBytes(box("ftyp", "mp42".toByteArray()) + byteArrayOf(0x7f, 0, 0, 0) + "moov".toByteArray())
+            assertEquals(0, java.io.RandomAccessFile(f, "rw").use { MediaRules.scrubMp4(it) })
+        } finally {
+            f.delete()
+        }
+    }
 }

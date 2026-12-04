@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -278,5 +281,44 @@ func TestConversationLogMethods(t *testing.T) {
 	}
 	if err := cb.Call("receipts.set", nil, nil); err == nil {
 		t.Error("receipts.set without on succeeded")
+	}
+}
+
+// profile.picture sets a portrait or a picture from a file; node.info and picture.get show it.
+func TestProfilePicture(t *testing.T) {
+	_, sock := start(t)
+	c := dial(t, sock)
+	var res map[string]any
+	if err := c.Call("profile.picture", map[string]any{"portrait": "swim-2"}, &res); err != nil || res["portrait"] != "swim-2" {
+		t.Fatalf("portrait: %v %v", res, err)
+	}
+	var rpc *Error
+	if err := c.Call("profile.picture", map[string]any{}, nil); !errors.As(err, &rpc) || rpc.Code != CodeInvalidParams {
+		t.Fatalf("neither portrait nor path: %v", err)
+	}
+	img := image.NewGray(image.Rect(0, 0, 64, 64))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "me.png")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call("profile.picture", map[string]any{"path": path}, &res); err != nil || res["picture"] == "" || res["portrait"] != "" {
+		t.Fatalf("picture: %v %v", res, err)
+	}
+	var info map[string]any
+	if err := c.Call("node.info", nil, &info); err != nil || info["picture"] != res["picture"] {
+		t.Fatalf("node.info: %v %v", info, err)
+	}
+	var pic struct {
+		Data []byte `json:"data"`
+	}
+	if err := c.Call("picture.get", map[string]any{"picture": res["picture"]}, &pic); err != nil || len(pic.Data) == 0 {
+		t.Fatalf("picture.get: %d bytes, %v", len(pic.Data), err)
+	}
+	if err := c.Call("picture.get", map[string]any{"picture": "00"}, nil); err == nil {
+		t.Fatal("unknown picture returned")
 	}
 }

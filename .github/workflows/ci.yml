@@ -93,15 +93,24 @@ jobs:
         working-directory: beluga-go/desktop/frontend
       - name: Build
         run: |
-          flags=()
-          [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui)
-          go build -tags production "${flags[@]}" -o bin/ .
+          flags=(); exe=""
+          [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui) && exe=".exe"
+          go build -tags production "${flags[@]}" -o "bin/beluga-desktop$exe" .
+      - name: The node runs from the app's own binary
+        run: |
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          "bin/beluga-desktop$exe" node --help
+          if "bin/beluga-desktop$exe" node --no-such-flag; then echo "::error::node mode accepted a bad flag"; exit 1; fi
+      - name: Windows installer (with its firewall rule)
+        if: runner.os == 'Windows'
+        run: sh build/windows/installer.sh bin/beluga-desktop.exe bin/beluga-desktop-setup.exe
       - name: Linux packages (the AppImage only in a release)
         if: runner.os == 'Linux'
         run: |
           bash build/linux/package.sh deb rpm archlinux
           sudo apt-get install -y ./dist/*.deb
           beluga version && command -v belugad beluga-desktop
+          LD_LIBRARY_PATH=/usr/lib/beluga/tor /usr/lib/beluga/tor/tor --version | head -n 1  # as the node runs it
 
   desktop:
     # The desktop app in Wails server mode (no GTK/WebKit needed): bindings, frontend checks and unit tests, lint,

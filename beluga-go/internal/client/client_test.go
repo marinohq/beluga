@@ -269,3 +269,20 @@ func TestEnsureNodeKeyMissing(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// An app that carries the node starts itself with NodeCommand first; an explicit belugad still wins.
+func TestNodeCommandSelf(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, args, err := nodeCommand(NodeOptions{DataDir: "/d", Self: true, Args: []string{"--lan=false"}})
+	if err != nil || bin != exe || strings.Join(args, " ") != "node --data /d --lan=false" {
+		t.Fatalf("self: %s %v %v", bin, args, err)
+	}
+	bin, args, err = nodeCommand(NodeOptions{DataDir: "/d", Self: true, Belugad: "/opt/belugad"})
+	if err != nil || bin != "/opt/belugad" || strings.Join(args, " ") != "--data /d" {
+		t.Fatalf("explicit: %s %v %v", bin, args, err)
+	}
+}
