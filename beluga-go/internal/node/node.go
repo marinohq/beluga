@@ -820,7 +820,7 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		}
 		if state == store.StateWaiting {
 			// Waiting is normal (design rule 4), like a pending message: not an error.
-			n.wait(c.Pub)
+			n.keepWaiting(c.Pub) // a file sent during a cut doesn't push the next retry out either
 			slog.Debug("file waits for its contact", "why", msg)
 			return map[string]any{
 				"transfer": tid, "name": item.File.Name, "size": item.File.Size, "contact": c.Short(), "id": id,

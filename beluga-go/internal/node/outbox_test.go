@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -305,4 +307,38 @@ func TestFlushUnrecordedAckKeepsScheduleAndSendsFiles(t *testing.T) {
 		t.Fatal("an unrecorded ACK must be tried again")
 	}
 	waitEvent(t, events, "file.done")
+}
+
+// Messages written while a contact can't be reached don't push the next retry out: only scheduled retries back off
+// (E15, testbed/partition.sh: twenty sends during a 15 s cut used to mean 15 minutes before anything moved).
+func TestSendsDuringACutKeepTheSchedule(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice := newNode(t)
+	bob, err := New(Config{DataDir: t.TempDir(), Listen: loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	befriend(t, bob, alice)
+	bobID := identity.Short(bob.id.NodeID())
+	_ = bob.Close()
+	for i := range 6 {
+		if _, err := alice.SendChat(ctx, bobID, fmt.Sprint("during the cut ", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := hex.EncodeToString(bob.id.PublicKey())
+	alice.mu.Lock()
+	b, at := alice.out.backoff[k], alice.out.waiting[k]
+	alice.mu.Unlock()
+	if b != firstBackoff || time.Until(at) > firstBackoff {
+		t.Fatalf("backoff %v, next try in %v: want at most %v", b, time.Until(at).Round(time.Second), firstBackoff)
+	}
+	alice.retryAll() // the network changed: everyone waiting is due now
+	alice.mu.Lock()
+	at = alice.out.waiting[k]
+	alice.mu.Unlock()
+	if time.Until(at) > 0 {
+		t.Fatal("not due after retryAll")
+	}
 }
