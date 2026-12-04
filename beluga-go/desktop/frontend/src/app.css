@@ -583,11 +583,14 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 }
 
 /* The conversation log (chat 0.3): replies, reactions, edits, deletes. */
-.msg { position: relative; }
-.msg-actions { position: absolute; top: 0; inset-inline-end: calc(100% + 0.25rem); opacity: 0; transition: opacity var(--belu-motion-fast, 120ms); }
-.msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: auto; right: calc(100% + 0.25rem); }
-.msg:not(.out) .msg-actions { right: auto; left: calc(100% + 0.25rem); }
-.msg:hover .msg-actions, .msg:focus-within .msg-actions { opacity: 1; }
+/* A message's menu button sits in a strip of its own beside the bubble, inside the message's box: it covers no text.
+   Shown under the pointer, and to the keyboard once focus is in the list (the list takes focus first, so Tab then
+   reaches every message's menu). */
+.msg { position: relative; padding-inline-end: 2.6rem; }
+.msg.out { padding-inline-end: 0; padding-inline-start: 2.6rem; }
+.msg-actions { position: absolute; top: 0; inset-inline-end: 0; visibility: hidden; }
+.msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: 0; }
+.msg:hover .msg-actions, .msg:focus-within .msg-actions, .log-scroll:focus-within .msg-actions { visibility: visible; }
 .quote {
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; max-width: 100%; margin-bottom: 0.2rem;
   padding: 0.25rem 0.6rem; border: 0; border-inline-start: 3px solid var(--accent); border-radius: var(--belu-radius-sm);
@@ -608,4 +611,3 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 .compose-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); font-size: var(--belu-text-xs); }
 .compose-what { display: flex; gap: 0.5rem; min-width: 0; flex: 1; }
 .compose-note { margin: 0; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); }
-@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
