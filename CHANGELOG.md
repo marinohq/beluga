@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   when a reaction, edit or delete couldn't go to them. Every change is kept and sent again until the contact has it,
   like a message, and backups carry them. New local API methods: `chat.react`, `chat.edit`, `receipts.get` and
   `receipts.set`, plus `reply_to` and `sticker` for `chat.send` and `for: "both"` for `chat.delete`.
+- **Replies, reactions, edits and deletes on Android:** a long press on a message opens its menu: react, reply, edit,
+  delete for both or only on this phone. Replies quote what they answer, edited messages say so, and Settings has a
+  read receipts switch (off). Stickers show as a placeholder until the sticker art is in.
 - **Replies, reactions, edits and deletes in the desktop app:** each message has a menu to reply, react, edit or delete
   it for both of you; replies quote what they answer, edited messages say so, and Settings has a read receipts switch
   (off). Stickers show as a placeholder until the sticker art is in.
