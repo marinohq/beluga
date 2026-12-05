@@ -45,16 +45,22 @@ type Onion struct {
 	mu    sync.Mutex
 	route *OnionRoute         // guarded by mu
 	warm  map[string]warmConn // guarded by mu; by "<id>:<port>", streams Warm opened for the next Dial
-	up    transport.Upgrader
-	rcmgr network.ResourceManager
 }
 
 // NewOnion returns the transport, unconnected; libp2p.Transport(o.constructor) adds it to a host.
 func NewOnion() *Onion { return &Onion{} }
 
-func (o *Onion) constructor(up transport.Upgrader, rcmgr network.ResourceManager) *Onion {
-	o.up, o.rcmgr = up, rcmgr
-	return o
+// onionTransport is the Onion as one host's transport, with that host's upgrader. libp2p builds more than one host
+// from a node's transports (its NAT service dials back from hosts with throwaway keys), so each gets its own: one
+// upgrader shared by all of them would make the node's onion address answer under whichever key came last.
+type onionTransport struct {
+	*Onion
+	up    transport.Upgrader
+	rcmgr network.ResourceManager
+}
+
+func (o *Onion) constructor(up transport.Upgrader, rcmgr network.ResourceManager) *onionTransport {
+	return &onionTransport{Onion: o, up: up, rcmgr: rcmgr}
 }
 
 // SetRoute makes the transport usable (nil: unusable again, when tor stopped).
@@ -173,7 +179,7 @@ func onionTarget(a ma.Multiaddr) (string, int, error) {
 
 // Dial reaches p's onion service through tor, then runs the usual Noise and yamux upgrade: the peer is
 // authenticated by its key as on any other transport.
-func (o *Onion) Dial(ctx context.Context, raddr ma.Multiaddr, p peer.ID) (transport.CapableConn, error) {
+func (o *onionTransport) Dial(ctx context.Context, raddr ma.Multiaddr, p peer.ID) (transport.CapableConn, error) {
 	r := o.current()
 	if r == nil {
 		return nil, ErrNoOnion
@@ -207,7 +213,7 @@ func (o *Onion) Dial(ctx context.Context, raddr ma.Multiaddr, p peer.ID) (transp
 }
 
 // CanDial is true for onion addresses while a route is up.
-func (o *Onion) CanDial(a ma.Multiaddr) bool {
+func (o *onionTransport) CanDial(a ma.Multiaddr) bool {
 	if o.current() == nil {
 		return false
 	}
@@ -216,7 +222,7 @@ func (o *Onion) CanDial(a ma.Multiaddr) bool {
 }
 
 // Listen accepts what tor forwards to this node's own onion service; laddr must be that service's address.
-func (o *Onion) Listen(laddr ma.Multiaddr) (transport.Listener, error) {
+func (o *onionTransport) Listen(laddr ma.Multiaddr) (transport.Listener, error) {
 	r := o.current()
 	if r == nil {
 		return nil, ErrNoOnion
@@ -229,10 +235,10 @@ func (o *Onion) Listen(laddr ma.Multiaddr) (transport.Listener, error) {
 }
 
 // Protocols is the multiaddr protocol this transport handles.
-func (o *Onion) Protocols() []int { return []int{ma.P_ONION3} }
+func (o *onionTransport) Protocols() []int { return []int{ma.P_ONION3} }
 
 // Proxy is true: tor carries the connection.
-func (o *Onion) Proxy() bool { return true }
+func (o *onionTransport) Proxy() bool { return true }
 
 // onionConn is a stream through tor seen as a multiaddr connection. Who is on the other side of an inbound one,
 // tor doesn't say: its remote address is this node's own onion address, which no contact's address book keeps
@@ -284,4 +290,4 @@ func onionLast(addrs []ma.Multiaddr) []network.AddrDelay {
 	return out
 }
 
-var _ transport.Transport = (*Onion)(nil)
+var _ transport.Transport = (*onionTransport)(nil)

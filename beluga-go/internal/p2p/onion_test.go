@@ -67,12 +67,19 @@ func (f *fakeTor) route(t *testing.T) *OnionRoute {
 
 func onionHost(t *testing.T, tor *fakeTor) (*Onion, *OnionRoute, host.Host) {
 	t.Helper()
+	return onionHostWith(t, tor, Config{})
+}
+
+// onionHostWith is onionHost with cfg's relay settings.
+func onionHostWith(t *testing.T, tor *fakeTor, cfg Config) (*Onion, *OnionRoute, host.Host) {
+	t.Helper()
 	id, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := NewOnion()
-	h, err := NewHost(id, Config{Listen: []string{"/ip4/127.0.0.1/tcp/0"}, Onion: o, NoHolePunch: true})
+	cfg.Listen, cfg.Onion, cfg.NoHolePunch = []string{"/ip4/127.0.0.1/tcp/0"}, o, true
+	h, err := NewHost(id, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +200,27 @@ func TestOnionDialedLast(t *testing.T) {
 	}
 }
 
+// A node that relays for its contacts (the default) also runs libp2p's NAT service, whose dial-back hosts are built
+// from the same transports under throwaway keys. The onion address must still answer as the node itself: a peer that
+// reached it saw one of those keys and refused it ("peer id mismatch"), so nobody could come in through Tor.
+func TestOnionAnswersAsTheNodeWithNATService(t *testing.T) {
+	t.Parallel()
+	tor := &fakeTor{addrs: map[string]string{}}
+	cfg := Config{RelayService: RelayContacts, IsContact: func(peer.ID) bool { return false }}
+	_, _, a := onionHostWith(t, tor, cfg)
+	_, rb, b := onionHostWith(t, tor, cfg)
+	addr, _ := OnionAddr(rb.ID, OnionPort)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Without a route (no tor), the transport neither dials nor listens.
 func TestOnionWithoutTor(t *testing.T) {
 	t.Parallel()
-	o := NewOnion()
+	o := NewOnion().constructor(nil, nil)
 	addr, _ := OnionAddr(fakeID(t), OnionPort)
 	if o.CanDial(addr) {
 		t.Fatal("dials without tor")
