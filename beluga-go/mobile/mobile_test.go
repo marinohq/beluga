@@ -71,3 +71,31 @@ func TestTwoNodesThroughCall(t *testing.T) {
 		}
 	}
 }
+
+// The phone's addresses from Android go in its invites, which otherwise would hold only loopback there.
+func TestSetLocalAddrs(t *testing.T) {
+	old := listen
+	listen = []string{"/ip4/0.0.0.0/tcp/0"}
+	t.Cleanup(func() { listen = old })
+	dir, err := os.MkdirTemp("", "bgm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	n, err := Start(dir, dir+"/dl", "test passphrase", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = n.Close() })
+	n.SetLocalAddrs("192.0.2.7\nnot an address\nfe80::1%wlan0\n")
+	res, err := n.Call("node.info", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res, "/ip4/192.0.2.7/tcp/") {
+		t.Fatalf("the phone's address isn't in its hints: %s", res)
+	}
+	if strings.Contains(res, "fe80::1") {
+		t.Fatalf("a link-local address went in: %s", res)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -186,6 +187,7 @@ type Node struct {
 	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
 	toldProfile     map[peer.ID]uint64    // guarded by mu; the PROFILE version last sent per contact
 	addingNow       map[string]bool       // guarded by mu; inviters (public key) a redeem is running for now
+	localIPs        []net.IP              // guarded by mu; the device's addresses, from the app (SetLocalIPs)
 
 	protecting sync.Mutex // held during Protect
 	protectMu  sync.Mutex
@@ -444,9 +446,26 @@ func (n *Node) Identity() *identity.Identity { return n.id }
 // Store returns the node's store.
 func (n *Node) Store() *store.Store { return n.store }
 
+// SetLocalIPs gives the node the device's own IP addresses, for a system where libp2p can't list them (Android 11+
+// refuses its netlink calls, so invites would hold only loopback). They go in invites and HINTS, for contacts only,
+// like the addresses libp2p finds itself; contacts connected now get the new ones.
+func (n *Node) SetLocalIPs(ips []net.IP) {
+	ips = slices.Clone(ips[:min(len(ips), p2p.MaxLocalIPs)])
+	n.mu.Lock()
+	same := slices.EqualFunc(ips, n.localIPs, net.IP.Equal)
+	n.localIPs = ips
+	n.mu.Unlock()
+	if !same {
+		n.addrsChanged()
+	}
+}
+
 // Hints are this node's addresses for invites.
 func (n *Node) Hints() []string {
-	out := p2p.Hints(n.host, wire.MaxHints, wire.MaxHintLen)
+	n.mu.Lock()
+	local := n.localIPs
+	n.mu.Unlock()
+	out := p2p.Hints(n.host, wire.MaxHints, wire.MaxHintLen, local...)
 	if t := n.nearbyT(); t != nil {
 		if h := t.Hint(); h != "" && len(out) < wire.MaxHints {
 			out = append(out, h)

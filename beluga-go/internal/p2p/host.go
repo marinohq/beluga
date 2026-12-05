@@ -254,13 +254,21 @@ func PubFromPeerID(id peer.ID) ([]byte, error) {
 }
 
 // Hints returns the host's addresses as /…/p2p/<id> strings for invites and INVITE_REDEEM,
-// at most max entries of at most maxLen bytes.
-func Hints(h host.Host, maxN, maxLen int) []string {
+// at most max entries of at most maxLen bytes. local are the device's own IP addresses when the host can't list them
+// itself (Android 11+ refuses the netlink calls libp2p uses): each listener on all interfaces gives one address per
+// local IP of its family.
+func Hints(h host.Host, maxN, maxLen int, local ...net.IP) []string {
 	self, err := ma.NewComponent("p2p", h.ID().String())
 	if err != nil {
 		return nil
 	}
-	addrs := RankAddrs(AllAddrs(h))
+	all := AllAddrs(h)
+	for _, a := range expandListen(h.Network().ListenAddresses(), local) {
+		if !ma.Contains(all, a) {
+			all = append(all, a)
+		}
+	}
+	addrs := RankAddrs(all)
 	out := []string{}
 	for _, a := range addrs {
 		if ip, err := manet.ToIP(a); err == nil && fromMAC(ip) {
@@ -269,6 +277,41 @@ func Hints(h host.Host, maxN, maxLen int) []string {
 		s := a.Encapsulate(self).String()
 		if len(s) <= maxLen && len(out) < maxN {
 			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// MaxLocalIPs bounds the device addresses Hints takes (a phone has a few: Wi-Fi, mobile data, VPN, v4 and v6).
+const MaxLocalIPs = 16
+
+// expandListen turns listeners on all interfaces (0.0.0.0, ::) into addresses on each of ips of the same family.
+// Loopback, link-local, unspecified and MAC-derived addresses (fromMAC) are left out.
+func expandListen(listen []ma.Multiaddr, ips []net.IP) []ma.Multiaddr {
+	var out []ma.Multiaddr
+	for _, ip := range ips[:min(len(ips), MaxLocalIPs)] {
+		if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() || fromMAC(ip) {
+			continue
+		}
+		v4 := ip.To4() != nil
+		for _, l := range listen {
+			lip, err := manet.ToIP(l)
+			if err != nil || !lip.IsUnspecified() || (lip.To4() != nil) != v4 {
+				continue
+			}
+			proto := ma.P_IP6
+			if v4 {
+				proto = ma.P_IP4
+			}
+			first, rest := ma.SplitFirst(l)
+			if first == nil || first.Protocol().Code != proto {
+				continue
+			}
+			c, err := ma.NewComponent(first.Protocol().Name, ip.String())
+			if err != nil {
+				continue
+			}
+			out = append(out, ma.Multiaddr{*c}.Encapsulate(rest))
 		}
 	}
 	return out

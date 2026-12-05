@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"strings"
 	"sync"
 
 	"rsc.io/qr"
@@ -81,6 +83,20 @@ func callError(err error) error {
 	rpc := &api.Error{Code: api.CodeNode, Message: "internal error"}
 	_ = errors.As(err, &rpc) // Dispatch always returns one
 	return fmt.Errorf("%d %s", rpc.Code, rpc.Message)
+}
+
+// SetLocalAddrs gives the node the phone's IP addresses, one per line, from Android's ConnectivityManager: libp2p
+// can't list them on Android 11+, and without them an invite holds only loopback and the onion address. Lines that
+// aren't IP addresses are skipped; an IPv6 zone ("%wlan0") is dropped.
+func (m *Node) SetLocalAddrs(lines string) {
+	var ips []net.IP
+	for line := range strings.Lines(lines) {
+		host, _, _ := strings.Cut(strings.TrimSpace(line), "%")
+		if ip := net.ParseIP(host); ip != nil {
+			ips = append(ips, ip)
+		}
+	}
+	m.n.SetLocalIPs(ips)
 }
 
 // SetListener sends every node event to l until Close or the next SetListener; nil stops forwarding.

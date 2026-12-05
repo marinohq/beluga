@@ -1,6 +1,9 @@
 package io.github.marinohq.beluga.core
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.util.Log
 import io.github.marinohq.beluga.core.mobile.Listener
@@ -92,6 +95,7 @@ class Beluga(private val context: Context) {
                 n.setListener(object : Listener {
                     override fun onEvent(event: String) = onEvent(JSONObject(event))
                 })
+                watchAddresses(n)
                 refresh()
                 _state.update { it.copy(started = true, failed = null) }
             } catch (e: Exception) {
@@ -100,6 +104,24 @@ class Beluga(private val context: Context) {
                 _state.update { it.copy(failed = e.message ?: "the node did not start") }
             }
         }
+    }
+
+    /**
+     * Tells the node the phone's addresses whenever the default network changes. libp2p can't list them on Android 11+
+     * (netlink is refused), so without this an invite holds only loopback and the onion address: no LAN, no IPv6.
+     */
+    private fun watchAddresses(n: Node) {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        fun tell(lp: LinkProperties?) = runCatching {
+            n.setLocalAddrs(lp?.linkAddresses.orEmpty().mapNotNull { it.address?.hostAddress }.joinToString("\n"))
+        }
+        tell(cm.getLinkProperties(cm.activeNetwork))
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) { tell(lp) }
+                override fun onLost(network: Network) { tell(null) }
+            })
+        }.onFailure { Log.w("Beluga", "network changes not watched", it) }
     }
 
     /** One local-API call on a background thread. */
