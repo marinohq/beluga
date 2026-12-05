@@ -117,8 +117,14 @@ Expiry is checked against the caller's clock.
 | 5 | INVITE_REDEEM | `{0: secret bytes(16), 1: hints [text], 2: name text}` | `/beluga/contact/0.2.0` |
 | 6 | INVITE_RESULT | `{0: ok bool, 1: name text}` | `/beluga/contact/0.2.0` |
 | 10 | CHAT_MSG | `{0: text, 1: sent_at_ms uint}` | `/beluga/chat/0.2.0` |
-| 11 | CHAT_ACK | `{0: acked_id bytes(16)}` | `/beluga/chat/0.2.0` |
-| 12 | HINTS | `{0: hints [text]}` | `/beluga/chat/0.2.0` |
+| 11 | CHAT_ACK | `{0: acked_id bytes(16)}` | `/beluga/chat/0.2.0`, `/beluga/chat/0.3.0` |
+| 12 | HINTS | `{0: hints [text]}` | `/beluga/chat/0.2.0`, `/beluga/chat/0.3.0` |
+| 13 | TEXT | `{0: text, 1: sent_at_ms uint, 2: reply_to bytes, 3: lamport uint}` | `/beluga/chat/0.3.0` |
+| 14 | REACT | `{0: target bytes(16), 1: emoji text, 2: lamport uint}` | `/beluga/chat/0.3.0` |
+| 15 | EDIT | `{0: target bytes(16), 1: text, 2: lamport uint}` | `/beluga/chat/0.3.0` |
+| 16 | DELETE | `{0: target bytes(16), 1: lamport uint}` | `/beluga/chat/0.3.0` |
+| 17 | READ | `{0: lamport uint}` | `/beluga/chat/0.3.0` |
+| 18 | STICKER | `{0: pack uint, 1: index uint, 2: reply_to bytes, 3: sent_at_ms uint, 4: lamport uint}` | `/beluga/chat/0.3.0` |
 | 20 | FILE_OFFER | `{0: file_id bytes(16), 1: name text, 2: size uint, 3: chunk_size uint, 4: blake3 bytes(32)}` | `/beluga/filex/0.2.0` |
 | 21 | FILE_ACCEPT | `{0: file_id bytes(16), 1: accept bool}` | `/beluga/filex/0.2.0` |
 | 22 | CHUNK_REQ | `{0: file_id bytes(16), 1: index uint}` | `/beluga/filex/0.2.0` |
@@ -130,6 +136,9 @@ Expiry is checked against the caller's clock.
 | 33 | SHARE_ENTRIES | `{0: entries [[name text, dir bool, size uint, mtime uint]], 1: more bool}` | `/beluga/filex/0.2.0` |
 | 34 | SHARE_READ | `{0: path text}` | `/beluga/filex/0.2.0` |
 | 35 | SHARE_ERROR | `{0: code uint}` | `/beluga/filex/0.2.0` |
+| 40 | PROFILE | `{0: version uint, 1: name text, 2: portrait text, 3: picture bytes}` | `/beluga/profile/0.1.0` |
+| 41 | PICTURE_GET | `{0: picture bytes(32)}` | `/beluga/profile/0.1.0` |
+| 42 | PICTURE | `{0: data bytes}` | `/beluga/profile/0.1.0` |
 
 Every body must contain exactly the listed keys with the listed types. Decoders reject anything else, including
 unknown keys, so the vectors pin one encoding per message. Unknown `t` values close the stream. A message type
@@ -142,7 +151,12 @@ Body limits, checked on decode:
 | INVITE_REDEEM `hints` | at most 16 entries, each 1–256 UTF-8 bytes |
 | HINTS `hints` | 1–16 entries, each 1–256 UTF-8 bytes (§4 hint formats) |
 | INVITE_REDEEM, INVITE_RESULT `name` | 0–64 UTF-8 bytes; no control characters (U+0000–U+001F, U+007F–U+009F) and no bidirectional formatting characters (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069). Empty means no name |
-| CHAT_MSG `text` | 1–16384 UTF-8 bytes |
+| CHAT_MSG, TEXT, EDIT `text` | 1–16384 UTF-8 bytes |
+| TEXT, STICKER `reply_to` | a byte string of 0 bytes (not a reply) or 16 (the message it answers); never null |
+| REACT, EDIT, DELETE `target` | 16 bytes |
+| REACT `emoji` | 0–32 UTF-8 bytes, the same characters as a display name; empty removes the sender's reaction |
+| STICKER `pack`, `index` | 0–65535 each |
+| every `lamport` | 1 to 2⁵³ − 1, so that every client can hold it exactly |
 | FILE_OFFER `name` | 1–255 UTF-8 bytes; no `/`, `\` or NUL; not `.` or `..` |
 | FILE_OFFER `chunk_size` | 1–262144 |
 | CHUNK `data` | at most 262144 bytes |
@@ -150,6 +164,10 @@ Body limits, checked on decode:
 | SHARE_STAT `name` | empty for the root, otherwise a valid FILE_OFFER `name` |
 | SHARE_ENTRIES `entries` | at most 64; each a 4-element array with a valid FILE_OFFER `name`; `size` is 0 for directories |
 | SHARE_ERROR `code` | 1 not shared, 2 not found, 3 not a directory, 4 is a directory |
+| PROFILE `name` | as INVITE_REDEEM `name` |
+| PROFILE `portrait` | empty, or `<pose>-<tint>`: a pose of 1–16 lowercase ASCII letters and one decimal digit (assets/brand/portraits) |
+| PROFILE `picture` | empty, or 32 bytes (BLAKE3-256 of the picture). `portrait` and `picture` are not both non-empty |
+| PICTURE `data` | 1–65536 bytes, a JPEG, PNG or WebP image (checked by its first bytes) |
 
 ### 5.1 Contact protocol (`/beluga/contact/0.2.0`)
 
@@ -235,6 +253,83 @@ not exist, 3 for READDIR on a file, 4 for READ on a directory. Only regular file
 owners resolve paths component by component without following symbolic links, and leave out symbolic links and
 special files from listings, so no request reaches outside the shared folder. `mtime` is Unix seconds.
 
+### 5.5 Profile (`/beluga/profile/0.1.0`)
+
+How a contact learns a new display name or profile picture after the invite. Only contacts may open the stream.
+
+1. The node that opens the stream writes PROFILE with its current profile. `version` grows by one with every change
+   of name, portrait or picture, and starts at 1. A node opens a profile stream to a contact when they connect and
+   when its profile changes.
+2. If `picture` is set and the receiver has no picture with that hash, it writes PICTURE_GET with the hash. The
+   opener answers PICTURE with the picture's bytes, and the receiver checks that BLAKE3-256 of `data` equals the
+   hash and drops it otherwise. Either side then closes.
+
+A receiver keeps the highest `version` it has seen per contact and ignores a PROFILE with a lower or equal one.
+The profile is a suggestion, chosen by the person it names, like the name in the invite (§5.1): a received name
+replaces the contact's name only while the user hasn't named the contact themselves, with the same ` 2`, ` 3` rule.
+A portrait names one of the drawn Balus by pose and colour index; an unknown pose or index shows the contact's
+default portrait. Pictures are made on the sender's device from the user's image: decoded, cropped to a square,
+scaled to at most 256×256 and encoded again, which drops its metadata (location, camera, time). The receiver checks
+the size and the image's width and height (at most 512×512) before decoding it, and decodes it again before showing
+it.
+
+A peer without this protocol keeps the name from the invite; nothing else changes.
+
+### 5.6 Chat protocol 0.3.0: the conversation log (`/beluga/chat/0.3.0`)
+
+Status: the six bodies are in both nodes' decoders and in the vectors. The Go node offers 0.3.0 next to 0.2.0
+and opens chat streams with 0.3.0 first. The Python node doesn't offer it yet. Nearby (Bluetooth) streams name one
+protocol in their hello and stay on 0.2.0 for now. ADR 0019 explains the choices.
+
+0.3.0 keeps 0.2.0's flow (§5.2): HINTS first, then messages and events, each answered with CHAT_ACK and resent
+with the same envelope `id` until acknowledged. A receiver records a repeated `id` once. What changes is what a
+conversation holds:
+
+- **Messages** are TEXT and STICKER. A sticker sends no picture: `pack` 0 is the built-in pack that every node
+  ships, and a receiver shows a placeholder for a pack or index it doesn't know. `reply_to` names the message
+  answered.
+- **Events** point at a message by its **target**: a TEXT or STICKER envelope `id`, or a FILE_OFFER `file_id`
+  (a 0.3.0 node keeps a file under its offer's `file_id`, on the sending and on the receiving side, so both name it
+  alike; a receiver that already holds that ID for the contact keeps the file under a new one, which no event can
+  name).
+  - **REACT** sets the sender's one reaction to a message (a later one replaces it), or removes it with an empty `emoji`.
+  - **EDIT** replaces the text of one of the sender's own TEXT messages. The receiver keeps only the latest text and marks the message edited.
+  - **DELETE** asks the receiver to delete one of the sender's own messages. The receiver keeps a tombstone
+    ("deleted") in its place. This is a request: the contact's software decides, and a changed client can keep the
+    text. Applications say so.
+  - **READ** says the sender has read the conversation up to its `lamport`. Read receipts are **off by default**. A
+    node sends READ only while its user has turned receipts on, and shows the contact's READ only while they are on,
+    so they work only between two people who both chose them.
+
+**Lamport counter.** Each node keeps one counter per conversation, starting at 0. Before sending a message or an
+event it sets the counter to `counter + 1` and puts it in `lamport`. On receiving one it sets
+`counter = max(counter, lamport)`. Display order is arrival order, then `sent_at_ms`. `lamport` orders what refers
+to messages:
+- of two EDITs to one message, the higher `lamport` wins;
+- of two REACTs from one sender to one target, the higher wins;
+- a DELETE wins over any EDIT;
+- READ `L` covers the reader's own view of every message with `lamport ≤ L`.
+
+Ties between two senders cannot happen, because each may change only its own messages and reactions. A counter that
+would pass 2⁵³ − 1 stays there. Only the contact in that conversation can push it up, so only that conversation is
+affected.
+
+**Authorization.**
+- An EDIT or DELETE applies only when its target is a message **from the same contact**.
+- A REACT applies only when its target is a message in this conversation.
+- Anything else is dropped and still acknowledged, so that it is not resent forever.
+
+**Unknown targets.** Messages and events can travel on different streams and arrive out of order. An event whose
+target is unknown is kept aside, at most 256 per contact and for 7 days, and applied when its target arrives.
+
+**Talking to a 0.2.0 node.**
+- A TEXT goes as CHAT_MSG (t = 10), without its reply.
+- A STICKER goes as CHAT_MSG with the sticker's text, for example `[Balu waves]`.
+- REACT, EDIT, DELETE and READ are not sent. The application tells its user that the contact's Beluga is too old for them.
+
+The sender chooses the encoding when it sends, from the protocol the stream negotiated, so a stored message is
+never tied to a version.
+
 ## 6. Rendezvous (DHT, P2)
 
 A node publishes its current addresses for each contact under a key that only that contact can compute, encrypted so
@@ -312,7 +407,7 @@ the handshake still checks the contact's key. Golden vectors: `vectors/lan.json`
 | `envelope.json` | envelope fields → CBOR → padded → message bytes, and back |
 | `padding.json` | bucket boundaries + invalid inputs that must be rejected |
 | `invite.json` | invite fields ↔ URI, and invalid URIs |
-| `messages.json` | one valid body per message type (§5) → message bytes, and invalid bodies |
+| `messages.json` | one valid body per message type (§5, including chat 0.3.0's) → message bytes, and invalid bodies |
 | `rendezvous.json` | two seeds → pair secret → per-epoch keys → sealed record, and records that must be rejected (§6) |
 | `safety.json` | two public keys → each half → safety number (§1.2), the same from either side |
 | `lan.json` | pair secret → each direction's `lan_key` → tag → a whole beacon, and beacons that must be rejected (§7) |

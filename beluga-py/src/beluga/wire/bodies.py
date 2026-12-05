@@ -18,6 +18,11 @@ DEFAULT_CHUNK = 61440
 MAX_PATH = 1024
 MAX_ENTRIES = 64
 MAX_DISPLAY_NAME = 64
+MAX_PICTURE = 65536
+PICTURE_HASH_LEN = 32
+MAX_EMOJI = 32
+MAX_STICKER = 65535  # pack and index
+MAX_LAMPORT = 2**53 - 1  # exact in every client's numbers (JavaScript)
 # Bidirectional formatting characters: they can make a name display as something else.
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
@@ -65,6 +70,27 @@ def _display_name(v: Any) -> str:
     if not valid_display_name(name):
         raise WireError("name: control or bidi formatting character")
     return name
+
+
+def _lamport(v: Any) -> int:
+    n = _uint(v, "lamport")
+    if not 1 <= n <= MAX_LAMPORT:
+        raise WireError("lamport: outside 1..2^53-1")
+    return n
+
+
+def _reply_to(v: Any) -> bytes:
+    b = _bytes(v, "reply_to")
+    if len(b) not in (0, ID_LEN):
+        raise WireError(f"reply_to: expected 0 or {ID_LEN} bytes")
+    return b
+
+
+def _emoji(v: Any) -> str:
+    e = _text(v, "emoji", 0, MAX_EMOJI)
+    if not valid_display_name(e):
+        raise WireError("emoji: control or bidi formatting character")
+    return e
 
 
 def _hints(v: Any, lo: int = 0) -> tuple[str, ...]:
@@ -448,6 +474,201 @@ class ShareError(Body):
         return cls(code)
 
 
+def valid_portrait(p: str) -> bool:
+    """§5.5: empty, or <pose>-<tint>: 1-16 lowercase ASCII letters, a hyphen, one digit."""
+    if p == "":
+        return True
+    pose, sep, tint = p.partition("-")
+    return (
+        sep == "-"
+        and 1 <= len(pose) <= 16
+        and all("a" <= c <= "z" for c in pose)
+        and len(tint) == 1
+        and "0" <= tint <= "9"
+    )
+
+
+def picture_format(data: bytes) -> bool:
+    """Whether data starts like a JPEG, PNG or WebP image."""
+    return (
+        data[:3] == b"\xff\xd8\xff"
+        or data[:8] == b"\x89PNG\r\n\x1a\n"
+        or (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Profile(Body):
+    """A contact's display name and picture (§5.5); at most one of portrait and picture is set."""
+
+    TYPE: ClassVar[MsgType] = MsgType.PROFILE
+    version: int
+    name: str
+    portrait: str
+    picture: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.version, 1: self.name, 2: self.portrait, 3: self.picture}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 4, "PROFILE")
+        portrait = _text(body[2], "portrait", 0, 18)
+        if not valid_portrait(portrait):
+            raise WireError("portrait: expected empty or <pose>-<digit>")
+        picture = _bytes(body[3], "picture")
+        if len(picture) not in (0, PICTURE_HASH_LEN):
+            raise WireError(f"picture: expected empty or {PICTURE_HASH_LEN} bytes")
+        if portrait and picture:
+            raise WireError("portrait and picture are not both set")
+        return cls(_uint(body[0], "version"), _display_name(body[1]), portrait, picture)
+
+
+@dataclass(frozen=True, slots=True)
+class PictureGet(Body):
+    TYPE: ClassVar[MsgType] = MsgType.PICTURE_GET
+    picture: bytes
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.picture}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "PICTURE_GET")
+        return cls(_bytes(body[0], "picture", PICTURE_HASH_LEN))
+
+
+@dataclass(frozen=True, slots=True)
+class Picture(Body):
+    TYPE: ClassVar[MsgType] = MsgType.PICTURE
+    data: bytes
+
+    def __repr__(self) -> str:  # the picture's bytes stay out of logs
+        return f"Picture(len={len(self.data)})"
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.data}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "PICTURE")
+        data = _bytes(body[0], "data", max_len=MAX_PICTURE)
+        if not data:
+            raise WireError("data: empty")
+        if not picture_format(data):
+            raise WireError("data: expected a JPEG, PNG or WebP image")
+        return cls(data)
+
+
+# Chat 0.3.0: the conversation log (spec §5.6). Every event carries the sender's Lamport counter
+# for this conversation; a target is a TEXT or STICKER envelope id, or a FILE_OFFER file_id.
+
+
+@dataclass(frozen=True, slots=True)
+class Text(Body):
+    TYPE: ClassVar[MsgType] = MsgType.TEXT
+    text: str
+    sent_at_ms: int
+    reply_to: bytes  # b"" = not a reply
+    lamport: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.text, 1: self.sent_at_ms, 2: self.reply_to, 3: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 4, "TEXT")
+        return cls(
+            _text(body[0], "text", 1, MAX_TEXT),
+            _uint(body[1], "sent_at_ms"),
+            _reply_to(body[2]),
+            _lamport(body[3]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class React(Body):
+    TYPE: ClassVar[MsgType] = MsgType.REACT
+    target: bytes
+    emoji: str  # "" = remove this sender's reaction
+    lamport: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.target, 1: self.emoji, 2: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 3, "REACT")
+        return cls(_bytes(body[0], "target", ID_LEN), _emoji(body[1]), _lamport(body[2]))
+
+
+@dataclass(frozen=True, slots=True)
+class Edit(Body):
+    TYPE: ClassVar[MsgType] = MsgType.EDIT
+    target: bytes
+    text: str
+    lamport: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.target, 1: self.text, 2: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 3, "EDIT")
+        target = _bytes(body[0], "target", ID_LEN)
+        return cls(target, _text(body[1], "text", 1, MAX_TEXT), _lamport(body[2]))
+
+
+@dataclass(frozen=True, slots=True)
+class Delete(Body):
+    TYPE: ClassVar[MsgType] = MsgType.DELETE
+    target: bytes
+    lamport: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.target, 1: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 2, "DELETE")
+        return cls(_bytes(body[0], "target", ID_LEN), _lamport(body[1]))
+
+
+@dataclass(frozen=True, slots=True)
+class Read(Body):
+    TYPE: ClassVar[MsgType] = MsgType.READ
+    lamport: int  # the reader has read everything up to this point of the conversation
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 1, "READ")
+        return cls(_lamport(body[0]))
+
+
+@dataclass(frozen=True, slots=True)
+class Sticker(Body):
+    TYPE: ClassVar[MsgType] = MsgType.STICKER
+    pack: int  # 0 = the built-in pack
+    index: int
+    reply_to: bytes
+    sent_at_ms: int
+    lamport: int
+
+    def to_body(self) -> dict[int, Any]:
+        return {0: self.pack, 1: self.index, 2: self.reply_to, 3: self.sent_at_ms, 4: self.lamport}
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 5, "STICKER")
+        pack, index = _uint(body[0], "pack"), _uint(body[1], "index")
+        if pack > MAX_STICKER or index > MAX_STICKER:
+            raise WireError(f"pack, index: at most {MAX_STICKER}")
+        return cls(pack, index, _reply_to(body[2]), _uint(body[3], "sent_at_ms"), _lamport(body[4]))
+
+
 BODIES: dict[int, type[Body]] = {
     c.TYPE: c
     for c in (
@@ -458,6 +679,12 @@ BODIES: dict[int, type[Body]] = {
         ChatMsg,
         ChatAck,
         Hints,
+        Text,
+        React,
+        Edit,
+        Delete,
+        Read,
+        Sticker,
         FileOffer,
         FileAccept,
         ChunkReq,
@@ -469,6 +696,9 @@ BODIES: dict[int, type[Body]] = {
         ShareEntries,
         ShareRead,
         ShareError,
+        Profile,
+        PictureGet,
+        Picture,
     )
 }
 

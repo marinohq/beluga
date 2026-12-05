@@ -179,4 +179,64 @@ describe("Conversation", () => {
     target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
     expect(ran).toEqual(["remove"]);
   });
+
+  it("replies, edits, reacts and shows the log's marks", async () => {
+    const sent: [string, string][] = [];
+    const edits: string[] = [];
+    const reacts: string[] = [];
+    const { target } = show({
+      messages: [
+        msg("1", { text: "question?", reactions: { theirs: "🐋" } }),
+        msg("2", { outgoing: true, text: "answer", state: "delivered", lamport: 4, reply_to: "1", edited: true }),
+        msg("3", { deleted: true, text: "" }),
+      ],
+      readUpTo: 4,
+      onsend: async (t: string, r: string) => (sent.push([t, r]), true),
+      onedit: async (_m: Message, t: string) => (edits.push(t), true),
+      onreact: (_m: Message, e: string) => reacts.push(e),
+    });
+    const items = target.querySelectorAll(".msg");
+    expect(items[1].querySelector(".quote")?.textContent).toContain("question?");
+    expect(items[1].textContent).toContain("edited");
+    expect(items[1].textContent).toContain("Read");
+    expect(items[0].querySelector(".reactions")?.textContent).toContain("🐋");
+    expect(items[2].textContent).toContain("Message deleted");
+    expect(items[2].querySelector(".msg-actions")?.textContent).not.toContain("Reply");
+
+    const open = (i: number, label: string) => {
+      (items[i].querySelector(".msg-actions button") as HTMLButtonElement).click();
+      flushSync();
+      const item = [...items[i].querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === label);
+      expect(item, label).toBeTruthy();
+      item!.click();
+      flushSync();
+    };
+    open(0, "Reply");
+    expect(target.querySelector(".compose-bar")?.textContent).toContain("Replying to Alice");
+    enter(type(target, "yes"));
+    await settle();
+    expect(sent).toEqual([["yes", "1"]]);
+    expect(target.querySelector(".compose-bar")).toBeNull();
+
+    open(1, "Edit");
+    expect(target.querySelector("textarea")!.value).toBe("answer");
+    enter(type(target, "better answer"));
+    await settle();
+    expect(edits).toEqual(["better answer"]);
+
+    open(0, "React");
+    (target.querySelector(".picker button") as HTMLButtonElement).click();
+    flushSync();
+    expect(reacts).toEqual(["👍"]);
+    expect(target.querySelector(".picker")).toBeNull();
+  });
+
+  it("says when the contact's Beluga can't take changes", () => {
+    const { target } = show({ messages: [msg("1", { outgoing: true, state: "delivered" })], tooOld: true });
+    expect(target.textContent).toContain("Beluga is older");
+    (target.querySelector(".msg-actions button") as HTMLButtonElement).click();
+    flushSync();
+    const labels = [...target.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent);
+    expect(labels).toEqual(["Reply", "Delete on this computer"]);
+  });
 });

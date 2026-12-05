@@ -75,6 +75,8 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .presence { position: relative; width: 2.6rem; height: 2.6rem; flex: none; }
 .presence img { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--tint); }
 .presence.away img { background: color-mix(in srgb, var(--tint) 45%, var(--panel)); }
+.presence.photo img { object-fit: cover; }
+.presence.photo.away img { filter: grayscale(0.6) opacity(0.75); }
 .presence::after {
   content: ""; position: absolute; right: -0.1rem; bottom: -0.1rem; width: 0.8rem; height: 0.8rem; border-radius: 50%;
   border: 2px solid var(--panel); background: var(--ok);
@@ -196,11 +198,11 @@ button:active:not(:disabled, .contact, .pic, .slot) { transform: scale(0.96); }
 button { font: inherit; color: inherit; }
 /* :where(): a plain button's look never wins over .primary and .danger below (their labels would vanish). */
 :where(.side-actions button, .head-actions > button, .dialog-actions button, .empty-actions button, .invite-link button,
-  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button, .welcome-protect button) {
+  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button, .welcome-protect button, .face-actions button) {
   border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.35rem 0.9rem; background: var(--panel); cursor: pointer;
 }
 :where(.side-actions button, .head-actions > button, .dialog-actions button, .empty-actions button, .invite-link button,
-  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button, .welcome-protect button):where(:hover:not(:disabled)) { background: var(--hover); }
+  .t-actions button, .name-row button, .own-themes button, .issues button, .protect-actions button, .nudge button, .welcome-protect button, .face-actions button):where(:hover:not(:disabled)) { background: var(--hover); }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--belu-weight-strong); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 button.danger { background: var(--danger); color: var(--bg); border-color: var(--danger); font-weight: var(--belu-weight-strong); }
@@ -428,6 +430,8 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .editor { display: flex; flex-direction: column; gap: var(--belu-space-3); }
 .editor-preview { color: var(--text); border-radius: var(--belu-radius-md); position: sticky; top: 0; z-index: 1; }
 .editor-preview .bubble { color: var(--text); }
+/* A short window: the preview scrolls with the choices, or it would leave them too little room. */
+@media (max-height: 40rem) { .editor-preview { position: static; } }
 .editor select, .editor .name-row input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.45rem 0.6rem; flex: 1; min-width: 0; }
 .editor .name-row label { width: 6rem; }
 .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--belu-space-2) var(--belu-space-4); }
@@ -481,6 +485,11 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   overflow: hidden; background: var(--in-bubble); cursor: zoom-in; max-width: min(20rem, 100%);
 }
 .msg.out .pic { border-radius: var(--bubble) var(--bubble) var(--bubble-tail) var(--bubble); }
+.vid {
+  display: block; width: min(20rem, 100%); aspect-ratio: 16 / 9; max-height: 20rem; background: #000;
+  border: 1px solid var(--line); border-radius: var(--bubble) var(--bubble) var(--bubble) var(--bubble-tail);
+}
+.msg.out .vid { border-radius: var(--bubble) var(--bubble) var(--bubble-tail) var(--bubble); }
 .pic img { display: block; max-width: min(20rem, 100%); max-height: 20rem; min-width: 6rem; min-height: 6rem; object-fit: cover; }
 .pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .file-bubble { display: flex; align-items: center; gap: 0.6rem; width: min(18rem, 100%); white-space: normal; }
@@ -581,3 +590,47 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .tab-list { display: flex; }
   .editor-preview { position: static; }
 }
+
+/* your picture (Settings > You) */
+.face-now { display: flex; align-items: center; gap: var(--belu-space-3, 0.75rem); }
+.face-now h3 { margin: 0; }
+.face-big { display: flex; }
+.face-big .presence { width: 4rem; height: 4rem; }
+.face-big .presence::after, .face-poses .presence::after { display: none; }
+.face-poses { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+.face-poses :where(button) { display: flex; padding: 0.15rem; border: 2px solid transparent; border-radius: 50%; background: none; }
+.face-poses :where(button)[aria-checked="true"] { border-color: var(--accent); }
+.face-tints { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.face-tints .swatch { width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: var(--tint); }
+.face-tints .swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel) inset; }
+.face-actions { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
+
+/* The conversation log (chat 0.3): replies, reactions, edits, deletes. */
+/* A message's menu button sits in a strip of its own beside the bubble, inside the message's box: it covers no text.
+   Shown under the pointer, and to the keyboard once focus is in the list (the list takes focus first, so Tab then
+   reaches every message's menu). */
+.log .msg { position: relative; padding-inline-end: 2.6rem; }
+.log .msg.out { padding-inline-end: 0; padding-inline-start: 2.6rem; }
+.msg-actions { position: absolute; top: 0; inset-inline-end: 0; visibility: hidden; }
+.msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: 0; }
+.msg:hover .msg-actions, .msg:focus-within .msg-actions, .log-scroll:focus-within .msg-actions { visibility: visible; }
+.quote {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; max-width: 100%; margin-bottom: 0.2rem;
+  padding: 0.25rem 0.6rem; border: 0; border-inline-start: 3px solid var(--accent); border-radius: var(--belu-radius-sm);
+  background: var(--in-bubble); color: inherit; font-size: var(--belu-text-xs); text-align: start; cursor: pointer;
+}
+.quote-who { font-weight: 600; }
+.quote-text { max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble.deleted { font-style: italic; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+.msg.out .bubble.deleted { color: var(--muted); background: transparent; }
+.bubble.sticker { color: var(--muted); }
+.reactions { display: inline-flex; gap: 0.15rem; margin-top: -0.35rem; padding: 0.05rem 0.35rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: var(--belu-text-sm, 0.9rem); }
+.reactions .mine { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.picker { display: flex; gap: 0.15rem; padding: 0.2rem; margin-bottom: 0.2rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+:where(.picker) button { min-width: 2rem; min-height: 2rem; border: 0; border-radius: 999px; background: none; font-size: 1.1rem; cursor: pointer; }
+:where(.picker) button.on, :where(.picker) button:hover { background: var(--in-bubble); }
+.picker .link-btn { font-size: var(--belu-text-xs); min-width: 0; }
+.msg.flash .bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compose-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); font-size: var(--belu-text-xs); }
+.compose-what { display: flex; gap: 0.5rem; min-width: 0; flex: 1; }
+.compose-note { margin: 0; padding: 0.4rem 1.25rem; border-top: 1px solid var(--line); }

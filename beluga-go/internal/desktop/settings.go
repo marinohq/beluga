@@ -341,6 +341,21 @@ type Nearby struct {
 	Available bool `json:"available"`
 }
 
+// Receipts says whether read receipts are on (off by default; they work only when both sides turn them on).
+type Receipts struct {
+	On bool `json:"on"`
+}
+
+func (s *Service) Receipts() (Receipts, error) {
+	var r Receipts
+	return r, s.API.Call("receipts.get", nil, &r)
+}
+
+func (s *Service) SetReceipts(on bool) (Receipts, error) {
+	var r Receipts
+	return r, s.API.Call("receipts.set", map[string]any{"on": on}, &r)
+}
+
 func (s *Service) Nearby() (Nearby, error) {
 	var n Nearby
 	return n, s.API.Call("nearby.get", nil, &n)

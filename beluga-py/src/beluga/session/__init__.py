@@ -2,8 +2,10 @@
 
 from beluga.session.secure import (
     PROTO_CHAT,
+    PROTO_CHAT_LOG,
     PROTO_CONTACT,
     PROTO_FILEX,
+    PROTO_PROFILE,
     PROTO_PUNCH,
     PROTO_RELAY,
     HandshakeError,
@@ -15,8 +17,10 @@ from beluga.session.secure import (
 
 __all__ = [
     "PROTO_CHAT",
+    "PROTO_CHAT_LOG",
     "PROTO_CONTACT",
     "PROTO_FILEX",
+    "PROTO_PROFILE",
     "PROTO_PUNCH",
     "PROTO_RELAY",
     "HandshakeError",

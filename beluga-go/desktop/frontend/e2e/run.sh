@@ -3,7 +3,7 @@
 # Alice and Bob, each on its own node. The welcome screens, first contact, chat, rename, settings, verify and remove
 # all happen in the UI; so does answering
 # a 100 MiB file offer (Bob's node CLI starts the send: the OS file dialog can't be driven here).
-#   go: no node runs, so each app starts belugad itself and must stop it on exit.
+#   go: no node runs, so each app starts the node in its own binary and must stop it on exit.
 #   py: a Python node already runs for each data directory; the apps attach and must leave them running.
 # Go and Python share the app protocol, not the transport, so each run pairs two nodes of one implementation.
 #   page: no app and no node: the page on made-up data (e2e/page), for how it looks and where the keyboard goes.
@@ -86,7 +86,7 @@ start_app() {
   tries_=3
   while :; do
     port=$(pick_port)
-    WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" --belugad "$tmp/bin/belugad" \
+    WAILS_SERVER_PORT=$port "$tmp/bin/beluga-desktop-server" --data "$dir_" \
       --settings "$dir_.desktop.toml" \
       --node-arg=--listen --node-arg=/ip4/127.0.0.1/tcp/0 --node-arg=--lan=false --node-arg=--dht=false \
       --node-arg=--upnp=false 2>>"$dir_.app.log" &
@@ -127,7 +127,11 @@ status=0
 for impl in "$@"; do
   if [ "$impl" = page ]; then
     echo "== the page alone"
-    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else r=FAILED; status=1; fi
+    if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else
+      r=FAILED; status=1
+      # Where the page was when a test failed: the next runs clear test-results, and CI keeps only the log.
+      find "$front/test-results/page" -name error-context.md -exec sh -c 'for f; do echo "--- $f"; head -c 20000 "$f"; done' sh {} + 2>/dev/null || :
+    fi
     echo "   page: $r"
     continue
   fi

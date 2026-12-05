@@ -24,7 +24,7 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 	c := backup.Contents{Seed: n.id.Seed(), Profile: n.store.ProfileName()}
 	for _, k := range n.store.Contacts() {
 		c.Contacts = append(c.Contacts, backup.Contact{
-			Pub: k.Pub, Name: k.Name, Hints: k.Hints, AddedAt: k.AddedAt, Verified: k.Verified,
+			Pub: k.Pub, Name: k.Name, Hints: k.Hints, AddedAt: k.AddedAt, Verified: k.Verified, Lamport: k.Lamport,
 		})
 		ms, err := n.store.History(ctx, k.Pub, math.MaxInt32)
 		if err != nil {
@@ -33,6 +33,16 @@ func (n *Node) ExportBackup(ctx context.Context, path string) (map[string]any, e
 		for _, m := range ms {
 			bm := backup.Message{
 				ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
+				ReplyTo: m.ReplyTo, Lamport: m.Lamport, Edited: m.Edited, EditL: m.EditL, Deleted: m.Deleted,
+			}
+			if st := m.Sticker; st != nil {
+				bm.Sticker = &backup.Sticker{Pack: st.Pack, Index: st.Index}
+			}
+			if r := m.Mine; r != nil {
+				bm.Mine = &backup.Reaction{Emoji: r.Emoji, L: r.L}
+			}
+			if r := m.Theirs; r != nil {
+				bm.Theirs = &backup.Reaction{Emoji: r.Emoji, L: r.L}
 			}
 			if f := m.File; f != nil {
 				bm.File = &backup.File{Name: f.Name, Size: f.Size, Path: f.Path}
@@ -122,10 +132,23 @@ func Restore(ctx context.Context, dir string, passphrase, data []byte, code stri
 		if err := st.Put(ctx, store.Contact{Pub: k.Pub, Name: k.Name, Hints: k.Hints, AddedAt: k.AddedAt, Verified: k.Verified}); err != nil {
 			return 0, 0, err
 		}
+		if err := st.Observe(ctx, k.Pub, k.Lamport); err != nil {
+			return 0, 0, err
+		}
 	}
 	for _, m := range c.Messages {
 		sm := store.Message{
 			ID: m.ID, Contact: m.Contact, Outgoing: m.Outgoing, Text: m.Text, SentAtMS: m.SentAtMS, State: m.State,
+			ReplyTo: m.ReplyTo, Lamport: m.Lamport, Edited: m.Edited, EditL: m.EditL, Deleted: m.Deleted,
+		}
+		if st := m.Sticker; st != nil {
+			sm.Sticker = &store.Sticker{Pack: st.Pack, Index: st.Index}
+		}
+		if r := m.Mine; r != nil {
+			sm.Mine = &store.Reaction{Emoji: r.Emoji, L: r.L}
+		}
+		if r := m.Theirs; r != nil {
+			sm.Theirs = &store.Reaction{Emoji: r.Emoji, L: r.L}
 		}
 		if f := m.File; f != nil {
 			sm.File = &store.File{Name: f.Name, Size: f.Size, Path: f.Path}

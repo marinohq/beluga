@@ -5,8 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/libp2p/go-libp2p/core/event"
 
 	"github.com/marinohq/beluga/beluga-go/internal/chat"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
@@ -20,6 +25,7 @@ import (
 
 const (
 	outboxTick   = 15 * time.Second
+	netLook      = 5 * time.Second // how often a node with waiting messages checks whether its network changed
 	firstBackoff = 30 * time.Second
 	maxBackoff   = 15 * time.Minute
 	flushTimeout = 2 * streamTimeout
@@ -48,18 +54,50 @@ func newOutbox() outbox {
 // (State "pending") and goes out later; that is not an error. A contact that already has pending messages gets the
 // new one queued behind them, so order is kept.
 func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) {
+	return n.Send(ctx, ref, Draft{Text: text})
+}
+
+// Draft is a message the user is sending: a text or a sticker, perhaps a reply.
+type Draft struct {
+	Text    string
+	Sticker *store.Sticker
+	ReplyTo []byte // nil: not a reply
+}
+
+// Send is SendChat for any message: a text or a sticker, and perhaps a reply to a message in the conversation.
+func (n *Node) Send(ctx context.Context, ref string, d Draft) (Message, error) {
 	c, err := n.find(ref)
 	if err != nil {
 		return Message{}, err
 	}
-	body := &wire.ChatMsg{Text: text, SentAtMS: uint64(time.Now().UnixMilli())} //nolint:gosec // after 1970
-	env, err := wire.NewEnvelope(body)
+	now := uint64(time.Now().UnixMilli()) //nolint:gosec // after 1970
+	var body wire.Body = &wire.Text{Text: d.Text, SentAtMS: now, ReplyTo: d.ReplyTo, Lamport: 1}
+	if d.Sticker != nil {
+		body = &wire.Sticker{Pack: d.Sticker.Pack, Index: d.Sticker.Index, ReplyTo: d.ReplyTo, SentAtMS: now, Lamport: 1}
+	}
+	env, err := wire.NewEnvelope(body) // the limits the contact will check
 	if err != nil {
+		if d.Sticker != nil {
+			return Message{}, userErr("no such sticker")
+		}
 		return Message{}, userErr("message too long")
 	}
+	if d.ReplyTo != nil {
+		if _, err := n.store.GetMessage(ctx, c.Pub, d.ReplyTo); err != nil {
+			return Message{}, userErr("no such message")
+		}
+	}
+	l, err := n.store.Tick(ctx, c.Pub)
+	if err != nil {
+		return Message{}, err
+	}
 	m := Message{store.Message{
-		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: text, SentAtMS: body.SentAtMS, State: store.StatePending,
+		ID: env.ID, Contact: c.Pub, Outgoing: true, Text: d.Text, SentAtMS: now, State: store.StatePending,
+		ReplyTo: d.ReplyTo, Lamport: l, Sticker: d.Sticker,
 	}}
+	if d.Sticker != nil {
+		m.Text = ""
+	}
 	if _, err := n.store.AddContactMessage(ctx, m.Message); err != nil {
 		return Message{}, err
 	}
@@ -67,7 +105,7 @@ func (n *Node) SendChat(ctx context.Context, ref, text string) (Message, error) 
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if n.isWaiting(c.Pub) {
-		_ = n.flush(ctx, c.Pub) // older messages first; the new one goes in the same round
+		_ = n.flush(byUser(ctx), c.Pub) // older messages first; the new one goes in the same round
 	} else if err := n.deliverOne(ctx, c, m); err != nil {
 		n.wait(c.Pub)
 	}
@@ -88,7 +126,7 @@ func containsID(ms []store.Message, id []byte) bool {
 
 // deliverOne sends a single message on its own stream (concurrent sends to one contact run in parallel).
 func (n *Node) deliverOne(ctx context.Context, c store.Contact, m Message) error {
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChatLog, p2p.ProtoChat)
 	if err != nil {
 		return err
 	}
@@ -96,7 +134,7 @@ func (n *Node) deliverOne(ctx context.Context, c store.Contact, m Message) error
 	if err := chat.SendHints(s, n.Hints()); err != nil {
 		return err
 	}
-	if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+	if err := chat.SendWithID(s, m.ID, bodyFor(m.Message, isLog(s))); err != nil {
 		return err
 	}
 	n.delivered(m)
@@ -128,7 +166,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	if err != nil {
 		return err
 	}
-	if len(pending) == 0 {
+	if len(pending) == 0 && !n.hasEvents(ctx, pub) {
 		n.done(pub)
 		n.keepUnsent(pub)
 		n.retryFiles(pub)
@@ -141,22 +179,24 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChat)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoChatLog, p2p.ProtoChat)
 	if err != nil {
-		n.wait(pub)
+		n.retryLater(ctx, pub)
 		return err
 	}
 	defer func() { _ = s.Close() }()
 	if err := chat.SendHints(s, n.Hints()); err != nil {
-		n.wait(pub)
+		n.retryLater(ctx, pub)
 		return err
 	}
 	sent := map[string]bool{}
 	stop := func(err error) error { // try the rest later; from the first step again if this round got anywhere
 		if len(sent) > 0 {
 			n.resetBackoff(pub)
+			n.wait(pub)
+		} else {
+			n.retryLater(ctx, pub)
 		}
-		n.wait(pub)
 		return err
 	}
 	for len(pending) > 0 {
@@ -169,7 +209,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 				continue
 			}
 			s.ExtendDeadline()
-			if err := chat.SendWithID(s, m.ID, &wire.ChatMsg{Text: m.Text, SentAtMS: m.SentAtMS}); err != nil {
+			if err := chat.SendWithID(s, m.ID, bodyFor(m, isLog(s))); err != nil {
 				return stop(err)
 			}
 			sent[string(m.ID)] = true
@@ -179,6 +219,9 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 		if pending, err = n.unsent(ctx, pub, sent); err != nil {
 			return stop(err)
 		}
+	}
+	if err := n.sendEvents(ctx, s, pub); err != nil { // after the messages they may point at
+		return stop(err)
 	}
 	n.done(pub)
 	n.keepUnsent(pub)
@@ -192,7 +235,7 @@ func (n *Node) flush(ctx context.Context, pub []byte) error {
 // couldn't be recorded. A message stored after this look finds the contact off the schedule and is sent directly.
 func (n *Node) keepUnsent(pub []byte) {
 	left, err := n.store.Pending(n.life, pub)
-	if err != nil || len(left) > 0 {
+	if err != nil || len(left) > 0 || n.hasEvents(n.life, pub) {
 		n.wait(pub)
 	}
 }
@@ -304,6 +347,33 @@ func (n *Node) wait(pub []byte) {
 	n.out.waiting[k] = time.Now().Add(b)
 }
 
+// userAttempt marks a flush the user started by sending (SendChat), not the schedule.
+type userAttempt struct{}
+
+func byUser(ctx context.Context) context.Context { return context.WithValue(ctx, userAttempt{}, true) }
+
+// retryLater schedules the next attempt after a failed one. One the user started leaves an existing schedule as it
+// is: twenty messages written during a network cut are not twenty failed retries, and must not push the next one
+// out to maxBackoff (E15, testbed/partition.sh).
+func (n *Node) retryLater(ctx context.Context, pub []byte) {
+	if ctx.Value(userAttempt{}) != nil && n.isWaiting(pub) {
+		return
+	}
+	n.wait(pub)
+}
+
+// retryAll makes every waiting contact due now, with its backoff reset: this node's own addresses changed (its
+// network came back, or it joined another), so whatever failed before may work.
+func (n *Node) retryAll() {
+	n.mu.Lock()
+	now := time.Now()
+	for k := range n.out.waiting {
+		n.out.waiting[k] = now
+		n.out.backoff[k] = 0
+	}
+	n.mu.Unlock()
+}
+
 // keepWaiting schedules pub unless it already is.
 func (n *Node) keepWaiting(pub []byte) {
 	if !n.isWaiting(pub) {
@@ -338,21 +408,71 @@ func (n *Node) showedUp(pub []byte) {
 
 // runOutbox retries pending messages until ctx ends: on start, when a contact shows up, and on backoff.
 func (n *Node) runOutbox(ctx context.Context) {
-	pending, _ := n.store.Pending(ctx, nil)    //nolint:errcheck // nothing to retry if the store can't say
-	files, _ := n.store.WaitingFiles(ctx, nil) //nolint:errcheck // idem
+	pending, _ := n.store.Pending(ctx, nil)      //nolint:errcheck // nothing to retry if the store can't say
+	files, _ := n.store.WaitingFiles(ctx, nil)   //nolint:errcheck // idem
+	events, _ := n.store.PendingEvents(ctx, nil) //nolint:errcheck // idem
 	now := time.Now()
 	n.mu.Lock()
 	for _, m := range append(pending, files...) {
 		n.out.waiting[hex.EncodeToString(m.Contact)] = now
 	}
+	for _, e := range events {
+		n.out.waiting[hex.EncodeToString(e.Contact)] = now
+	}
 	n.mu.Unlock()
 	tick := time.NewTicker(outboxTick)
 	defer tick.Stop()
-	n.retryDue(ctx)
+	var libp2pMoved <-chan any
+	if sub, err := n.host.EventBus().Subscribe(new(event.EvtLocalAddressesUpdated)); err == nil {
+		defer func() { _ = sub.Close() }()
+		libp2pMoved = sub.Out()
+	}
+	look := time.NewTicker(netLook)
+	defer look.Stop()
+	where := ownAddrs()
+	var r round
+	rctx := r.next(ctx) // the scheduled attempts on this node's current network
+	defer r.stop()
+	n.retryDue(rctx)
+	again := false // a network that just came up often can't carry the first try yet: one more at the next look
+	moved := func() {
+		// Attempts still dialing on the old network would hold their contact's lock until they time out
+		// (flushTimeout): drop them, and try everyone on the new one.
+		slog.Debug("own addresses changed: retrying every waiting contact")
+		rctx = r.next(ctx)
+		n.retryAll()
+		n.retryDue(rctx)
+		again = true
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-libp2pMoved:
+			if !ok {
+				libp2pMoved = nil
+				continue
+			}
+			moved()
+		case <-look.C:
+			// libp2p doesn't always notice a network that went away and came back with the same address, so look
+			// at the interfaces too, while something waits: one cheap call every few seconds, none when idle.
+			if !n.anyWaiting() {
+				where = ""
+				continue
+			}
+			now := ownAddrs()
+			switch {
+			case where != "" && now != "" && now != where:
+				moved()
+			case again:
+				again = false
+				n.retryAll()
+				n.retryDue(rctx)
+			}
+			if now != "" {
+				where = now
+			}
 		case pub := <-n.out.kick:
 			n.mu.Lock()
 			k := hex.EncodeToString(pub)
@@ -361,10 +481,46 @@ func (n *Node) runOutbox(ctx context.Context) {
 				n.out.backoff[k] = 0
 			}
 			n.mu.Unlock()
-			n.retryDue(ctx)
+			n.retryDue(rctx)
 		case <-tick.C:
-			n.retryDue(ctx)
+			n.retryDue(rctx)
 		}
+	}
+}
+
+// ownAddrs is this machine's interface addresses, sorted and joined; "" when they can't be read (Android 11+ refuses).
+func ownAddrs() string {
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	out := make([]string, 0, len(as))
+	for _, a := range as {
+		out = append(out, a.String())
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+func (n *Node) anyWaiting() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.out.waiting) > 0
+}
+
+// round cancels the outbox's scheduled attempts on one network; next cancels them and starts a new round.
+type round struct{ cancel context.CancelFunc }
+
+func (r *round) next(parent context.Context) context.Context {
+	r.stop()
+	ctx, cancel := context.WithCancel(parent)
+	r.cancel = cancel
+	return ctx
+}
+
+func (r *round) stop() {
+	if r.cancel != nil {
+		r.cancel()
 	}
 }
 

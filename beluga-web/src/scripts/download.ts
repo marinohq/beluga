@@ -28,7 +28,7 @@ export function download(box: HTMLElement): void {
   const g = guess(nav.userAgent, nav.userAgentData?.platform ?? nav.platform);
   const os = pick("os", g.os);
   if (os) os.checked = true;
-  const format = g.format && pick("format", g.format);
+  const format = g.format && pick(`format-${g.os}`, g.format);
   if (format) format.checked = true;
 
   function place(): void {
@@ -51,7 +51,7 @@ export function download(box: HTMLElement): void {
       slide(box.querySelector(`.p-${i.value}`), now > was ? 1 : -1);
       hop(i.parentElement?.querySelector("svg"));
       was = now;
-    } else if (i.name === "format") {
+    } else if (i.name.startsWith("format-")) {
       slide(box.querySelector(`.f-${i.value}`), 1);
     }
   });
@@ -74,8 +74,20 @@ export function download(box: HTMLElement): void {
   box.querySelectorAll<HTMLElement>(".plunge").forEach((dive) => {
     const btn = dive.querySelector<HTMLElement>(".get-btn");
     let timer = 0;
+    // What to do next stays under the button: the browser may show its own screen for the download, and the page
+    // should still say what comes after it.
+    const next = dive.closest(".file")?.querySelector<HTMLElement>(".next");
+    next?.querySelector(".next-close")?.addEventListener("click", () => {
+      next.hidden = true;
+      btn?.focus();
+    });
     btn?.addEventListener("click", () => {
-      if (status) status.textContent = "Your download starts.";
+      if (status) status.textContent = `Your download starts. ${next?.querySelector("p")?.textContent ?? ""}`.trim();
+      if (next) {
+        next.hidden = false;
+        // On a small screen it may open below the fold or under the dock: bring it up just enough.
+        requestAnimationFrame(() => next.scrollIntoView({ block: "nearest", behavior: still.matches ? "auto" : "smooth" }));
+      }
       btn.classList.add("gone");
       clearTimeout(timer);
       timer = window.setTimeout(() => btn.classList.remove("gone"), 2600);

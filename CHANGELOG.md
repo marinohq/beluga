@@ -10,6 +10,92 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **`beluga call METHOD [PARAMS]`:** both command-line tools call any local API method with a JSON object and print the
   JSON answer, for scripts and for methods that have no command of their own.
+- **The conversation log, protocol 0.3 (first part):** replies, reactions, edits, deletes, read receipts and stickers
+  have their message types, limits and test vectors, and both nodes decode them. Read receipts are off by default and
+  work only between two people who both turn them on (ADR 0019).
+- **Replies, reactions, edits, delete for both, stickers and read receipts in the Go node:** the node speaks chat 0.3
+  and still talks to older nodes. They get a reply as a plain message and a sticker as `[sticker]`, and the app hears
+  when a reaction, edit or delete couldn't go to them. Every change is kept and sent again until the contact has it,
+  like a message, and backups carry them. New local API methods: `chat.react`, `chat.edit`, `receipts.get` and
+  `receipts.set`, plus `reply_to` and `sticker` for `chat.send` and `for: "both"` for `chat.delete`.
+- **Replies, reactions, edits and deletes on Android:** a long press on a message opens its menu: react, reply, edit,
+  delete for both or only on this phone. Replies quote what they answer, edited messages say so, and Settings has a
+  read receipts switch (off). Stickers show as a placeholder until the sticker art is in.
+- **Replies, reactions, edits and deletes in the desktop app:** each message has a menu to reply, react, edit or delete
+  it for both of you; replies quote what they answer, edited messages say so, and Settings has a read receipts switch
+  (off). Stickers show as a placeholder until the sticker art is in.
+  work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
+- **The Python node speaks chat 0.3:** it sends replies and stickers, and reactions, edits, deletes for both and read
+  receipts, over the local API (`chat.react`, `chat.edit`, `chat.delete` with `for: "both"`, `receipts.get`,
+  `receipts.set`). A contact that only knows 0.2 still gets the messages: a reply without its quote, a sticker as
+  "[sticker]"; the events can't reach it, and clients hear `chat.too_old`.
+- **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
+  videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
+  picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
+  orientation. A photo that looks damaged isn't sent. The copies live in the node's data folder and go when you
+  remove the contact.
+- **Reach a contact on any network (Go):** when the tor program ships next to it, a node publishes a Tor onion service
+  and puts its address in invites and HINTS. A contact behind any router or carrier can then reach it, with nothing to
+  set up. Tor is tried last, after the direct and relayed routes, and two contacts that meet over Tor move to a direct
+  connection as soon as one works. `--onion=false` turns it off.
+- **Tor comes with the apps:** the release archives, the desktop packages and the Android app carry the Tor Project's
+  tor program for the onion route, downloaded at build time and checked against a SHA-256 pinned in the repo
+  (`beluga-go/tor/`), so nobody installs anything. Windows on ARM gets none: Tor doesn't build for it.
+- **Tor sleeps on phones when it isn't needed:** the Android app runs tor only while an invite is live or nothing else
+  reaches the phone (no public address, no contact's relay), and stops it ten minutes after that. Making an invite wakes
+  it and waits for it, a few seconds, so the invite always holds the onion address. Desktops and servers keep it running.
+- **Videos in the chat:** MP4 and WebM videos play in the conversation, in the desktop app and on Android, like pictures
+  show there. Nothing plays or loads by itself: a video starts when you press play. On Android a video you send goes
+  without the place and time it was recorded.
+- **Profile pictures:** choose one of the drawn Balus or a photo of your own as your picture. Contacts see it, and your new
+  name when you change it, the next time they connect; a name you gave a contact stays yours. A photo becomes a small
+  256×256 picture on your device first, so its location and camera data never leave it. The Python node passes on
+  pictures and drawn Balus, but makes none from photos. (Local API: `profile.picture`, `picture.get`, `contact.updated`.)
+- **Choose your picture on Android:** Settings offers the eight Balus in seven colours and **Use a photo** (the system
+  photo picker, no permission); contacts' own pictures and Balus show in the list and the chat.
+- **Choose your picture in the desktop app:** **Settings > You** offers the eight Balus in seven colours and **Use a
+  photo…**; contacts' own pictures and Balus show in the list and the conversation, and change as soon as they do.
+- **A Windows installer that asks nothing later:** it adds one Windows Firewall rule for Beluga only, so contacts on
+  other networks can reach you without a firewall question on first start.
+- **Hole punching over IPv6 (Python):** a Python node offers its public IPv6 address first when it punches through to
+  a contact, and dials it from its IPv6 listener, so two contacts with IPv6 connect directly more often.
+- **The Python node reaches IPv6 too:** it listens on every IPv6 address as well as every IPv4 one, and its invites carry
+  its public IPv6 address, so a phone on mobile data can reach it without a relay. Addresses made from the device's
+  hardware address are never announced.
+- **Contacts reach you over IPv6:** the Go node listens on IPv6 as well as IPv4, and invites list a public IPv6 address
+  right after a public IPv4 one. Phones on mobile data and many homes have a public IPv6 address but no public IPv4
+  one, so more people on different networks connect directly, with nothing to set up.
+
+### Changed
+
+- **The website's light theme reaches the bottom:** below the waterline the home page is now sunlit water with dark text
+  in the light theme, instead of the deep night sea in both themes. The dark theme is unchanged.
+- **Balu's calf on the website stays out of the way:** it starts where it rests and, when you scroll, stays in the middle
+  of the window instead of swimming down from the top edge, under the browser's bar.
+- **The website says what comes after the download:** a small card under the button, with the install step for your
+  system (the command on Linux) and a link to the guide. It can be closed.
+- **The Android app is a fifth of the download:** about 19 MB instead of 106 MB. Releases now carry one APK per
+  processor (`-arm64` for nearly every phone, `-arm` for older 32-bit ones) with a compressed Go core without debug
+  symbols. The website offers the 64-bit one and lets you pick the other.
+- **The desktop app is one program:** the node runs from the app's own file, so there is no `belugad` to install or
+  start beside it. On Windows a release is a single `.exe`, or an installer.
+
+### Fixed
+
+- **The website's fish, calf and bar:** scrolling back up turned the school of fish out of view instead of round (all
+  but one fish vanished); Balu's calf was dragged along flat by the window and now swims after it; and the bar at the
+  top is solid, so the page no longer shows through it while it scrolls.
+- **Messages written during a network cut go soon after it ends:** each message sent while a contact couldn't be reached
+  counted as a failed retry, so a few dozen of them pushed the next try out to 15 minutes. Only the outbox's own retries
+  back off now, and when a node's own addresses change (its network comes back, or it joins another) every contact
+  with waiting messages is tried again at once. Both nodes; found with the new partition test (`testbed/partition.sh`).
+- **Selected text on the website is readable:** the highlight now sets the text colour too. Before, grey words and links
+  nearly disappeared into it, and in the light theme the dark sections got a pale highlight under white text.
+
+### Security
+
+- **IPv6 addresses built from the network card's hardware address are never shared:** they would name the device on
+  every network it joins. Invites and announcements use the system's private IPv6 addresses instead.
 
 ## [0.1.0-alpha.2] - 2026-12-02
 

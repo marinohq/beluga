@@ -14,6 +14,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+import blake3
 import cbor2
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
@@ -27,6 +28,8 @@ from beluga.wire.bodies import (
     ChatMsg,
     Chunk,
     ChunkReq,
+    Delete,
+    Edit,
     Entry,
     FileAccept,
     FileDone,
@@ -34,20 +37,36 @@ from beluga.wire.bodies import (
     Hints,
     InviteRedeem,
     InviteResult,
+    Picture,
+    PictureGet,
     Ping,
     Pong,
+    Profile,
+    React,
+    Read,
     ShareEntries,
     ShareError,
     ShareRead,
     ShareReaddir,
     ShareStat,
     ShareWalk,
+    Sticker,
+    Text,
     parse_body,
 )
 
 OUT = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 RFC8032_SEED = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
 RFC8032_PUB = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+
+
+# A 1x1 PNG (one white pixel) for the PICTURE vectors, and its BLAKE3-256 hash
+# for PROFILE and PICTURE_GET.
+PICTURE_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de"
+    "0000000c4944415478da63f8ffff3f0005fe02fe331295140000000049454e44ae426082"
+)
+PICTURE_HASH = blake3.blake3(PICTURE_PNG).digest()
 
 
 def write(name: str, obj: object) -> None:
@@ -322,6 +341,21 @@ def message_vectors() -> None:
         ),
         ("share_read", ShareRead("photos/2026/belu.png")),
         ("share_error_not_found", ShareError(2)),
+        ("profile_portrait", Profile(3, "Sam \U0001f40b", "wave-3", b"")),
+        ("profile_picture", Profile(4, "Sam", "", PICTURE_HASH)),
+        ("profile_none", Profile(1, "", "", b"")),
+        ("picture_get", PictureGet(PICTURE_HASH)),
+        ("picture", Picture(PICTURE_PNG)),
+        # chat 0.3.0 (§5.6); appended, so the ids above stay the same
+        ("text", Text("hi belu", 1763078400000, b"", 1)),
+        ("text_reply", Text("me too \U0001f40b", 1763078401000, b"\x13" * 16, 3)),
+        ("react", React(b"\x13" * 16, "\U0001f40b", 4)),
+        ("react_remove", React(b"\x13" * 16, "", 5)),
+        ("edit", Edit(b"\x13" * 16, "hi Belu", 6)),
+        ("delete", Delete(b"\x13" * 16, 7)),
+        ("read", Read(7)),
+        ("sticker", Sticker(0, 2, b"", 1763078402000, 8)),
+        ("sticker_reply", Sticker(0, 5, fid, 1763078403000, 2**53 - 1)),
     ]
     out = []
     for i, (name, body) in enumerate(cases):
@@ -383,7 +417,44 @@ def message_vectors() -> None:
         ("read_backslash", 34, {0: "a\\b"}),
         ("error_code_zero", 35, {0: 0}),
         ("error_code_unknown", 35, {0: 5}),
+        ("profile_missing_picture", 40, {0: 1, 1: "", 2: ""}),
+        ("profile_portrait_and_picture", 40, {0: 1, 1: "", 2: "wave-3", 3: PICTURE_HASH}),
+        ("profile_portrait_uppercase", 40, {0: 1, 1: "", 2: "Wave-3", 3: b""}),
+        ("profile_portrait_two_digits", 40, {0: 1, 1: "", 2: "wave-12", 3: b""}),
+        ("profile_portrait_no_tint", 40, {0: 1, 1: "", 2: "wave", 3: b""}),
+        ("profile_picture_31", 40, {0: 1, 1: "", 2: "", 3: b"\x00" * 31}),
+        ("profile_name_bidi_override", 40, {0: 1, 1: "abc\u202edcba", 2: "", 3: b""}),
+        ("profile_negative_version", 40, {0: -1, 1: "", 2: "", 3: b""}),
+        ("picture_get_31", 41, {0: b"\x00" * 31}),
+        ("picture_empty", 42, {0: b""}),
+        ("picture_too_big", 42, {0: PICTURE_PNG + b"\x00" * 65536}),
+        ("picture_svg", 42, {0: b"<svg xmlns='http://www.w3.org/2000/svg'/>"}),
+        ("text_empty", 13, {0: "", 1: 0, 2: b"", 3: 1}),
+        ("text_too_long", 13, {0: "a" * 16385, 1: 0, 2: b"", 3: 1}),
+        ("text_reply_to_15", 13, {0: "hi", 1: 0, 2: b"\x00" * 15, 3: 1}),
+        ("text_reply_to_not_bytes", 13, {0: "hi", 1: 0, 2: "", 3: 1}),
+        ("text_reply_to_null", 13, {0: "hi", 1: 0, 2: None, 3: 1}),
+        ("text_lamport_zero", 13, {0: "hi", 1: 0, 2: b"", 3: 0}),
+        ("text_lamport_2_53", 13, {0: "hi", 1: 0, 2: b"", 3: 2**53}),
+        ("text_as_0_2_body", 13, {0: "hi", 1: 0}),
+        ("text_extra_key", 13, {0: "hi", 1: 0, 2: b"", 3: 1, 4: 0}),
+        ("react_target_15", 14, {0: b"\x00" * 15, 1: "x", 2: 1}),
+        ("react_emoji_33_bytes", 14, {0: b"\x00" * 16, 1: "a" * 33, 2: 1}),
+        ("react_emoji_newline", 14, {0: b"\x00" * 16, 1: "\n", 2: 1}),
+        ("react_emoji_bidi", 14, {0: b"\x00" * 16, 1: "\u202e", 2: 1}),
+        ("react_missing_lamport", 14, {0: b"\x00" * 16, 1: "x"}),
+        ("edit_empty_text", 15, {0: b"\x00" * 16, 1: "", 2: 1}),
+        ("edit_target_17", 15, {0: b"\x00" * 17, 1: "a", 2: 1}),
+        ("delete_lamport_negative", 16, {0: b"\x00" * 16, 1: -1}),
+        ("delete_target_empty", 16, {0: b"", 1: 1}),
+        ("read_lamport_zero", 17, {0: 0}),
+        ("read_not_uint", 17, {0: "1"}),
+        ("sticker_pack_too_big", 18, {0: 65536, 1: 0, 2: b"", 3: 0, 4: 1}),
+        ("sticker_index_too_big", 18, {0: 0, 1: 65536, 2: b"", 3: 0, 4: 1}),
+        ("sticker_reply_to_1", 18, {0: 0, 1: 0, 2: b"\x00", 3: 0, 4: 1}),
+        ("sticker_lamport_zero", 18, {0: 0, 1: 0, 2: b"", 3: 0, 4: 0}),
         ("unknown_type", 99, {0: 0}),
+        ("unused_type_19", 19, {0: 0}),
     ]
     bad = []
     for name, t, body in invalid:

@@ -24,6 +24,9 @@ import (
 // MaxText is the longest message the composer accepts, in bytes; the node rejects what doesn't fit an envelope.
 const MaxText = 16 * 1024
 
+// MaxEmoji is the most bytes of one reaction (wire.MaxEmoji).
+const MaxEmoji = 32
+
 // EventName is the Wails event the frontend listens to; Stopped is emitted once when the node goes away.
 const (
 	EventName = "beluga:event"
@@ -44,12 +47,14 @@ type Info struct {
 	Protection       string `json:"protection"`
 	KeyringAvailable bool   `json:"keyring_available"`
 	BackupMade       bool   `json:"backup_made"`
+	Portrait         string `json:"portrait"`
+	Picture          string `json:"picture"`
 }
 
 // Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
 type Event struct {
 	Type    string          `json:"type"`
-	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed
+	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed, contact.updated
 	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
 	Online  bool            `json:"online,omitempty"`
 	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
@@ -57,6 +62,8 @@ type Event struct {
 	Unread  int             `json:"unread"`            // chat.message, chat.read, chat.deleted: the contact's count now
 	Name    string          `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
 	Error   string          `json:"error,omitempty"`   // node.stopped, file.error
+	Lamport int64           `json:"lamport,omitempty"` // chat.read_by: messages up to this one were read
+	Kind    string          `json:"kind,omitempty"`    // chat.too_old: what couldn't go (react, edit, delete, read)
 
 	Transfer  string `json:"transfer,omitempty"`  // file.*
 	Direction string `json:"direction,omitempty"` // "in" or "out"
@@ -78,6 +85,8 @@ type Service struct {
 	OpenFolder func(path string) error
 	// SettingsPath is desktop.toml; "" keeps settings in memory only (tests, the e2e run).
 	SettingsPath string
+	// SentDir holds the cleaned copies of photos and videos sent (SendFiles); "" sends them as they are.
+	SentDir string
 
 	wg        sync.WaitGroup // file.send calls in flight
 	downloads downloads
@@ -94,6 +103,7 @@ func (s *Service) Info() (Info, error) {
 		return Info{}, err
 	}
 	r.Name = client.Clean(r.Name, false)
+	cleanFace(&r.Portrait, &r.Picture)
 	// The app's words say that messages are locked and a recovery file brings them back. That is the Go node: the Python
 	// one encrypts only its identity file and exports no backup, so the app claims and offers nothing.
 	if r.Impl != goNode {
@@ -133,25 +143,43 @@ func (s *Service) History(short string) ([]client.Message, error) {
 }
 
 // Send sends a message. A contact who is offline is not an error: the message stays pending (spec/local-api.md).
-func (s *Service) Send(short, text string) (client.Message, error) {
+func (s *Service) Send(short, text string) (client.Message, error) { return s.Reply(short, text, "") }
+
+// Reply sends a text that answers the message replyTo ("" for none).
+func (s *Service) Reply(short, text, replyTo string) (client.Message, error) {
 	if !shortRe.MatchString(short) {
 		return client.Message{}, errors.New("not a contact ID")
 	}
-	text = strings.TrimSpace(text)
-	switch {
-	case text == "":
-		return client.Message{}, errors.New("the message is empty")
-	case !utf8.ValidString(text):
-		return client.Message{}, errors.New("the message is not valid text")
-	case len(text) > MaxText:
-		return client.Message{}, errors.New("the message is too long")
+	if replyTo != "" && !idRe.MatchString(replyTo) {
+		return client.Message{}, errors.New("not a message")
+	}
+	text, err := checkText(text)
+	if err != nil {
+		return client.Message{}, err
+	}
+	params := map[string]any{"contact": short, "text": text}
+	if replyTo != "" {
+		params["reply_to"] = replyTo
 	}
 	var m client.Message
-	if err := s.API.Call("chat.send", map[string]any{"contact": short, "text": text}, &m); err != nil {
+	if err := s.API.Call("chat.send", params, &m); err != nil {
 		return client.Message{}, err
 	}
 	s.track(&m)
 	return m, nil
+}
+
+func checkText(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	switch {
+	case text == "":
+		return "", errors.New("the message is empty")
+	case !utf8.ValidString(text):
+		return "", errors.New("the message is not valid text")
+	case len(text) > MaxText:
+		return "", errors.New("the message is too long")
+	}
+	return text, nil
 }
 
 // Forward relays node events to the frontend until the stream ends, then emits node.stopped. Run it in its own
@@ -190,7 +218,7 @@ func convert(raw map[string]any) (Event, bool) {
 	t, _ := raw["type"].(string)
 	e := Event{Type: t}
 	switch t {
-	case "contact.added", "contact.removed":
+	case "contact.added", "contact.removed", "contact.updated":
 		var c client.Contact
 		if !decode(raw["contact"], &c) {
 			return e, false
@@ -206,7 +234,7 @@ func convert(raw map[string]any) (Event, bool) {
 		if !shortRe.MatchString(e.Short) {
 			return e, false
 		}
-	case "chat.message", "chat.sent", "chat.state":
+	case "chat.message", "chat.sent", "chat.state", "chat.updated":
 		var m client.Message
 		if !decode(raw["message"], &m) || !shortRe.MatchString(m.Contact) {
 			return e, false
@@ -221,6 +249,20 @@ func convert(raw map[string]any) (Event, bool) {
 		e.Unread = int(num(raw["unread"]))
 		if !shortRe.MatchString(e.Short) || (t == "chat.deleted" && !idRe.MatchString(e.ID)) {
 			return e, false
+		}
+	case "chat.read_by", "chat.too_old":
+		e.Short, _ = raw["contact"].(string)
+		if !shortRe.MatchString(e.Short) {
+			return e, false
+		}
+		e.Lamport = max(num(raw["lamport"]), 0)
+		if k, _ := raw["event"].(string); t == "chat.too_old" {
+			switch k {
+			case "react", "edit", "delete", "read":
+				e.Kind = k
+			default:
+				return e, false
+			}
 		}
 	case "file.offer", "file.started", "file.progress", "file.done", "file.failed":
 		e.Transfer, _ = raw["transfer"].(string)
@@ -345,7 +387,10 @@ func num(v any) int64 {
 	return int64(f)
 }
 
-func cleanContact(c *client.Contact) { c.Name = cleanName(c.Name) }
+func cleanContact(c *client.Contact) {
+	c.Name = cleanName(c.Name)
+	cleanFace(&c.Portrait, &c.Picture)
+}
 
 // cleanName is a contact's name as it may be shown: "" for one that draws nothing (only spaces, accents that sit on no
 // letter, invisible characters), so the window and the notifications say something that can be seen instead.

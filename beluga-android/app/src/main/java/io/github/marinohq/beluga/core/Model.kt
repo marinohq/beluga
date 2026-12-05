@@ -4,7 +4,15 @@ import org.json.JSONObject
 
 // The local API's JSON shapes (spec/local-api.md), as the app uses them.
 
-data class Contact(val short: String, val name: String, val verified: Boolean, val online: Boolean, val unread: Int = 0) {
+data class Contact(
+    val short: String,
+    val name: String,
+    val verified: Boolean,
+    val online: Boolean,
+    val unread: Int = 0,
+    val portrait: String = "", // a drawn Balu the contact chose ("wave-3"), checked when drawn (Portraits.chosen)
+    val picture: String = "", // the hash of the contact's own picture (picture.get), or ""
+) {
     val display: String get() = name.trim().ifEmpty { short }
 
     companion object {
@@ -14,6 +22,8 @@ data class Contact(val short: String, val name: String, val verified: Boolean, v
             verified = o.optBoolean("verified"),
             online = o.optBoolean("online"),
             unread = o.optInt("unread"),
+            portrait = o.optString("portrait").take(18),
+            picture = Portraits.pictureHash(o.optString("picture")),
         )
     }
 }
@@ -26,18 +36,82 @@ data class Message(
     val sentAtMs: Long,
     val state: String,
     val file: FileItem? = null,
+    // The conversation log (chat 0.3); empty on messages from older nodes.
+    val replyTo: String = "",
+    val sticker: Boolean = false,
+    val edited: Boolean = false,
+    val deleted: Boolean = false,
+    val mine: String = "", // the reactions: the user's, the contact's
+    val theirs: String = "",
+    val lamport: Long = 0,
 ) {
     companion object {
-        fun from(o: JSONObject) = Message(
-            id = o.getString("id"),
-            contact = o.getString("contact"),
-            outgoing = o.optBoolean("outgoing"),
-            text = cleanText(o.optString("text")),
-            sentAtMs = boundTime(o.optLong("sent_at_ms")),
-            state = o.optString("state"),
-            file = o.optJSONObject("file")?.let { FileItem.from(it) },
-        )
+        private val ID = Regex("^[0-9a-f]{32}$")
+
+        fun from(o: JSONObject): Message {
+            val r = o.optJSONObject("reactions")
+            return Message(
+                id = o.getString("id"),
+                contact = o.getString("contact"),
+                outgoing = o.optBoolean("outgoing"),
+                text = cleanText(o.optString("text")),
+                sentAtMs = boundTime(o.optLong("sent_at_ms")),
+                state = o.optString("state"),
+                file = o.optJSONObject("file")?.let { FileItem.from(it) },
+                replyTo = o.optString("reply_to").takeIf { ID.matches(it) }.orEmpty(),
+                sticker = o.optJSONObject("sticker") != null,
+                edited = o.optBoolean("edited"),
+                deleted = o.optBoolean("deleted"),
+                mine = cleanEmoji(r?.optString("mine").orEmpty()),
+                theirs = cleanEmoji(r?.optString("theirs").orEmpty()),
+                lamport = o.optLong("lamport").coerceAtLeast(0),
+            )
+        }
     }
+}
+
+/** The reactions anyone may pick from the menu; any other emoji a contact sends still shows. */
+val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** A reaction is one emoji (at most 32 bytes on the wire): one line, no direction overrides. */
+fun cleanEmoji(s: String): String = cleanText(s).filter { it != '\n' && it != '\t' }.take(32)
+
+/** What a reply quotes: who wrote the message it answers and its start, or that it isn't here. */
+fun quoteOf(list: List<Message>, id: String): Pair<Boolean, String>? {
+    if (id.isEmpty()) return null
+    val m = list.find { it.id == id } ?: return false to "An earlier message"
+    return m.outgoing to preview(m)
+}
+
+/** One line for a message: its text, or what it is. */
+fun preview(m: Message): String = when {
+    m.deleted -> "Message deleted"
+    m.sticker -> "Sticker"
+    m.file != null -> m.file.name
+    else -> m.text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 80) it.take(79) + "…" else it }
+}
+
+/** What the user can do with a message: only their own texts are edited, only their own messages deleted for both. */
+data class Actions(val reply: Boolean, val react: Boolean, val edit: Boolean, val deleteBoth: Boolean)
+
+fun actionsFor(m: Message, tooOld: Boolean = false): Actions {
+    val live = !m.deleted && m.state != "sending"
+    return Actions(
+        reply = live,
+        react = live && !tooOld,
+        edit = live && !tooOld && m.outgoing && m.file == null && !m.sticker,
+        deleteBoth = live && !tooOld && m.outgoing,
+    )
+}
+
+/**
+ * The conversation with an older page in front, or null if the page no longer fits: it was asked for the messages
+ * before [anchor], and the conversation was loaded again meanwhile, so joining them could leave a gap.
+ */
+fun withOlder(have: List<Message>, anchor: String, older: List<Message>): List<Message>? {
+    if (have.firstOrNull()?.id != anchor) return null
+    val ids = have.mapTo(HashSet()) { it.id }
+    return older.filterNot { it.id in ids } + have
 }
 
 /** A message's time is another person's clock. What is beyond the year 9999 can't be shown as a date everywhere. */
@@ -68,9 +142,12 @@ data class Progress(val done: Long, val total: Long) {
 }
 
 /** The words under an outgoing bubble (one table for every state). */
-fun stateLabel(m: Message, contact: String): String = when {
+fun stateLabel(m: Message, contact: String, readUpTo: Long = 0, online: Boolean = false): String = when {
     !m.outgoing -> ""
-    m.state == "pending" || m.state == "waiting" -> "Waiting for $contact to come online"
+    m.deleted -> ""
+    m.state == "read" -> "Read"
+    m.state == "delivered" && m.file == null && m.lamport in 1..readUpTo -> "Read"
+    m.state == "pending" || m.state == "waiting" -> if (online) "Waiting to be sent" else "Waiting for $contact to come online"
     m.state == "sending" -> "Sending"
     m.state == "failed" -> "Not sent"
     m.state == "delivered" -> if (m.file != null) "Sent" else "Delivered"

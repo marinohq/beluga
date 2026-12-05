@@ -46,7 +46,7 @@
   type DialogName = "invite" | "add" | "verify" | "remove" | "rename" | "settings" | "protect" | null;
 
   let st: ChatState = $state.raw(emptyState()); // never changed in place: a long conversation costs no signals
-  let me = $state({ name: "", short: "" });
+  let me: { name: string; short: string; portrait?: string; picture?: string } = $state({ name: "", short: "" });
   let error = $state("");
   let dialog: DialogName = $state(null);
   let opening = $state(0); // each opening is a dialog of its own, even right after the last one closed
@@ -258,12 +258,27 @@
     }
   }
 
-  async function send(text: string): Promise<boolean> {
+  async function send(text: string, replyTo = ""): Promise<boolean> {
     const short = st.selected;
     if (!short) return false;
     try {
-      const m = await node.send(short, text);
+      const m = await node.send(short, text, replyTo);
       st = { ...st, history: { ...st.history, [short]: upsertMessage(st.history[short] ?? [], m) } };
+      error = "";
+      return true;
+    } catch (e) {
+      error = node.errorText(e);
+      return false;
+    }
+  }
+
+  /** A reaction, edit or delete of [m]: the node answers with the changed message. */
+  async function changeMessage(m: Message, run: () => Promise<Message | void>): Promise<boolean> {
+    try {
+      const got = await run();
+      const list = st.history[m.contact] ?? [];
+      if (got) st = { ...st, history: { ...st.history, [m.contact]: upsertMessage(list, got) } };
+      else st = { ...st, history: { ...st.history, [m.contact]: list.filter((x) => x.id !== m.id) } };
       error = "";
       return true;
     } catch (e) {
@@ -364,6 +379,11 @@
         older={st.older[current.short] ?? "end"}
         onolder={() => older(current.short)}
         onsend={send}
+        onreact={(m, emoji) => changeMessage(m, () => node.react(m.contact, m.id, emoji))}
+        onedit={(m, text) => changeMessage(m, () => node.edit(m.contact, m.id, text))}
+        ondelete={(m, both) => changeMessage(m, () => (both ? node.deleteForBoth(m.contact, m.id) : node.deleteHere(m.contact, m.id)))}
+        readUpTo={st.readBy[current.short] ?? 0}
+        tooOld={!!st.tooOld[current.short]}
         onverify={() => show("verify")}
         onremove={() => show("remove")}
         onrename={() => show("rename")}
@@ -417,7 +437,7 @@
     }}
   />
 {:else if dialog === "settings"}
-  <SettingsDialog short={me.short} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
+  <SettingsDialog short={me.short} portrait={me.portrait} picture={me.picture} section={settingsSection} {protection} {flow} name={me.name} {settings} {systemDark} onclose={close} onnamed={(i) => (me = i)} onsettings={(s) => (settings = s)} />
 {:else if dialog === "protect" && protection}
   <ProtectDialog {protection} {flow} onclose={close} />
 {/if}

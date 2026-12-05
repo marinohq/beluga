@@ -1,6 +1,8 @@
 // Command beluga-desktop is the Beluga desktop app (Wails v3). Like the TUI it is a client of a node's local API
-// (spec/local-api.md): it attaches to the node running for the data directory, or starts belugad as a child and
-// stops it on exit. The logic lives in internal/desktop; this file only wires it into Wails.
+// (spec/local-api.md): it attaches to the node running for the data directory, or starts the node as a child and
+// stops it on exit. The node is in this binary ("beluga-desktop node", internal/daemon), so a desktop install is one
+// program; it still runs as its own process, so a window that crashes doesn't take transfers with it. The logic lives
+// in internal/desktop; this file only wires it into Wails.
 package main
 
 import (
@@ -14,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +26,7 @@ import (
 
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/daemon"
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
 	"github.com/marinohq/beluga/beluga-go/internal/theme"
 )
@@ -42,19 +46,37 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 func init() { application.RegisterEvent[desktop.Event](desktop.EventName) }
 
 func main() {
+	if code, ok := nodeMode(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "beluga-desktop:", err)
 		os.Exit(1)
 	}
 }
 
+// nodeMode runs the node when the app started itself for one (client.NodeCommand first): no window, no Wails, the
+// same flags and exit codes as belugad. ok is false for a normal start.
+func nodeMode(args []string) (code int, ok bool) {
+	if len(args) == 0 || args[0] != client.NodeCommand {
+		return 0, false
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := daemon.Run(ctx, args[1:]); err != nil {
+		slog.Error("node exited", "err", err)
+		return daemon.ExitCode(err), true
+	}
+	return 0, true
+}
+
 func run(args []string) error {
 	fs := flag.NewFlagSet("beluga-desktop", flag.ContinueOnError)
 	data := fs.String("data", config.DefaultDataDir(), "the node's data directory")
-	belugad := fs.String("belugad", "", "the belugad binary to start when no node runs (default: next to this program, then PATH)")
+	belugad := fs.String("belugad", "", "a belugad binary to start when no node runs (default: the node in this program)")
 	settings := fs.String("settings", desktop.SettingsPath(), "the app's settings file (appearance, first-run screens)")
 	var nodeArgs listFlag
-	fs.Var(&nodeArgs, "node-arg", "extra flag for a belugad the app starts (repeatable)")
+	fs.Var(&nodeArgs, "node-arg", "extra flag for the node the app starts (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -62,8 +84,8 @@ func run(args []string) error {
 		return err
 	}
 	b := &Beluga{
-		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings},
-		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Args: nodeArgs},
+		svc:  &desktop.Service{API: &client.Gate{}, SettingsPath: *settings, SentDir: filepath.Join(*data, "sent")},
+		node: client.NodeOptions{DataDir: *data, Belugad: *belugad, Self: true, Args: nodeArgs},
 	}
 	defer b.close()
 	// A node that can't open its data (the key is gone from the keyring) is no reason to show nothing: the window says
@@ -129,6 +151,10 @@ func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 // frontend.
 func withMedia(svc *desktop.Service, assets http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, desktop.PicturePrefix) {
+			svc.Picture(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, desktop.MediaPrefix) {
 			svc.Media(w, r)
 			return
@@ -219,7 +245,7 @@ func (b *Beluga) connect(passphrase string) error {
 	b.events = stream
 	b.svc.API.(*client.Gate).Open(calls) //nolint:errcheck // set in run
 	if node.Started {
-		go func() { <-node.Done(); slog.Warn("belugad exited") }()
+		go func() { <-node.Done(); slog.Warn("node exited") }()
 	}
 	if b.up {
 		go b.svc.Forward(stream)
@@ -236,16 +262,10 @@ func (b *Beluga) close() {
 	}
 }
 
-// Unlock starts the node with the user's passphrase after Info said "key_missing", and returns the new Info. An error
-// means that the passphrase doesn't open the data, or that the node didn't start; nothing was changed.
-func (b *Beluga) Unlock(passphrase string) (desktop.Info, error) {
-	if err := b.connect(passphrase); err != nil {
-		if errors.Is(err, client.ErrKey) {
-			return desktop.Info{}, errors.New("that passphrase doesn't open your data")
-		}
-		return desktop.Info{}, err
-	}
-	return b.svc.Info()
+// Unlock starts the node with the user's passphrase after Info said "key_missing". Nothing changes when it fails;
+// Locked says the passphrase was wrong.
+func (b *Beluga) Unlock(passphrase string) desktop.UnlockResult {
+	return desktop.Unlocked(b.connect(passphrase))
 }
 
 // Protect encrypts this computer's data: with a key in the system keyring, or with a passphrase.
@@ -326,6 +346,20 @@ func (b *Beluga) DeleteMessage(short, id string) error             { return b.sv
 func (b *Beluga) Send(short, text string) (client.Message, error) {
 	return b.svc.Send(short, text)
 }
+func (b *Beluga) Reply(short, text, replyTo string) (client.Message, error) {
+	return b.svc.Reply(short, text, replyTo)
+}
+func (b *Beluga) React(short, id, emoji string) (client.Message, error) {
+	return b.svc.React(short, id, emoji)
+}
+func (b *Beluga) Edit(short, id, text string) (client.Message, error) {
+	return b.svc.Edit(short, id, text)
+}
+func (b *Beluga) DeleteForBoth(short, id string) (client.Message, error) {
+	return b.svc.DeleteForBoth(short, id)
+}
+func (b *Beluga) Receipts() (desktop.Receipts, error)           { return b.svc.Receipts() }
+func (b *Beluga) SetReceipts(on bool) (desktop.Receipts, error) { return b.svc.SetReceipts(on) }
 
 // G2: first contact without a terminal.
 func (b *Beluga) CreateInvite() (desktop.Invite, error) { return b.svc.CreateInvite() }
@@ -359,6 +393,21 @@ func (b *Beluga) PickAndSend(short string) error {
 		return nil //nolint:nilerr // a cancelled dialog is not an error
 	}
 	return b.svc.SendFiles(short, paths)
+}
+
+// SetPortrait makes a drawn Balu the user's picture ("" for the one drawn from their ID).
+func (b *Beluga) SetPortrait(portrait string) (desktop.Info, error) {
+	return b.svc.SetPortrait(portrait)
+}
+
+// PickPicture opens the system file dialog for a photo and makes it the user's picture (nothing if they cancel).
+func (b *Beluga) PickPicture() (desktop.Info, error) {
+	path, err := b.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle("Choose a picture").
+		AddFilter("Pictures", "*.jpg;*.jpeg;*.png;*.gif").PromptForSingleSelection()
+	if err != nil || path == "" {
+		return b.svc.Info() //nolint:nilerr // a cancelled dialog is not an error
+	}
+	return b.svc.SetPicture(path)
 }
 func (b *Beluga) AcceptFile(transfer string, accept bool) error {
 	return b.svc.AcceptFile(transfer, accept)

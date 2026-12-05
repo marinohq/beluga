@@ -92,8 +92,9 @@ func hashFile(f *os.File) (uint64, []byte, error) {
 	return uint64(n), h.Sum(nil), nil //nolint:gosec // io.Copy never returns a negative count
 }
 
-// SendFile offers path and serves chunk requests until the receiver reports its result.
-func SendFile(rw io.ReadWriter, path string, progress Progress) (*wire.FileOffer, error) {
+// SendFile offers path under id, the conversation item's ID (§5.6: both sides' items share it), and serves chunk
+// requests until the receiver reports its result. A nil id picks a random one.
+func SendFile(rw io.ReadWriter, id []byte, path string, progress Progress) (*wire.FileOffer, error) {
 	name := filepath.Base(path)
 	if !wire.ValidFileName(name) {
 		return nil, fmt.Errorf("filex: file name not allowed")
@@ -103,18 +104,22 @@ func SendFile(rw io.ReadWriter, path string, progress Progress) (*wire.FileOffer
 		return nil, fmt.Errorf("filex: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	return sendOpen(rw, f, name, progress)
+	return sendOpen(rw, f, id, name, progress)
 }
 
-// sendOpen offers the open file f under name and serves it (§5.3 from the sender's side).
-func sendOpen(rw io.ReadWriter, f *os.File, name string, progress Progress) (*wire.FileOffer, error) {
+// sendOpen offers the open file f under name and id (random if nil) and serves it (§5.3 from the sender's side).
+func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, progress Progress) (*wire.FileOffer, error) {
+	if id == nil {
+		id = make([]byte, wire.IDLen)
+		if _, err := rand.Read(id); err != nil {
+			return nil, fmt.Errorf("filex: %w", err)
+		}
+	} else if len(id) != wire.IDLen {
+		return nil, fmt.Errorf("filex: a file ID is %d bytes", wire.IDLen)
+	}
 	size, digest, err := hashFile(f)
 	if err != nil {
 		return nil, err
-	}
-	id := make([]byte, wire.IDLen)
-	if _, err := rand.Read(id); err != nil {
-		return nil, fmt.Errorf("filex: %w", err)
 	}
 	offer := &wire.FileOffer{FileID: id, Name: name, Size: size, ChunkSize: wire.DefaultChunk, BLAKE3: digest}
 	step(rw)

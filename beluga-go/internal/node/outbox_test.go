@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -167,21 +169,28 @@ func TestSendChatDuringStalledFlushHonoursContext(t *testing.T) {
 // comes depends on the runner's speed.
 func onChat(bob *Node, on func(text string)) (opened, carried func() int) {
 	var all, msgs atomic.Int32
-	bob.host.SetStreamHandler(p2p.ProtoChat, func(raw network.Stream) {
+	handle := func(raw network.Stream) {
 		all.Add(1)
 		s := p2pStream{raw}
 		s.ExtendDeadline()
 		first := true
-		_ = chat.Serve(s, func(_ []byte, msg *wire.ChatMsg) error {
+		_ = chat.ServeLog(s, isLog(s), func(_ []byte, b wire.Body) error {
 			if first {
 				first = false
 				msgs.Add(1)
 			}
-			on(msg.Text)
+			switch b := b.(type) {
+			case *wire.ChatMsg:
+				on(b.Text)
+			case *wire.Text:
+				on(b.Text)
+			}
 			return nil
 		}, func([]string) {})
 		_ = raw.Close()
-	})
+	}
+	bob.host.SetStreamHandler(p2p.ProtoChat, handle)
+	bob.host.SetStreamHandler(p2p.ProtoChatLog, handle)
 	return func() int { return int(all.Load()) }, func() int { return int(msgs.Load()) }
 }
 
@@ -305,4 +314,38 @@ func TestFlushUnrecordedAckKeepsScheduleAndSendsFiles(t *testing.T) {
 		t.Fatal("an unrecorded ACK must be tried again")
 	}
 	waitEvent(t, events, "file.done")
+}
+
+// Messages written while a contact can't be reached don't push the next retry out: only scheduled retries back off
+// (E15, testbed/partition.sh: twenty sends during a 15 s cut used to mean 15 minutes before anything moved).
+func TestSendsDuringACutKeepTheSchedule(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice := newNode(t)
+	bob, err := New(Config{DataDir: t.TempDir(), Listen: loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	befriend(t, bob, alice)
+	bobID := identity.Short(bob.id.NodeID())
+	_ = bob.Close()
+	for i := range 6 {
+		if _, err := alice.SendChat(ctx, bobID, fmt.Sprint("during the cut ", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := hex.EncodeToString(bob.id.PublicKey())
+	alice.mu.Lock()
+	b, at := alice.out.backoff[k], alice.out.waiting[k]
+	alice.mu.Unlock()
+	if b != firstBackoff || time.Until(at) > firstBackoff {
+		t.Fatalf("backoff %v, next try in %v: want at most %v", b, time.Until(at).Round(time.Second), firstBackoff)
+	}
+	alice.retryAll() // the network changed: everyone waiting is due now
+	alice.mu.Lock()
+	at = alice.out.waiting[k]
+	alice.mu.Unlock()
+	if time.Until(at) > 0 {
+		t.Fatal("not due after retryAll")
+	}
 }

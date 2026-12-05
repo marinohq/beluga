@@ -30,7 +30,9 @@ type Contact struct {
 	Name     string `json:"name"`
 	Verified bool   `json:"verified"`
 	Online   bool   `json:"online"`
-	Unread   int    `json:"unread"` // messages the user hasn't seen, shared by the node's apps
+	Unread   int    `json:"unread"`   // messages the user hasn't seen, shared by the node's apps
+	Portrait string `json:"portrait"` // a drawn Balu the contact chose ("wave-3"), or ""
+	Picture  string `json:"picture"`  // hex hash of the contact's own picture (picture.get), or ""
 }
 
 type Message struct {
@@ -41,6 +43,25 @@ type Message struct {
 	SentAtMS int64  `json:"sent_at_ms"`
 	State    string `json:"state"`
 	File     *File  `json:"file,omitempty"` // a file item (spec/local-api.md); Text is ""
+	// The conversation log (spec/local-api.md, chat 0.3); empty for messages from 0.2 nodes.
+	ReplyTo   string     `json:"reply_to,omitempty"`
+	Sticker   *Sticker   `json:"sticker,omitempty"` // Text is ""
+	Edited    bool       `json:"edited,omitempty"`
+	Deleted   bool       `json:"deleted,omitempty"`
+	Reactions *Reactions `json:"reactions,omitempty"`
+	Lamport   int64      `json:"lamport,omitempty"`
+}
+
+// Sticker names a picture of a sticker pack.
+type Sticker struct {
+	Pack  int `json:"pack"`
+	Index int `json:"index"`
+}
+
+// Reactions are the one emoji each side put on a message.
+type Reactions struct {
+	Mine   string `json:"mine,omitempty"`
+	Theirs string `json:"theirs,omitempty"`
 }
 
 // MaxSentAtMS is the last time a message is shown with, the end of the year 9999.
@@ -76,6 +97,8 @@ type File struct {
 	Transfer string `json:"transfer,omitempty"`
 	// Image is set by the desktop app (never by the node): the file can be shown inline (Service.Media).
 	Image bool `json:"image,omitempty"`
+	// Video is set by the desktop app (never by the node): the file can be played inline (Service.Media).
+	Video bool `json:"video,omitempty"`
 }
 
 // Conn serialises calls on one connection: apps call from many goroutines, and one API connection carries one

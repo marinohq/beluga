@@ -25,4 +25,54 @@ class ModelTest {
         assertEquals(listOf("a", "b", "c"), changed.map { it.id })
         assertEquals("read", changed[1].state)
     }
+
+    private fun out(id: String, more: Message.() -> Message = { this }) = Message(id, "c", true, "t$id", 1, "delivered").more()
+
+    /** A message the contact read says so, but only up to their mark and only messages from 0.3 nodes. */
+    @Test fun readUpToTheMark() {
+        assertEquals("Read", stateLabel(out("a") { copy(lamport = 5) }, "Al", 5))
+        assertEquals("Delivered", stateLabel(out("b") { copy(lamport = 6) }, "Al", 5))
+        assertEquals("Delivered", stateLabel(out("c"), "Al", 9)) // no lamport: from before 0.3
+        assertEquals("Read", stateLabel(out("d") { copy(state = "read") }, "Al"))
+        assertEquals("", stateLabel(out("e") { copy(deleted = true) }, "Al", 9))
+        // As on the desktop: only an offline contact is something to wait for.
+        assertEquals("Waiting for Al to come online", stateLabel(out("f") { copy(state = "pending") }, "Al"))
+        assertEquals("Waiting to be sent", stateLabel(out("f") { copy(state = "pending") }, "Al", online = true))
+    }
+
+    @Test fun repliesQuoteWhatTheyAnswer() {
+        val list = listOf(out("a") { copy(text = "  hello\n there ") }, out("b") { copy(outgoing = false, deleted = true, text = "") })
+        assertEquals(true to "hello there", quoteOf(list, "a"))
+        assertEquals(false to "Message deleted", quoteOf(list, "b"))
+        assertEquals(false to "An earlier message", quoteOf(list, "gone"))
+        assertEquals(null, quoteOf(list, ""))
+        assertEquals(80, preview(out("c") { copy(text = "x".repeat(200)) }).length)
+    }
+
+    /** Only the user's own texts can be edited, only their own messages deleted for both; an older contact gets neither. */
+    @Test fun actionsFollowTheRules() {
+        assertEquals(Actions(reply = true, react = true, edit = true, deleteBoth = true), actionsFor(out("a")))
+        assertEquals(Actions(reply = true, react = true, edit = false, deleteBoth = false), actionsFor(out("a") { copy(outgoing = false) }))
+        assertEquals(false, actionsFor(out("a") { copy(sticker = true) }).edit)
+        val file = out("a") { copy(file = FileItem("map.png", 1, "image/png", "", "t")) }
+        assertEquals(Actions(reply = true, react = true, edit = false, deleteBoth = true), actionsFor(file))
+        assertEquals(Actions(false, false, false, false), actionsFor(out("a") { copy(deleted = true) }))
+        assertEquals(Actions(reply = true, react = false, edit = false, deleteBoth = false), actionsFor(out("a"), tooOld = true))
+    }
+
+    /** A contact's reaction can't carry direction overrides, controls or more than one line. */
+    @Test fun reactionsAreCleaned() {
+        assertEquals("🐋", cleanEmoji("\u202e🐋\u0007\n"))
+        assertEquals("❤️‍🔥", cleanEmoji("❤️‍🔥")) // joiners stay
+        assertEquals(32, cleanEmoji("a".repeat(100)).length)
+    }
+
+    /** An older page joins only the conversation it was asked for (R12). */
+    @Test fun olderPageNeedsItsAnchor() {
+        fun out(id: String) = Message(id, "c", true, id, 1, "delivered")
+        val have = listOf(out("c"), out("d"))
+        assertEquals(listOf("a", "b", "c", "d"), withOlder(have, "c", listOf(out("a"), out("b"), out("c")))?.map { it.id })
+        assertEquals(null, withOlder(listOf(out("x"), out("y")), "c", listOf(out("a"), out("b"))))
+        assertEquals(null, withOlder(emptyList(), "c", listOf(out("a"))))
+    }
 }

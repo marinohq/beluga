@@ -45,6 +45,8 @@ stub.unlockCalls = [];
 export interface Info {
   name: string;
   short: string;
+  portrait?: string;
+  picture?: string;
 }
 let me: Info = { name: "Alice", short: "aaaa0000aaaa0000", ...(stub.info as object) };
 // Kept over reloads of the test's page, as desktop.toml is.
@@ -75,9 +77,18 @@ export async function historyBefore(short: string, before: string): Promise<Page
 }
 export const markRead = async (short: string): Promise<void> => void (stub.read ??= []).push(short);
 let seq = 0;
-export const send = async (short: string, text: string): Promise<Message> => ({
-  id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered",
+export const send = async (short: string, text: string, replyTo = ""): Promise<Message> => ({
+  id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered", ...(replyTo ? { reply_to: replyTo } : {}),
 });
+const shown = (short: string, id: string): Message =>
+  (stub.history?.[short] ?? []).find((m) => m.id === id) ?? { id, contact: short, outgoing: true, text: "", sent_at_ms: Date.now(), state: "delivered" };
+export const react = async (short: string, id: string, emoji: string): Promise<Message> => ({ ...shown(short, id), reactions: emoji ? { mine: emoji } : null });
+export const edit = async (short: string, id: string, text: string): Promise<Message> => ({ ...shown(short, id), text, edited: true });
+export const deleteForBoth = async (short: string, id: string): Promise<Message> => ({ ...shown(short, id), text: "", deleted: true });
+export const deleteHere = async (): Promise<void> => {};
+let receiptsOn = false;
+export const receipts = async (): Promise<{ on: boolean }> => ({ on: receiptsOn });
+export const setReceipts = async (on: boolean): Promise<{ on: boolean }> => ({ on: (receiptsOn = on) });
 export function onEvent(fn: (e: NodeEvent) => void): () => void {
   listener = fn;
   return () => (listener = () => {});
@@ -119,6 +130,8 @@ export const showFile = async (): Promise<void> => {};
 export const retryFile = async (): Promise<void> => {};
 export const setUnread = async (): Promise<void> => {};
 export const setName = async (name: string): Promise<Info> => (me = { ...me, name });
+export const setPortrait = async (portrait: string): Promise<Info> => (me = { ...me, portrait, picture: "" });
+export const pickPicture = async (): Promise<Info> => me;
 export const nearby = async (): Promise<Nearby> => ({ on: false, available: true });
 export const setNearby = async (on: boolean): Promise<Nearby> => ({ on, available: true });
 

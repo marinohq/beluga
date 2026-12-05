@@ -30,6 +30,8 @@ data class AppState(
     val failed: String? = null,
     val me: String = "",
     val short: String = "",
+    val portrait: String = "", // this user's chosen Balu, or ""
+    val picture: String = "", // the hash of this user's own picture, or ""
     val contacts: List<Contact> = emptyList(),
     val history: Map<String, List<Message>> = emptyMap(),
     val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
@@ -37,6 +39,8 @@ data class AppState(
     val offers: List<Offer> = emptyList(),
     val progress: Map<String, Progress> = emptyMap(), // running transfers, by transfer ID
     val notice: String? = null,
+    val readBy: Map<String, Long> = emptyMap(), // how far each contact read (read receipts, both sides on)
+    val tooOld: Set<String> = emptySet(), // contacts whose Beluga can't take reactions, edits and deletes
 )
 
 /**
@@ -78,7 +82,9 @@ class Beluga(private val context: Context) {
                 val dir = File(context.filesDir, "node").apply { mkdirs() }
                 downloads.mkdirs()
                 Media.sweepHalfCopies(context)
-                val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context))
+                // Tor for the onion route, installed runnable with the app's libraries (release builds only).
+                val tor = File(context.applicationInfo.nativeLibraryDir, "libTor.so").takeIf { it.isFile }?.path ?: ""
+                val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context), tor)
                 node = n
                 val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 multicast = wifi.createMulticastLock("beluga-lan").apply { setReferenceCounted(false); if (visible) acquire() }
@@ -115,6 +121,8 @@ class Beluga(private val context: Context) {
                 unread = contacts.filter { c -> c.unread > 0 }.associate { c -> c.short to c.unread },
                 me = clean(info.optString("name")),
                 short = info.optString("short"),
+                portrait = info.optString("portrait").take(18),
+                picture = Portraits.pictureHash(info.optString("picture")),
                 contacts = contacts,
             )
         }
@@ -132,12 +140,8 @@ class Beluga(private val context: Context) {
         val first = _state.value.history[short]?.firstOrNull() ?: return
         val (list, more) = page(short, first.id)
         _state.update { s ->
-            val have = s.history[short] ?: emptyList()
-            val ids = have.mapTo(HashSet()) { it.id }
-            s.copy(
-                history = s.history + (short to list.filterNot { it.id in ids } + have),
-                older = if (more) s.older + short else s.older - short,
-            )
+            val joined = withOlder(s.history[short] ?: emptyList(), first.id, list) ?: return@update s
+            s.copy(history = s.history + (short to joined), older = if (more) s.older + short else s.older - short)
         }
     }
 
@@ -150,10 +154,29 @@ class Beluga(private val context: Context) {
         return (0 until ms.length()).map { Message.from(ms.getJSONObject(it)) } to r.optBoolean("more")
     }
 
-    suspend fun send(short: String, text: String) {
-        val m = Message.from(call("chat.send", JSONObject().put("contact", short).put("text", text)))
-        upsert(m)
+    /** Sends a text; [replyTo] is the ID of the message it answers, or "". */
+    suspend fun send(short: String, text: String, replyTo: String = "") {
+        val p = JSONObject().put("contact", short).put("text", text)
+        if (replyTo.isNotEmpty()) p.put("reply_to", replyTo)
+        upsert(Message.from(call("chat.send", p)))
     }
+
+    /** Puts the user's reaction on a message, or takes it off with "". */
+    suspend fun react(short: String, id: String, emoji: String) =
+        upsert(Message.from(call("chat.react", JSONObject().put("contact", short).put("id", id).put("emoji", emoji))))
+
+    /** Replaces the text of one of the user's own messages, here and at the contact's. */
+    suspend fun edit(short: String, id: String, text: String) =
+        upsert(Message.from(call("chat.edit", JSONObject().put("contact", short).put("id", id).put("text", text))))
+
+    /** Deletes one of the user's own messages here and asks the contact's phone or computer to do the same. */
+    suspend fun deleteForBoth(short: String, id: String) =
+        upsert(Message.from(call("chat.delete", JSONObject().put("contact", short).put("id", id).put("for", "both"))))
+
+    /** Read receipts: off by default, and they work only when both sides turn them on. */
+    suspend fun receipts(): Boolean = call("receipts.get").optBoolean("on")
+
+    suspend fun setReceipts(on: Boolean): Boolean = call("receipts.set", JSONObject().put("on", on)).optBoolean("on")
 
     /**
      * Sends a file the user picked. Preparing it (copy, photo re-encode) and the transfer run in the app's scope, so
@@ -180,6 +203,34 @@ class Beluga(private val context: Context) {
                 SendRules.sendNotice(e, hasItem)?.let { notice(it) }
             }
         }
+    }
+
+    /** Makes a drawn Balu ("wave-3") this user's picture; "" goes back to the one from their ID. */
+    suspend fun setPortrait(portrait: String) {
+        call("profile.picture", JSONObject().put("portrait", portrait))
+        refresh()
+    }
+
+    /** Makes the photo the user picked their picture: prepared here (Media.prepareProfilePhoto), finished by the node. */
+    suspend fun setPhoto(uri: android.net.Uri) = withContext(Dispatchers.IO) {
+        val f = Media.prepareProfilePhoto(context, uri)
+        try {
+            call("profile.picture", JSONObject().put("path", f.path))
+        } finally {
+            f.delete()
+        }
+        refresh()
+    }
+
+    private val pictures = android.util.LruCache<String, android.graphics.Bitmap>(48)
+
+    /** A profile picture by its hash, from the node; null if it isn't there or isn't a picture. */
+    suspend fun picture(hash: String): android.graphics.Bitmap? {
+        if (Portraits.pictureHash(hash).isEmpty()) return null
+        pictures.get(hash)?.let { return it }
+        val data = runCatching { call("picture.get", JSONObject().put("picture", hash)).getString("data") }.getOrNull() ?: return null
+        val bytes = runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+        return withContext(Dispatchers.Default) { Media.profilePicture(bytes) }?.also { pictures.put(hash, it) }
     }
 
     /** Sends a failed file item again (file.retry). */
@@ -270,13 +321,17 @@ class Beluga(private val context: Context) {
     private fun onEvent(e: JSONObject) {
         when (e.optString("type")) {
             "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
+            "contact.updated" -> _state.update { s -> // a new name or picture from the contact; never a removed one back
+                val c = Contact.from(e.getJSONObject("contact"))
+                s.copy(contacts = s.contacts.map { if (it.short == c.short) c.copy(unread = it.unread) else it })
+            }
             "contact.removed" -> {
                 val short = e.getJSONObject("contact").getString("short")
                 val copies = _state.value.history[short].orEmpty().filter { it.outgoing }.mapNotNull { it.file?.path }
                 _state.update { s ->
                     s.copy(
                         contacts = s.contacts.filterNot { it.short == short }, history = s.history - short,
-                        older = s.older - short, unread = s.unread - short,
+                        older = s.older - short, unread = s.unread - short, readBy = s.readBy - short, tooOld = s.tooOld - short,
                     )
                 }
                 copies.forEach { Media.deleteSent(context, it) } // copies from before they had a folder per contact
@@ -308,6 +363,17 @@ class Beluga(private val context: Context) {
                 _state.update { s -> s.copy(history = s.history + (short to s.history[short].orEmpty().filterNot { it.id == id })) }
             }
             "chat.sent", "chat.state" -> upsert(Message.from(e.getJSONObject("message")))
+            "chat.updated" -> {
+                // A reaction, edit or delete: changes a message that is shown, adds nothing.
+                val m = Message.from(e.getJSONObject("message"))
+                if (_state.value.history[m.contact]?.any { it.id == m.id } == true) upsert(m)
+            }
+            "chat.read_by" -> {
+                val short = e.optString("contact")
+                val l = e.optLong("lamport")
+                _state.update { s -> if (l > (s.readBy[short] ?: 0)) s.copy(readBy = s.readBy + (short to l)) else s }
+            }
+            "chat.too_old" -> if (e.optString("event") != "read") _state.update { s -> s.copy(tooOld = s.tooOld + e.optString("contact")) }
             "file.offer" -> {
                 val o = Offer(e.optString("transfer"), e.optString("contact"), clean(e.optString("from")), clean(e.optString("name")), e.optLong("size"))
                 _state.update { s -> s.copy(offers = s.offers + o) }

@@ -141,3 +141,40 @@ func TestWebPSize(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 }
+
+// Videos play inline only when their bytes are MP4 or WebM, and range requests work (the webview streams them).
+func TestMediaServesVideos(t *testing.T) {
+	dir := t.TempDir()
+	mp4, fake := filepath.Join(dir, "a.mp4"), filepath.Join(dir, "b.mp4")
+	box := append([]byte{0, 0, 0, 0x18}, []byte("ftypmp42\x00\x00\x00\x00mp42isom")...)
+	if err := os.WriteFile(mp4, append(box, bytes.Repeat([]byte{7}, 4096)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fake, []byte("<html><script>alert(1)</script>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := func(c byte) string { return string(bytes.Repeat([]byte{c}, 32)) }
+	item := func(c byte, path string) client.Message {
+		return client.Message{ID: id(c), Contact: alice, File: &client.File{Name: filepath.Base(path), Size: 4120, Mime: "video/mp4", Path: path}}
+	}
+	s := &Service{API: &mediaNode{items: []client.Message{item('a', mp4), item('b', fake)}}}
+	h, err := s.History(alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h[0].File.Video || h[0].File.Image || !h[1].File.Video {
+		t.Fatalf("video flags %+v %+v", h[0].File, h[1].File)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, MediaPrefix+alice+"/"+id('a'), nil)
+	req.Header.Set("Range", "bytes=0-99")
+	w := httptest.NewRecorder()
+	s.Media(w, req)
+	if w.Code != http.StatusPartialContent || w.Body.Len() != 100 || w.Header().Get("Content-Type") != "video/mp4" {
+		t.Fatalf("range: %d %d %v", w.Code, w.Body.Len(), w.Header())
+	}
+	w = httptest.NewRecorder()
+	s.Media(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, MediaPrefix+alice+"/"+id('b'), nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("html named .mp4 served: %d", w.Code)
+	}
+}

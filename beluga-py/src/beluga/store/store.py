@@ -28,6 +28,12 @@ class Contact:
     hints: tuple[str, ...] = ()
     added_at: int = field(default_factory=lambda: int(time.time()))
     verified: bool = False  # the user compared the safety number (spec §1.2)
+    # The name came from the contact (invite or PROFILE, §5.5), so a newer one may replace it.
+    name_suggested: bool = False
+    # The contact's profile picture (§5.5): a drawn Balu or the hex BLAKE3 of a stored picture.
+    portrait: str = ""
+    picture: str = ""
+    profile_version: int = 0
 
     @property
     def node_id(self) -> bytes:
@@ -51,6 +57,10 @@ class Contact:
             tuple(d["hints"]),
             int(d["added_at"]),
             bool(d.get("verified", False)),
+            bool(d.get("name_suggested", False)),
+            str(d.get("portrait", "")),
+            str(d.get("picture", "")),
+            int(d.get("profile_version", 0)),
         )
 
     def public(self) -> dict[str, Any]:
@@ -60,6 +70,8 @@ class Contact:
             "short": self.short,
             "name": self.name,
             "verified": self.verified,
+            "portrait": self.portrait,
+            "picture": self.picture,
         }
 
 
@@ -110,7 +122,11 @@ class Store:
         if inf.exists():
             self._invites = [Invite.from_uri(u) for u in json.loads(inf.read_text())]
         pf = self.dir / "profile.json"
-        self._profile_name: str = json.loads(pf.read_text())["name"] if pf.exists() else ""
+        prof = json.loads(pf.read_text()) if pf.exists() else {}
+        self._profile_name: str = prof.get("name", "")
+        self._portrait: str = prof.get("portrait", "")
+        self._picture: str = prof.get("picture", "")
+        self._version: int = int(prof.get("version", 0))  # changes so far; PROFILE sends +1
         rf = self.dir / "received.json"
         self._received: list[ReceivedFile] = []  # oldest first
         with contextlib.suppress(
@@ -135,8 +151,74 @@ class Store:
         return self._profile_name
 
     def set_profile_name(self, name: str) -> None:
+        if name != self._profile_name:
+            self._version += 1
         self._profile_name = name
-        write_private(self.dir / "profile.json", json.dumps({"name": name}).encode())
+        self._save_profile()
+
+    @property
+    def profile(self) -> tuple[int, str, str, bytes]:
+        """This node's PROFILE: version (from 1), name, portrait, picture hash."""
+        return self._version + 1, self._profile_name, self._portrait, bytes.fromhex(self._picture)
+
+    def set_portrait(self, portrait: str) -> bool:
+        """Make a drawn Balu the profile picture ("" for none). Reports whether it changed."""
+        if portrait == self._portrait and not self._picture:
+            return False
+        old = self._picture
+        self._portrait, self._picture = portrait, ""
+        self._version += 1
+        self._save_profile()
+        self._drop_picture(old)
+        return True
+
+    def _save_profile(self) -> None:
+        data = {
+            "name": self._profile_name,
+            "portrait": self._portrait,
+            "picture": self._picture,
+            "version": self._version,
+        }
+        write_private(self.dir / "profile.json", json.dumps(data).encode())
+
+    # profile pictures: files named by their BLAKE3 hash, mode 0600
+    def picture(self, hash_hex: str) -> bytes | None:
+        if len(hash_hex) != 64 or not all(c in "0123456789abcdef" for c in hash_hex):
+            return None
+        path = self.dir / "pictures" / hash_hex
+        return path.read_bytes() if path.exists() else None
+
+    def _drop_picture(self, hash_hex: str) -> None:
+        """Delete a picture nobody uses any more."""
+        if not hash_hex or hash_hex == self._picture:
+            return
+        if any(c.picture == hash_hex for c in self._contacts.values()):
+            return
+        with contextlib.suppress(OSError):
+            (self.dir / "pictures" / hash_hex).unlink()
+
+    def set_contact_profile(
+        self, pub: bytes, version: int, name: str, portrait: str, picture: bytes, data: bytes | None
+    ) -> tuple[Contact, bool]:
+        """Apply a contact's PROFILE if its version is newer (§5.5): the portrait or picture, and
+        the name while it is the one the contact suggested. Reports whether anything changed."""
+        c = self._contacts[pub]
+        if version <= c.profile_version:
+            return c, False
+        hash_hex = picture.hex()
+        if hash_hex and data:
+            (self.dir / "pictures").mkdir(mode=0o700, exist_ok=True)
+            write_private(self.dir / "pictures" / hash_hex, data)
+        before = (c.name, c.portrait, c.picture)
+        c.profile_version, c.portrait, c.picture = version, portrait, hash_hex
+        if (c.name_suggested or c.name == c.short) and name:
+            new = self.unique_name(name, pub)
+            if new != c.name:
+                c.name, c.name_suggested = new, True
+        self._save_contacts()
+        if before[2] != c.picture:
+            self._drop_picture(before[2])
+        return c, before != (c.name, c.portrait, c.picture)
 
     # settings: local preferences, never sent to anyone
     @property
@@ -145,6 +227,15 @@ class Store:
 
     def set_nearby(self, on: bool) -> None:
         self._settings["nearby"] = on
+        write_private(self.dir / "settings.json", json.dumps(self._settings).encode())
+
+    @property
+    def receipts(self) -> bool:
+        """Read receipts (off by default, ADR 0019). The one setting contacts notice, as READ."""
+        return bool(self._settings.get("receipts", False))
+
+    def set_receipts(self, on: bool) -> None:
+        self._settings["receipts"] = on
         write_private(self.dir / "settings.json", json.dumps(self._settings).encode())
 
     def _save_contacts(self) -> None:
@@ -174,9 +265,13 @@ class Store:
         without a name is named by its short ID."""
         old = self._contacts.get(c.pub)
         if old is not None:
+            if not c.name or c.name == old.name:
+                c.name_suggested = c.name_suggested or old.name_suggested
             c.name = c.name or old.name
             c.added_at = old.added_at
             c.verified = c.verified or old.verified
+            c.portrait, c.picture = old.portrait, old.picture
+            c.profile_version = old.profile_version
         c.name = c.name or c.short
         self._contacts[c.pub] = c
         self._save_contacts()
@@ -240,7 +335,7 @@ class Store:
         c = self._contacts[pub]
         if any(o.name == name for o in self._contacts.values() if o.pub != pub):
             raise ValueError(name)
-        c.name = name
+        c.name, c.name_suggested = name, False
         self._save_contacts()
         return c
 

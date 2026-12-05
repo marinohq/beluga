@@ -18,8 +18,16 @@ MAX_BACKOFF = 900.0
 class Outbox:
     """Which contacts have pending messages, and when to try each again."""
 
-    def __init__(self, flush: Callable[[bytes], Coroutine[Any, Any, None]]) -> None:
+    def __init__(
+        self,
+        flush: Callable[[bytes], Coroutine[Any, Any, None]],
+        where: Callable[[], object] | None = None,
+    ) -> None:
         self._flush = flush
+        # This node's own addresses: when they change (its network came back, or another one),
+        # every waiting contact is tried again at once, whatever its backoff (E15).
+        self._where = where
+        self._last_where: object = None
         self._waiting: dict[bytes, float] = {}  # contact -> next attempt (monotonic)
         self._backoff: dict[bytes, float] = {}
         self._locks: dict[bytes, asyncio.Lock] = {}
@@ -51,6 +59,19 @@ class Outbox:
         self._backoff[pub] = b
         self._waiting[pub] = time.monotonic() + b
 
+    def due_now(self, pub: bytes) -> None:
+        """Schedule a contact for an attempt now (the user queued something for it)."""
+        self._waiting[pub] = 0.0
+        self._backoff[pub] = 0.0
+        self._kick.set()
+
+    def retry_all(self) -> None:
+        """Every waiting contact is due now, its backoff reset."""
+        for pub in self._waiting:
+            self._waiting[pub] = 0.0
+            self._backoff[pub] = 0.0
+        self._kick.set()
+
     def done(self, pub: bytes) -> None:
         self._waiting.pop(pub, None)
         self._backoff.pop(pub, None)
@@ -65,6 +86,12 @@ class Outbox:
 
     async def run(self) -> None:
         while True:
+            if self._where is not None:
+                with contextlib.suppress(Exception):  # a failed lookup is no change
+                    where = self._where()
+                    if self._last_where is not None and where != self._last_where:
+                        self.retry_all()
+                    self._last_where = where
             now = time.monotonic()
             for pub, at in list(self._waiting.items()):
                 if at <= now:

@@ -18,6 +18,7 @@ import (
 
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
+	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 // MaxLine is the longest accepted JSON-RPC line (spec/local-api.md).
@@ -73,6 +74,12 @@ type Node interface {
 	Nearby() map[string]any
 	SetNearby(ctx context.Context, on bool) (map[string]any, error)
 	SendChat(ctx context.Context, ref, text string) (map[string]any, error)
+	Send(ctx context.Context, ref string, d node.Draft) (map[string]any, error)
+	React(ctx context.Context, ref, id, emoji string) (map[string]any, error)
+	Edit(ctx context.Context, ref, id, text string) (map[string]any, error)
+	DeleteForBoth(ctx context.Context, ref, id string) (map[string]any, error)
+	Receipts() bool
+	SetReceipts(ctx context.Context, on bool) (map[string]any, error)
 	History(ref string, before []byte, limit int) (messages []map[string]any, more bool, err error)
 	ReadChat(ctx context.Context, ref, id string) (map[string]any, error)
 	DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error)
@@ -81,6 +88,8 @@ type Node interface {
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
+	SetPicture(portrait, path *string) (map[string]any, error)
+	Picture(hash string) (map[string]any, error)
 	ShareSet(dir *string) (map[string]any, error)
 	ShareAllow(ref string, allow bool) (map[string]any, error)
 	ShareStatus() map[string]any
@@ -166,6 +175,35 @@ func (a adapter) SendChat(ctx context.Context, ref, text string) (map[string]any
 	return m.Public(), nil
 }
 
+func publicOf(m node.Message, err error) (map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return m.Public(), nil
+}
+
+func (a adapter) Send(ctx context.Context, ref string, d node.Draft) (map[string]any, error) {
+	return publicOf(a.n.Send(ctx, ref, d))
+}
+
+func (a adapter) React(ctx context.Context, ref, id, emoji string) (map[string]any, error) {
+	return publicOf(a.n.React(ctx, ref, id, emoji))
+}
+
+func (a adapter) Edit(ctx context.Context, ref, id, text string) (map[string]any, error) {
+	return publicOf(a.n.Edit(ctx, ref, id, text))
+}
+
+func (a adapter) DeleteForBoth(ctx context.Context, ref, id string) (map[string]any, error) {
+	return publicOf(a.n.DeleteForBoth(ctx, ref, id))
+}
+
+func (a adapter) Receipts() bool { return a.n.Receipts() }
+
+func (a adapter) SetReceipts(ctx context.Context, on bool) (map[string]any, error) {
+	return a.n.SetReceipts(ctx, on)
+}
+
 // maxHistory is the most messages in one chat.history answer, and maxHistoryBytes their size on the line, so that an
 // answer always fits in MaxLine (one message can't exceed the rest: 16 KiB of text, at most 6 bytes per byte).
 const (
@@ -221,7 +259,34 @@ func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any,
 func (a adapter) AcceptFile(transfer string, accept bool) (map[string]any, error) {
 	return a.n.AcceptFile(transfer, accept)
 }
-func (a adapter) SetName(name string) (string, error)          { return a.n.SetName(name) }
+func (a adapter) SetName(name string) (string, error) { return a.n.SetName(name) }
+
+// SetPicture sets a portrait or makes a picture from the user's file; exactly one of them is given.
+func (a adapter) SetPicture(portrait, path *string) (map[string]any, error) {
+	var err error
+	switch {
+	case (portrait == nil) == (path == nil):
+		return nil, &Error{CodeInvalidParams, "expected portrait or path"}
+	case portrait != nil:
+		err = a.n.SetPortrait(*portrait)
+	default:
+		err = a.n.SetPictureFile(*path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info := a.n.Info()
+	return map[string]any{"portrait": info["portrait"], "picture": info["picture"]}, nil
+}
+
+// Picture returns a profile picture by hash, base64 in JSON.
+func (a adapter) Picture(hash string) (map[string]any, error) {
+	data, err := a.n.Picture(hash)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"data": data}, nil
+}
 func (a adapter) ShareSet(dir *string) (map[string]any, error) { return a.n.ShareSet(dir) }
 func (a adapter) ShareAllow(ref string, allow bool) (map[string]any, error) {
 	return a.n.ShareAllow(ref, allow)
@@ -422,8 +487,16 @@ type params struct {
 	Accept   *bool  `json:"accept"`
 	// identity.protect
 	Passphrase string `json:"passphrase"`
-	// nearby.set
+	// nearby.set, receipts.set
 	On *bool `json:"on"`
+	// chat.send (replies and stickers), chat.react, chat.delete
+	ReplyTo string `json:"reply_to"`
+	Sticker *struct {
+		Pack  *uint64 `json:"pack"`
+		Index *uint64 `json:"index"`
+	} `json:"sticker"`
+	Emoji *string `json:"emoji"`
+	For   string  `json:"for"`
 }
 
 func need(field, v string) error {
@@ -508,10 +581,49 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 	case "identity.protect":
 		return s.n.Protect(ctx, p.Passphrase)
 	case "chat.send":
-		if err := errors.Join(need("contact", p.Contact), need("text", p.Text)); err != nil {
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		d := node.Draft{Text: p.Text}
+		switch {
+		case p.Sticker != nil && p.Text != "":
+			return nil, &Error{CodeInvalidParams, "text or sticker, not both"}
+		case p.Sticker != nil:
+			if p.Sticker.Pack == nil || p.Sticker.Index == nil {
+				return nil, &Error{CodeInvalidParams, "sticker: expected {pack, index}"}
+			}
+			d.Sticker = &store.Sticker{Pack: *p.Sticker.Pack, Index: *p.Sticker.Index}
+		case p.Text == "":
+			return nil, &Error{CodeInvalidParams, "text: expected a non-empty string"}
+		}
+		if p.ReplyTo != "" {
+			id, err := hex.DecodeString(p.ReplyTo)
+			if err != nil || len(id) != 16 {
+				return nil, &Error{CodeInvalidParams, "reply_to: expected a message id"}
+			}
+			d.ReplyTo = id
+		}
+		return s.n.Send(ctx, p.Contact, d)
+	case "chat.react":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}
 		}
-		return s.n.SendChat(ctx, p.Contact, p.Text)
+		if p.Emoji == nil {
+			return nil, &Error{CodeInvalidParams, "emoji: expected a string (\"\" removes the reaction)"}
+		}
+		return s.n.React(ctx, p.Contact, p.ID, *p.Emoji)
+	case "chat.edit":
+		if err := errors.Join(need("contact", p.Contact), need("id", p.ID), need("text", p.Text)); err != nil {
+			return nil, &Error{CodeInvalidParams, err.Error()}
+		}
+		return s.n.Edit(ctx, p.Contact, p.ID, p.Text)
+	case "receipts.get":
+		return map[string]any{"on": s.n.Receipts()}, nil
+	case "receipts.set":
+		if p.On == nil {
+			return nil, &Error{CodeInvalidParams, "on: expected a boolean"}
+		}
+		return s.n.SetReceipts(ctx, *p.On)
 	case "chat.history":
 		if err := need("contact", p.Contact); err != nil {
 			return nil, err
@@ -544,7 +656,13 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}
 		}
-		return s.n.DeleteMessage(ctx, p.Contact, p.ID)
+		switch p.For {
+		case "", "me":
+			return s.n.DeleteMessage(ctx, p.Contact, p.ID)
+		case "both":
+			return s.n.DeleteForBoth(ctx, p.Contact, p.ID)
+		}
+		return nil, &Error{CodeInvalidParams, `for: expected "me" or "both"`}
 	case "chat.search":
 		limit := 50
 		if p.Limit != nil {
@@ -592,6 +710,22 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, err
 		}
 		return map[string]any{"name": name}, nil
+	case "profile.picture":
+		var pp struct {
+			Portrait *string `json:"portrait"`
+			Path     *string `json:"path"`
+		}
+		_ = json.Unmarshal(raw, &pp) //nolint:errcheck // raw already parsed as params above
+		return s.n.SetPicture(pp.Portrait, pp.Path)
+	case "picture.get":
+		var pp struct {
+			Picture string `json:"picture"`
+		}
+		_ = json.Unmarshal(raw, &pp) //nolint:errcheck // raw already parsed as params above
+		if err := need("picture", pp.Picture); err != nil {
+			return nil, err
+		}
+		return s.n.Picture(pp.Picture)
 	case "share.set":
 		var sp struct {
 			Path *string `json:"path"`

@@ -12,6 +12,8 @@ export interface Info {
   protection?: string;
   keyring_available?: boolean;
   backup_made?: boolean;
+  portrait?: string;
+  picture?: string;
 }
 
 export const info = (): Promise<Info> => Beluga.Info();
@@ -22,7 +24,15 @@ export const historyLimit = 1000;
 /** The messages before the one with that ID. */
 export const historyBefore = (short: string, before: string): Promise<Page> => Beluga.HistoryBefore(short, before);
 export const markRead = (short: string): Promise<void> => Beluga.MarkRead(short);
-export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
+export const send = (short: string, text: string, replyTo = ""): Promise<Message> =>
+  replyTo ? Beluga.Reply(short, text, replyTo) : Beluga.Send(short, text);
+// The conversation log (chat 0.3): reactions, edits, deletes for both, read receipts.
+export const react = (short: string, id: string, emoji: string): Promise<Message> => Beluga.React(short, id, emoji);
+export const edit = (short: string, id: string, text: string): Promise<Message> => Beluga.Edit(short, id, text);
+export const deleteForBoth = (short: string, id: string): Promise<Message> => Beluga.DeleteForBoth(short, id);
+export const deleteHere = (short: string, id: string): Promise<void> => Beluga.DeleteMessage(short, id);
+export const receipts = (): Promise<{ on: boolean }> => Beluga.Receipts();
+export const setReceipts = (on: boolean): Promise<{ on: boolean }> => Beluga.SetReceipts(on);
 
 /** Calls fn for every node event; returns the unsubscribe function. */
 export function onEvent(fn: (e: NodeEvent) => void): () => void {
@@ -96,6 +106,10 @@ export const setUnread = (n: number): Promise<void> => Beluga.SetUnread(n);
 
 // G4: first run, the Nearby switch, local names, appearance.
 export const setName = (name: string): Promise<Info> => Beluga.SetName(name);
+/** Makes a drawn Balu ("wave-3") your picture; "" goes back to the one drawn from your ID. */
+export const setPortrait = (portrait: string): Promise<Info> => Beluga.SetPortrait(portrait);
+/** Opens the file dialog for a photo of yours and makes it your picture (unchanged if cancelled). */
+export const pickPicture = (): Promise<Info> => Beluga.PickPicture();
 export const renameContact = (short: string, name: string): Promise<Contact> => Beluga.RenameContact(short, name);
 export const nearby = (): Promise<Nearby> => Beluga.Nearby();
 export const setNearby = (on: boolean): Promise<Nearby> => Beluga.SetNearby(on);
@@ -125,12 +139,12 @@ export const protectionActions: ProtectionActions = {
   },
   async unlock(passphrase?: string): Promise<UnlockResult> {
     try {
-      await Beluga.Unlock(passphrase ?? "");
-      return { ok: true };
+      const r = await Beluga.Unlock(passphrase ?? "");
+      if (r.ok) return { ok: true };
+      if (r.locked) return { ok: false, locked: true };
+      return { ok: false, locked: false, message: r.message || "The node didn't start." };
     } catch (e) {
-      const message = errorText(e);
-      if (message === "that passphrase doesn't open your data") return { ok: false, locked: true };
-      return { ok: false, locked: false, message };
+      return { ok: false, locked: false, message: errorText(e) };
     }
   },
 };

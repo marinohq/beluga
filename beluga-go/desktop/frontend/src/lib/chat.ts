@@ -8,6 +8,10 @@ export interface Contact {
   verified: boolean;
   online: boolean;
   unread?: number;
+  /** A drawn Balu the contact chose ("wave-3"), or "". */
+  portrait?: string;
+  /** The hash of the contact's own picture, or "". */
+  picture?: string;
 }
 
 export interface Message {
@@ -18,7 +22,17 @@ export interface Message {
   sent_at_ms: number;
   state: string;
   file?: FileItem | null;
+  // The conversation log (chat 0.3); absent on messages from older nodes.
+  reply_to?: string;
+  sticker?: { pack: number; index: number } | null;
+  edited?: boolean;
+  deleted?: boolean;
+  reactions?: { mine?: string; theirs?: string } | null;
+  lamport?: number;
 }
+
+/** The reactions anyone may pick from a menu; any other emoji a contact sends still shows. */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 /** The attachment of a file item (local-api.md). The page never sees its path; it names it by contact + ID. */
 export interface FileItem {
@@ -27,6 +41,7 @@ export interface FileItem {
   mime: string;
   transfer?: string;
   image?: boolean; // the Go side checked it can be shown inline at mediaURL()
+  video?: boolean; // the Go side checked it can be played inline at mediaURL(), on a click
 }
 
 /** Where the webview loads a file item's picture (desktop.Service.Media). */
@@ -51,6 +66,8 @@ export interface NodeEvent {
   done?: number;
   total?: number;
   saved?: boolean;
+  lamport?: number; // chat.read_by
+  kind?: string; // chat.too_old: react, edit, delete or read
 }
 
 /** A file on its way, in either direction. "offered": an incoming file waits for Accept/Decline. */
@@ -85,10 +102,23 @@ export interface ChatState {
   selected: string | null;
   stopped: string | null; // why the node went away
   transfers: Record<string, Transfer>;
+  readBy: Record<string, number>; // how far each contact read (read receipts, both sides on)
+  tooOld: Record<string, boolean>; // the contact's Beluga can't take reactions, edits and deletes
 }
 
 export function emptyState(): ChatState {
-  return { contacts: [], history: {}, loaded: {}, older: {}, unread: {}, selected: null, stopped: null, transfers: {} };
+  return {
+    contacts: [],
+    history: {},
+    loaded: {},
+    older: {},
+    unread: {},
+    selected: null,
+    stopped: null,
+    transfers: {},
+    readBy: {},
+    tooOld: {},
+  };
 }
 
 /**
@@ -231,11 +261,28 @@ export function applyEvent(s: ChatState, e: NodeEvent, looked = true): ChatState
       return e.contact ? upsertContact(s, e.contact) : s;
     case "contact.removed":
       return e.contact ? removeContact(s, e.contact.short) : s;
+    case "contact.updated": {
+      // A new name or picture from the contact's profile: never brings back a contact removed meanwhile.
+      const c = e.contact;
+      return c && s.contacts.some((x) => x.short === c.short) ? upsertContact(s, c) : s;
+    }
     case "contact.presence":
       return {
         ...s,
         contacts: s.contacts.map((c) => (c.short === e.short ? { ...c, online: !!e.online } : c)),
       };
+    case "chat.updated": {
+      // A reaction, edit or delete: the message changes in place, and is nothing new to read.
+      const m = e.message;
+      const list = m ? s.history[m.contact] : undefined;
+      if (!m || !list?.some((x) => x.id === m.id)) return s;
+      return { ...s, history: { ...s.history, [m.contact]: upsertMessage(list, m) } };
+    }
+    case "chat.read_by":
+      if (!e.short || !e.lamport || e.lamport <= (s.readBy[e.short] ?? 0)) return s;
+      return { ...s, readBy: { ...s.readBy, [e.short]: e.lamport } };
+    case "chat.too_old":
+      return e.short && e.kind !== "read" && !s.tooOld[e.short] ? { ...s, tooOld: { ...s.tooOld, [e.short]: true } } : s;
     case "chat.message":
     case "chat.sent":
     case "chat.state": {
@@ -298,8 +345,12 @@ export function removeContact(s: ChatState, short: string): ChatState {
   const { [short]: _u, ...unread } = s.unread;
   const { [short]: _l, ...loaded } = s.loaded;
   const { [short]: _o, ...older } = s.older;
+  const { [short]: _r, ...readBy } = s.readBy;
+  const { [short]: _t, ...tooOld } = s.tooOld;
   return {
     ...s,
+    readBy,
+    tooOld,
     contacts: s.contacts.filter((x) => x.short !== short),
     history,
     unread,
@@ -334,10 +385,13 @@ export function mergeHistory(s: ChatState, short: string, fetched: Message[], mo
 }
 
 /** The words under a message bubble. Pending is normal in Beluga, so it is explained, not shown as an error. */
-export function stateLabel(m: Message, contactName: string, online = false): string {
+export function stateLabel(m: Message, contactName: string, online = false, readUpTo = 0): string {
   if (!m.outgoing) return "";
   switch (m.state) {
+    case "read":
+      return "Read";
     case "delivered":
+      if (!m.file && m.lamport && m.lamport <= readUpTo) return "Read";
       return m.file ? "Sent" : "Delivered";
     case "pending":
     case "waiting":
@@ -355,4 +409,32 @@ export function stateLabel(m: Message, contactName: string, online = false): str
 export function progressOf(s: ChatState, m: Message): Transfer | undefined {
   const t = m.file?.transfer;
   return t && m.state === "sending" ? s.transfers[t] : undefined;
+}
+
+/** What a reply quotes: the start of the message it answers, or why it can't show it. */
+export function quoteOf(list: Message[], id: string): { who: "you" | "them"; text: string } | null {
+  if (!id) return null;
+  const m = list.find((x) => x.id === id);
+  if (!m) return { who: "them", text: "An earlier message" };
+  return { who: m.outgoing ? "you" : "them", text: preview(m) };
+}
+
+/** One line for a message: its text, or what it is. */
+export function preview(m: Message): string {
+  if (m.deleted) return "Message deleted";
+  if (m.sticker) return "Sticker";
+  if (m.file) return m.file.name;
+  const line = m.text.replace(/\s+/g, " ").trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
+/** What the user can do with a message here: only their own texts can be edited, only their own deleted for both. */
+export function actionsFor(m: Message, tooOld = false): { reply: boolean; react: boolean; edit: boolean; deleteBoth: boolean } {
+  const live = !m.deleted && m.state !== "sending";
+  return {
+    reply: live,
+    react: live && !tooOld,
+    edit: live && !tooOld && m.outgoing && !m.file && !m.sticker,
+    deleteBoth: live && !tooOld && m.outgoing,
+  };
 }

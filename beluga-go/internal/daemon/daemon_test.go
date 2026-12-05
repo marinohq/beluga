@@ -1,4 +1,4 @@
-package main
+package daemon
 
 import (
 	"context"
@@ -83,13 +83,13 @@ func TestResolveKeyWithoutKeyring(t *testing.T) {
 	if err := id.SaveEncrypted(filepath.Join(dir, "identity.cbor"), []byte("x"), identity.DefaultKDF); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveKey(context.Background(), noKeyring{}, dir, nil, false, false); exitCode(err) != client.ExitKey {
+	if _, err := resolveKey(context.Background(), noKeyring{}, dir, nil, false, false); ExitCode(err) != client.ExitKey {
 		t.Fatalf("%v", err)
 	}
-	if c := exitCode(fmt.Errorf("load: %w", identity.ErrPassphrase)); c != client.ExitKey {
+	if c := ExitCode(fmt.Errorf("load: %w", identity.ErrPassphrase)); c != client.ExitKey {
 		t.Fatalf("wrong passphrase: exit code %d", c)
 	}
-	if c := exitCode(errors.New("port in use")); c != 1 {
+	if c := ExitCode(errors.New("port in use")); c != 1 {
 		t.Fatalf("exit code %d", c)
 	}
 }
@@ -105,14 +105,14 @@ func TestSecondNodeLeavesTheSocket(t *testing.T) {
 	args := []string{"--data", dir, "--listen", "/ip4/127.0.0.1/tcp/0", "--lan=false", "--dht=false", "--upnp=false"}
 	ctx, cancel := context.WithCancel(context.Background())
 	first := make(chan error, 1)
-	go func() { first <- run(ctx, args) }()
+	go func() { first <- Run(ctx, args) }()
 	sock := config.SocketPath(dir)
 	for deadline := time.Now().Add(20 * time.Second); !client.Alive(sock); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the first node did not start")
 		}
 	}
-	if err := run(context.Background(), args); !errors.Is(err, node.ErrInUse) {
+	if err := Run(context.Background(), args); !errors.Is(err, node.ErrInUse) {
 		t.Fatalf("second node: %v", err)
 	}
 	if !client.Alive(sock) {
