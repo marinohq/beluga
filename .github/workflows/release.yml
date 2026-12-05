@@ -203,7 +203,9 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::no ANDROID_KEYSTORE_B64 secret: an unsigned APK can't be installed"; exit 1; fi
           export BELUGA_KEYSTORE="$RUNNER_TEMP/release.p12"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$BELUGA_KEYSTORE"
-          ./gradlew --no-daemon assembleRelease -PabiSplits=true -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
+          # Android replaces an app only with a higher versionCode. Releases start at 100 above the run number, so
+          # they always update over a hand-built test APK (those stay below 100) and keep rising.
+          ./gradlew --no-daemon assembleRelease -PabiSplits=true -PversionName="$VERSION" -PversionCode="$((GITHUB_RUN_NUMBER + 100))"
           rm -f "$BELUGA_KEYSTORE"
           mkdir -p ../dist
           apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)/apksigner"
