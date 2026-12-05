@@ -12,6 +12,9 @@ name: release
 on:
   push:
     tags: ["v*.*.*"]
+  # A dry run on any branch: builds and checks everything a tag would, publishes nothing (no release, no PyPI, no
+  # containers), so a release's packaging can be tried before the tag uses up a version.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,6 +39,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME#v}"
           py=$(sed -n 's/^version = "\(.*\)"/\1/p' beluga-py/pyproject.toml | head -1)
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then tag=$py; fi # a dry run builds the project version
           if [ "$tag" != "$py" ]; then
             echo "::error::tag v$tag but beluga-py/pyproject.toml says $py"; exit 1
           fi
@@ -237,6 +241,7 @@ jobs:
 
   github-release:
     needs: [version, go, desktop, android, python]
+    if: github.event_name == 'push' # publishes: never on a dry run
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -285,6 +290,7 @@ jobs:
 
   containers:
     needs: [ci, version]
+    if: github.event_name == 'push' # publishes: never on a dry run
     runs-on: ubuntu-latest
     permissions:
       contents: read
