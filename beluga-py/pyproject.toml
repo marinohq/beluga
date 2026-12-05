@@ -1,7 +1,7 @@
 [project]
 # "beluga" is taken on PyPI; the import package and the command stay `beluga`.
 name = "beluga-p2p"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 description = "Beluga: privacy-preserving P2P chat and file exchange (Python reference implementation)"
 readme = "README.md"
 requires-python = ">=3.14"
