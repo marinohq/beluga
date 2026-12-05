@@ -45,6 +45,7 @@ commands:
   share ls CONTACT [PATH] list a folder in a contact's share
   share get CONTACT PATH  download a file from a contact's share
   events                  follow live events (Ctrl-C to stop)
+  call METHOD [PARAMS]    call a local API method (spec/local-api.md) with a JSON object; prints the JSON answer
   bench chat|file CONTACT [--count N] [--concurrency C] [--size BYTES]
                           time many API calls on open connections; prints one JSON line (testbed/bench.sh)
 `
@@ -197,6 +198,17 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 		return nil
 	}
 	switch cmd {
+	case "call":
+		if err := need(1); err != nil {
+			return "", nil, nil, err
+		}
+		var params map[string]any
+		if len(args) > 1 {
+			if err := json.Unmarshal([]byte(args[1]), &params); err != nil || params == nil {
+				return "", nil, nil, errors.New("call: PARAMS must be a JSON object")
+			}
+		}
+		return args[0], params, func(r map[string]any, _ *names) { printJSON(r) }, nil
 	case "info":
 		fs := flag.NewFlagSet("info", flag.ContinueOnError)
 		verbose := fs.Bool("verbose", false, "also show keys and addresses")

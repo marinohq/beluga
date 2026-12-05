@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **`beluga call METHOD [PARAMS]`:** both command-line tools call any local API method with a JSON object and print the
+  JSON answer, for scripts and for methods that have no command of their own.
 - **The conversation log, protocol 0.3 (first part):** replies, reactions, edits, deletes, read receipts and stickers
   have their message types, limits and test vectors, and both nodes decode them. Read receipts are off by default and
   work only between two people who both turn them on (ADR 0019).

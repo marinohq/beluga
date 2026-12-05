@@ -112,6 +112,11 @@ def _parser() -> argparse.ArgumentParser:
     s_get.add_argument("contact")
     s_get.add_argument("path")
     sub.add_parser("events", help="follow live events (Ctrl-C to stop)")
+    call = sub.add_parser(
+        "call", help="call a local API method (spec/local-api.md); prints the JSON answer"
+    )
+    call.add_argument("method")
+    call.add_argument("params", nargs="?", default="{}", help="a JSON object")
     b = sub.add_parser("bench", help="time many API calls on open connections (testbed/bench.sh)")
     b.add_argument("bench_kind", choices=["chat", "file"])
     b.add_argument("contact")
@@ -309,7 +314,18 @@ async def _client(data: Path, args: argparse.Namespace) -> int:
     with contextlib.suppress(ApiError):
         await names.refresh(client)
     new_name = getattr(args, "new_name", None)
+    raw: dict[str, Any] = {}
+    if args.cmd == "call":
+        try:
+            raw = json.loads(args.params)
+        except ValueError:
+            raw = None  # type: ignore[assignment]
+        if not isinstance(raw, dict):
+            print("error: call: PARAMS must be a JSON object", file=sys.stderr)
+            await client.close()
+            return 1
     calls: dict[str, tuple[str, dict[str, Any], Show]] = {
+        "call": (getattr(args, "method", ""), raw, lambda r: print(json.dumps(r, indent=2))),
         "info": ("node.info", {}, _show_info(getattr(args, "verbose", False))),
         "name": (
             ("node.info", {}, lambda r: print(r["name"]))
