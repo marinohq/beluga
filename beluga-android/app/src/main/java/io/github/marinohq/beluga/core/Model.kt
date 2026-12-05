@@ -28,6 +28,25 @@ data class Contact(
     }
 }
 
+/** An invite the node keeps trying because the friend's Beluga didn't answer yet (contact.pending). */
+data class Pending(val short: String, val name: String, val expiresMs: Long) {
+    val display: String get() = name.trim().ifEmpty { short }
+
+    companion object {
+        private val shortRe = Regex("[0-9a-f]{16}")
+
+        /** One entry as the node gave it, its name cleaned like a contact's; null for a bad short ID. */
+        fun of(short: String, name: String, expiresMs: Long): Pending? =
+            if (shortRe.matches(short)) Pending(short, clean(name), expiresMs) else null
+
+        /** The list from contact.pending or its event. */
+        fun list(a: org.json.JSONArray?): List<Pending> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+            of(o.optString("short"), o.optString("name"), o.optLong("expires_ms"))
+        }
+    }
+}
+
 data class Message(
     val id: String,
     val contact: String,

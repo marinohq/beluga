@@ -43,7 +43,8 @@ type OnionRoute struct {
 // unlimited ones: Tor has no data cap, only latency.
 type Onion struct {
 	mu    sync.Mutex
-	route *OnionRoute // guarded by mu
+	route *OnionRoute         // guarded by mu
+	warm  map[string]warmConn // guarded by mu; by "<id>:<port>", streams Warm opened for the next Dial
 	up    transport.Upgrader
 	rcmgr network.ResourceManager
 }
@@ -61,6 +62,80 @@ func (o *Onion) SetRoute(r *OnionRoute) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.route = r
+	if r == nil {
+		for k, w := range o.warm {
+			_ = w.c.Close()
+			delete(o.warm, k)
+		}
+	}
+}
+
+// warmConn is a stream to an onion service that tor has already set up, waiting for the swarm's dial.
+type warmConn struct {
+	c     net.Conn
+	route *OnionRoute
+}
+
+// WarmFor bounds how long a stream from Warm waits for the dial it was made for. The other side's node is waiting
+// too: its upgrader gives an incoming connection 15 s to finish the handshake.
+const WarmFor = 10 * time.Second
+
+// Warm reaches the onion service at a through tor and keeps the stream for the next Dial to it, for at most WarmFor.
+// The first connection to an onion service fetches its descriptor and builds introduction and rendezvous circuits,
+// which often takes longer than the 15 s the swarm gives one address; Warm runs under ctx alone, so the caller gives
+// it the time that takes, then dials at once.
+func (o *Onion) Warm(ctx context.Context, a ma.Multiaddr) error {
+	r := o.current()
+	if r == nil {
+		return ErrNoOnion
+	}
+	id, port, err := onionTarget(a)
+	if err != nil {
+		return err
+	}
+	c, err := r.Dial(ctx, id, port)
+	if err != nil {
+		return err
+	}
+	key := id + ":" + strconv.Itoa(port)
+	o.mu.Lock()
+	if o.route != r { // tor stopped meanwhile
+		o.mu.Unlock()
+		_ = c.Close()
+		return ErrNoOnion
+	}
+	if o.warm == nil {
+		o.warm = map[string]warmConn{}
+	}
+	if old, ok := o.warm[key]; ok {
+		_ = old.c.Close()
+	}
+	o.warm[key] = warmConn{c: c, route: r}
+	o.mu.Unlock()
+	time.AfterFunc(WarmFor, func() { o.dropWarm(key, c) })
+	return nil
+}
+
+// takeWarm returns the stream Warm kept for key on route r, if there is one.
+func (o *Onion) takeWarm(key string, r *OnionRoute) net.Conn {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	w, ok := o.warm[key]
+	if !ok || w.route != r {
+		return nil
+	}
+	delete(o.warm, key)
+	return w.c
+}
+
+// dropWarm closes c if no Dial took it.
+func (o *Onion) dropWarm(key string, c net.Conn) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if w, ok := o.warm[key]; ok && w.c == c {
+		delete(o.warm, key)
+		_ = c.Close()
+	}
 }
 
 func (o *Onion) current() *OnionRoute {
@@ -115,10 +190,12 @@ func (o *Onion) Dial(ctx context.Context, raddr ma.Multiaddr, p peer.ID) (transp
 		scope.Done()
 		return nil, err
 	}
-	c, err := r.Dial(ctx, id, port)
-	if err != nil {
-		scope.Done()
-		return nil, err
+	c := o.takeWarm(id+":"+strconv.Itoa(port), r)
+	if c == nil {
+		if c, err = r.Dial(ctx, id, port); err != nil {
+			scope.Done()
+			return nil, err
+		}
 	}
 	local, _ := OnionAddr(r.ID, OnionPort)
 	cc, err := o.up.Upgrade(ctx, o, &onionConn{Conn: c, local: local, remote: raddr}, network.DirOutbound, p, scope)

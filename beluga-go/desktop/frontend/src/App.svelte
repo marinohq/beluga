@@ -169,7 +169,7 @@
       codeLost = s.recovery_pending;
       const p = readProtection(i);
       // A node that can't open its data has no contacts to ask for.
-      const cs = p?.state === "key_missing" ? [] : await node.contacts();
+      const [cs, waiting] = p?.state === "key_missing" ? [[], []] : await Promise.all([node.contacts(), node.pending().catch(() => [])]);
       me = i;
       protection = p;
       // Events may have added contacts while the list loaded; keep both, and seed persisted unread counts.
@@ -180,7 +180,7 @@
           unread[c.short] = Math.max(unread[c.short] ?? 0, c.unread);
         }
       }
-      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))], unread };
+      st = { ...st, contacts: [...cs, ...st.contacts.filter((c) => !seen.has(c.short))], unread, pending: st.pending.length ? st.pending : waiting };
       welcome = needsWelcome(s, st.contacts.length);
     } catch (e) {
       error = node.errorText(e);
@@ -193,6 +193,7 @@
       const before = st.contacts.length;
       const looked = looking();
       st = applyEvent(st, e, looked);
+      if (e.type === "contact.add_failed") error = `${e.name || "Your friend"} couldn't be added: ${e.error || "the invite ended"}. Ask them for a new invite.`;
       if (looked && e.type === "chat.message" && e.message && e.message.contact === st.selected) seen(st.selected);
       if (ready && before === 0 && st.contacts.length === 1) hello = st.contacts[0].short;
     });
@@ -294,6 +295,20 @@
     open(c.short);
   }
 
+  /** The friend's Beluga didn't answer: the node keeps trying, and the list shows it waiting. */
+  function waiting() {
+    dialog = null;
+  }
+
+  async function cancelWaiting(short: string) {
+    try {
+      await node.cancelPending(short);
+      st = { ...st, pending: st.pending.filter((p) => p.short !== short) };
+    } catch (e) {
+      error = node.errorText(e);
+    }
+  }
+
   function removed(short: string) {
     st = removeContact(st, short);
     dialog = null;
@@ -336,6 +351,8 @@
 <div class="shell">
   <ContactList
     contacts={st.contacts}
+    pending={st.pending}
+    oncancel={cancelWaiting}
     selected={st.selected}
     unread={st.unread}
     {me}
@@ -422,7 +439,7 @@
 {#if dialog === "invite"}
   <InviteDialog onclose={close} />
 {:else if dialog === "add"}
-  <AddDialog onclose={close} onadded={added} />
+  <AddDialog onclose={close} onadded={added} onwaiting={waiting} />
 {:else if dialog === "verify" && current}
   <VerifyDialog contact={current} onclose={close} onchanged={(c) => (st = upsertContact(st, c))} />
 {:else if dialog === "remove" && current}

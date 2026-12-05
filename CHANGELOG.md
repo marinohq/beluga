@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **Adding a friend on another network works through Tor.** The first connection to a friend's onion service often
+  takes longer than the 15 seconds libp2p gave it, so it was cut off and the friend was "unreachable". Tor now gets
+  the time it needs.
+- **Phone invites carry the phone's real addresses** (Wi-Fi and IPv6), not only loopback: Android 11 and later
+  refuse the call libp2p uses to list them, so the app now asks Android and tells the node.
+
+### Changed
+
+- **Adding a friend whose Beluga doesn't answer is no longer an error.** The app says it keeps trying, shows them as
+  waiting in the contact list, and adds them by itself once they answer, until the invite expires (desktop and
+  Android; Go node). A waiting invite can be stopped. On phones, Tor runs while one waits.
+
 ## [0.1.0-alpha.5] - 2026-12-05
 
 The v0.1.0-alpha.4 release run failed (the Windows installer) and published nothing; this version carries everything

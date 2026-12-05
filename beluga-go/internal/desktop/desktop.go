@@ -53,17 +53,18 @@ type Info struct {
 
 // Event is a node event the UI uses (contacts, presence, chat, files). Fields unused by a type are empty.
 type Event struct {
-	Type    string          `json:"type"`
-	Contact *client.Contact `json:"contact,omitempty"` // contact.added, contact.removed, contact.updated
-	Short   string          `json:"short,omitempty"`   // contact.presence; the contact of file.* events
-	Online  bool            `json:"online,omitempty"`
-	Message *client.Message `json:"message,omitempty"` // chat.message, chat.sent, chat.state
-	ID      string          `json:"id,omitempty"`      // chat.deleted
-	Unread  int             `json:"unread"`            // chat.message, chat.read, chat.deleted: the contact's count now
-	Name    string          `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
-	Error   string          `json:"error,omitempty"`   // node.stopped, file.error
-	Lamport int64           `json:"lamport,omitempty"` // chat.read_by: messages up to this one were read
-	Kind    string          `json:"kind,omitempty"`    // chat.too_old: what couldn't go (react, edit, delete, read)
+	Type    string           `json:"type"`
+	Contact *client.Contact  `json:"contact,omitempty"` // contact.added, contact.removed, contact.updated
+	Short   string           `json:"short,omitempty"`   // contact.presence; the contact of file.* events
+	Online  bool             `json:"online,omitempty"`
+	Message *client.Message  `json:"message,omitempty"` // chat.message, chat.sent, chat.state
+	ID      string           `json:"id,omitempty"`      // chat.deleted
+	Unread  int              `json:"unread"`            // chat.message, chat.read, chat.deleted: the contact's count now
+	Name    string           `json:"name,omitempty"`    // sender of chat.message; file name of file.* events
+	Error   string           `json:"error,omitempty"`   // node.stopped, file.error
+	Lamport int64            `json:"lamport,omitempty"` // chat.read_by: messages up to this one were read
+	Kind    string           `json:"kind,omitempty"`    // chat.too_old: what couldn't go (react, edit, delete, read)
+	Pending []client.Pending `json:"pending,omitempty"` // contact.pending: the invites the node keeps trying now
 
 	Transfer  string `json:"transfer,omitempty"`  // file.*
 	Direction string `json:"direction,omitempty"` // "in" or "out"
@@ -228,6 +229,27 @@ func convert(raw map[string]any) (Event, bool) {
 		}
 		cleanContact(&c)
 		e.Contact = &c
+	case "contact.pending":
+		list, ok := raw["pending"].([]any)
+		if !ok {
+			return e, false
+		}
+		var ps []client.Pending
+		for _, v := range list {
+			var p client.Pending
+			if decode(v, &p) {
+				ps = append(ps, p)
+			}
+		}
+		e.Pending = cleanPending(ps)
+	case "contact.add_failed":
+		e.Short, _ = raw["short"].(string)
+		if !shortRe.MatchString(e.Short) {
+			return e, false
+		}
+		name, _ := raw["name"].(string)
+		msg, _ := raw["error"].(string)
+		e.Name, e.Error = cleanName(name), client.Clean(msg, false)
 	case "contact.presence":
 		e.Short, _ = raw["contact"].(string)
 		e.Online, _ = raw["online"].(bool)

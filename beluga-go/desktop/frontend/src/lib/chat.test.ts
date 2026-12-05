@@ -54,6 +54,20 @@ describe("chat state", () => {
     expect(s.history[alice.short]).toHaveLength(2);
   });
 
+  it("follows the invites the node keeps trying", () => {
+    const waiting = { short: bob.short, name: "Bob", since_ms: 1, expires_ms: 2 };
+    let s = applyEvent(emptyState(), { type: "contact.pending", pending: [waiting] });
+    expect(s.pending).toEqual([waiting]);
+    // The node leaves the field out once the list is empty.
+    expect(applyEvent(s, { type: "contact.pending" }).pending).toEqual([]);
+    // Added at last: the contact replaces its waiting row, even before the new list arrives.
+    s = applyEvent(s, { type: "contact.added", contact: bob });
+    expect(s.pending).toEqual([]);
+    expect(s.contacts.map((c) => c.short)).toEqual([bob.short]);
+    s = applyEvent({ ...s, pending: [waiting] }, { type: "contact.add_failed", short: bob.short, error: "invite expired" });
+    expect(s.pending).toEqual([]);
+  });
+
   it("follows presence, added and removed contacts", () => {
     let s = { ...emptyState(), contacts: [alice] };
     s = applyEvent(s, { type: "contact.presence", short: alice.short, online: true });

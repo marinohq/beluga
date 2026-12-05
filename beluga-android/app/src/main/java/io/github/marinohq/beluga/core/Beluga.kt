@@ -1,6 +1,9 @@
 package io.github.marinohq.beluga.core
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.util.Log
 import io.github.marinohq.beluga.core.mobile.Listener
@@ -33,6 +36,7 @@ data class AppState(
     val portrait: String = "", // this user's chosen Balu, or ""
     val picture: String = "", // the hash of this user's own picture, or ""
     val contacts: List<Contact> = emptyList(),
+    val pending: List<Pending> = emptyList(), // invites the node keeps trying (contact.pending)
     val history: Map<String, List<Message>> = emptyMap(),
     val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
     val unread: Map<String, Int> = emptyMap(),
@@ -91,6 +95,7 @@ class Beluga(private val context: Context) {
                 n.setListener(object : Listener {
                     override fun onEvent(event: String) = onEvent(JSONObject(event))
                 })
+                watchAddresses(n)
                 refresh()
                 _state.update { it.copy(started = true, failed = null) }
             } catch (e: Exception) {
@@ -99,6 +104,24 @@ class Beluga(private val context: Context) {
                 _state.update { it.copy(failed = e.message ?: "the node did not start") }
             }
         }
+    }
+
+    /**
+     * Tells the node the phone's addresses whenever the default network changes. libp2p can't list them on Android 11+
+     * (netlink is refused), so without this an invite holds only loopback and the onion address: no LAN, no IPv6.
+     */
+    private fun watchAddresses(n: Node) {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        fun tell(lp: LinkProperties?) = runCatching {
+            n.setLocalAddrs(lp?.linkAddresses.orEmpty().mapNotNull { it.address?.hostAddress }.joinToString("\n"))
+        }
+        tell(cm.getLinkProperties(cm.activeNetwork))
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) { tell(lp) }
+                override fun onLost(network: Network) { tell(null) }
+            })
+        }.onFailure { Log.w("Beluga", "network changes not watched", it) }
     }
 
     /** One local-API call on a background thread. */
@@ -116,6 +139,7 @@ class Beluga(private val context: Context) {
         val info = call("node.info")
         val list = call("contact.list").getJSONArray("contacts")
         val contacts = (0 until list.length()).map { i -> Contact.from(list.getJSONObject(i)) }
+        val pending = Pending.list(call("contact.pending").optJSONArray("pending"))
         _state.update {
             it.copy(
                 unread = contacts.filter { c -> c.unread > 0 }.associate { c -> c.short to c.unread },
@@ -124,8 +148,15 @@ class Beluga(private val context: Context) {
                 portrait = info.optString("portrait").take(18),
                 picture = Portraits.pictureHash(info.optString("picture")),
                 contacts = contacts,
+                pending = pending,
             )
         }
+    }
+
+    /** Stops trying the invite from this inviter. */
+    suspend fun cancelPending(short: String) {
+        val left = call("contact.cancel", JSONObject().put("contact", short)).optJSONArray("pending")
+        _state.update { it.copy(pending = Pending.list(left)) }
     }
 
     suspend fun loadHistory(short: String) {
@@ -315,12 +346,19 @@ class Beluga(private val context: Context) {
     }
 
     private fun upsertContact(c: Contact) = _state.update { s ->
-        s.copy(contacts = s.contacts.filterNot { it.short == c.short } + c)
+        s.copy(contacts = s.contacts.filterNot { it.short == c.short } + c, pending = s.pending.filterNot { it.short == c.short })
     }
 
     private fun onEvent(e: JSONObject) {
         when (e.optString("type")) {
             "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
+            "contact.pending" -> _state.update { it.copy(pending = Pending.list(e.optJSONArray("pending"))) }
+            "contact.add_failed" -> {
+                val short = e.optString("short")
+                val who = clean(e.optString("name")).trim().ifEmpty { "Your friend" }
+                _state.update { s -> s.copy(pending = s.pending.filterNot { it.short == short }) }
+                notice("$who couldn't be added: ${clean(e.optString("error")).ifEmpty { "the invite ended" }}. Ask them for a new invite.")
+            }
             "contact.updated" -> _state.update { s -> // a new name or picture from the contact; never a removed one back
                 val c = Contact.from(e.getJSONObject("contact"))
                 s.copy(contacts = s.contacts.map { if (it.short == c.short) c.copy(unread = it.unread) else it })

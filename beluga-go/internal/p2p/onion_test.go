@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"net"
 	"slices"
 	"strings"
@@ -32,6 +33,7 @@ type fakeTor struct {
 	mu    sync.Mutex
 	addrs map[string]string
 	dials int
+	delay time.Duration // how long setting up a connection takes (descriptor, introduction, rendezvous)
 }
 
 func (f *fakeTor) route(t *testing.T) *OnionRoute {
@@ -47,11 +49,16 @@ func (f *fakeTor) route(t *testing.T) *OnionRoute {
 	f.mu.Unlock()
 	return &OnionRoute{ID: id, Listener: l, Dial: func(ctx context.Context, to string, port int) (net.Conn, error) {
 		f.mu.Lock()
-		addr, dials := f.addrs[to], f.dials+1
+		addr, dials, delay := f.addrs[to], f.dials+1, f.delay
 		f.dials = dials
 		f.mu.Unlock()
 		if port != OnionPort || addr == "" {
 			return nil, net.ErrClosed
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
 		}
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", addr)
@@ -110,6 +117,59 @@ func TestOnionConnects(t *testing.T) {
 	got, err := AddrsFor(b.ID(), hints)
 	if err != nil || !slices.ContainsFunc(got, func(a ma.Multiaddr) bool { return a.Equal(addr) }) {
 		t.Fatalf("AddrsFor %v %v", got, err)
+	}
+}
+
+// An onion service slower to reach than a dial may take is reached through Warm, which has the caller's time; the
+// dial after it takes the kept stream instead of asking tor again. A kept stream nobody dials is closed.
+func TestOnionWarm(t *testing.T) {
+	t.Parallel()
+	tor := &fakeTor{addrs: map[string]string{}}
+	oa, _, a := onionHost(t, tor)
+	_, rb, b := onionHost(t, tor)
+	addr, _ := OnionAddr(rb.ID, OnionPort)
+	tor.mu.Lock()
+	tor.delay = 600 * time.Millisecond
+	tor.mu.Unlock()
+	connect := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		ClearDialBackoff(a, b.ID())
+		return a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}})
+	}
+	if err := connect(); err == nil {
+		t.Fatal("connected faster than tor can")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := oa.Warm(ctx, addr); err != nil {
+		t.Fatal(err)
+	}
+	tor.mu.Lock()
+	before := tor.dials
+	tor.mu.Unlock()
+	if err := connect(); err != nil {
+		t.Fatalf("connect after Warm: %v", err)
+	}
+	tor.mu.Lock()
+	after := tor.dials
+	tor.mu.Unlock()
+	if after != before {
+		t.Fatalf("the dial asked tor again (%d → %d)", before, after)
+	}
+	// Stopping tor drops what Warm kept.
+	if err := oa.Warm(ctx, addr); err != nil {
+		t.Fatal(err)
+	}
+	oa.SetRoute(nil)
+	oa.mu.Lock()
+	left := len(oa.warm)
+	oa.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d kept streams after tor stopped", left)
+	}
+	if err := oa.Warm(ctx, addr); !errors.Is(err, ErrNoOnion) {
+		t.Fatalf("Warm without tor: %v", err)
 	}
 }
 

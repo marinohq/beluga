@@ -363,9 +363,11 @@ func (b *Beluga) SetReceipts(on bool) (desktop.Receipts, error) { return b.svc.S
 
 // G2: first contact without a terminal.
 func (b *Beluga) CreateInvite() (desktop.Invite, error) { return b.svc.CreateInvite() }
-func (b *Beluga) AddContact(uri, name string) (client.Contact, error) {
+func (b *Beluga) AddContact(uri, name string) (desktop.Added, error) {
 	return b.svc.AddContact(uri, name)
 }
+func (b *Beluga) Pending() ([]client.Pending, error)          { return b.svc.Pending() }
+func (b *Beluga) CancelPending(short string) error            { return b.svc.CancelPending(short) }
 func (b *Beluga) Safety(short string) (desktop.Safety, error) { return b.svc.Safety(short) }
 func (b *Beluga) SetVerified(short string, verified bool) (client.Contact, error) {
 	return b.svc.SetVerified(short, verified)

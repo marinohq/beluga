@@ -25,6 +25,10 @@ server and no trust in the third party.
    or no direct route, and puts its `/onion3/` address in invites and HINTS. A first contact can always be made, behind
    any router or carrier. Once connected, the peers swap addresses over the onion link and try a direct connection and
    a hole punch; data moves to the direct path whenever one works and stays on Tor only when nothing else does.
+   Adding a contact doesn't need both people online at the same moment: an invite whose inviter doesn't answer is kept
+   (sealed) and tried again in the background until it expires, as Briar does. Each try first lets tor reach the
+   inviter's onion service under a time of its own (a first connection to one often takes 10 to 60 s, more than
+   libp2p gives a single address), then dials.
 
 Tor is used as an **untrusted transport**, not as infrastructure Beluga relies on for confidentiality: everything on
 it is already end-to-end encrypted and authenticated with Noise. Its relays are volunteers that see neither side's
@@ -39,7 +43,8 @@ longer learn the inviter's LAN or VPN addresses.
   preferred if it holds up.
 - **Speed:** Tor is slow for large files. It is only the setup path and the last resort; the direct upgrade is
   attempted on every connection.
-- **Battery and data:** the onion service runs only while an invite is live or the node has no direct route.
+- **Battery and data:** the onion service runs only while an invite is live, while the node keeps trying someone
+  else's invite, or while the node has no direct route.
 - **Censorship:** Tor is blocked in some countries. Bridges are later work; the other routes still apply there.
 - **Hole punching:** libp2p's DCUtR only starts on relayed connections. The onion link must count as one (a
   transport for `/onion3/` marked limited) or the node starts the punch itself.

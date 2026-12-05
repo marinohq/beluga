@@ -1,11 +1,13 @@
 // Stands in for lib/node.ts: the real page and CSS with made-up data and no node, for what needs a browser but not two
 // people. A test sets window.stub before the page loads and drives it through window.stub afterwards.
-import type { Contact, Message, NodeEvent, Page } from "../../src/lib/chat";
+import type { Contact, Message, NodeEvent, Page, Pending } from "../../src/lib/chat";
 import type { ProtectionActions, ProtectResult, UnlockResult } from "../../src/lib/protection";
 import { defaults, type Nearby, type Save, type Settings } from "../../src/lib/settings";
 
 export interface Stub {
   info?: Record<string, unknown>;
+  addWaits?: boolean; // addContact: the friend's Beluga didn't answer
+  pending?: Pending[];
   contacts?: Contact[];
   history?: Record<string, Message[]>;
   settings?: Partial<Settings>;
@@ -109,7 +111,10 @@ export interface Safety {
   qr: string;
 }
 export const createInvite = async (): Promise<Invite> => ({ uri: "beluga://invite/" + "x".repeat(180), qr: pixel, expires_at_ms: stub.inviteUntil ?? Date.now() + 864e5 });
-export const addContact = async (_: string, name: string): Promise<Contact> => ({ node_id: "n", short: "cccc0000cccc0000", name: name || "Carol", verified: false, online: true });
+export const addContact = async (_: string, name: string): Promise<{ contact?: Contact; waiting: boolean }> =>
+  stub.addWaits ? { waiting: true } : { contact: { node_id: "n", short: "cccc0000cccc0000", name: name || "Carol", verified: false, online: true }, waiting: false };
+export const pending = async () => stub.pending ?? [];
+export const cancelPending = async (): Promise<void> => {};
 export const safety = async (short: string): Promise<Safety> => ({ short, name: "", groups: Array.from({ length: 12 }, (_, i) => String(10000 + i * 311)), verified: false, qr: pixel });
 const find = (short: string) => stub.contacts!.find((c) => c.short === short)!;
 export const setVerified = async (short: string, verified: boolean): Promise<Contact> => ({ ...find(short), verified });

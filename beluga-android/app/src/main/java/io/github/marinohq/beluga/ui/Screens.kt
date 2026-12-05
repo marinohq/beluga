@@ -100,6 +100,7 @@ import io.github.marinohq.beluga.core.Actions
 import io.github.marinohq.beluga.core.AppState
 import io.github.marinohq.beluga.core.BackgroundRules
 import io.github.marinohq.beluga.core.Beluga
+import io.github.marinohq.beluga.core.BelugaError
 import io.github.marinohq.beluga.core.Contact
 import io.github.marinohq.beluga.core.Message
 import io.github.marinohq.beluga.core.Progress
@@ -283,7 +284,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
             Secondary("Invite", { go(Screen.Invite) }, Modifier.weight(1f))
             Secondary("Add contact", { go(Screen.Add()) }, Modifier.weight(1f))
         }
-        if (st.contacts.isEmpty()) {
+        if (st.contacts.isEmpty() && st.pending.isEmpty()) {
             EmptyState(R.drawable.belu_sleeping, "No contacts yet", "You add people with an invite link: send yours, or use one a friend sent you.") {
                 Primary("Invite a friend", { go(Screen.Invite) })
                 Secondary("I have a link", { go(Screen.Add()) })
@@ -309,6 +310,22 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
                         if (n > 0) {
                             Text("$n", style = Type.small, color = r.onAccent, modifier = Modifier.background(r.accent, RoundedCornerShape(50)).padding(horizontal = Space.s2, vertical = 2.dp))
                         }
+                    }
+                }
+                items(st.pending, key = { "pending-" + it.short }) { p ->
+                    val scope = rememberCoroutineScope()
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s2, top = Space.s1, bottom = Space.s1),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
+                    ) {
+                        Presence(p.short, 44.dp, online = false)
+                        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${p.display}, not reachable yet; Beluga keeps trying" }) {
+                            Text(p.display, style = Type.body, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Waiting for their Beluga…", style = Type.caption, color = r.muted, maxLines = 1)
+                        }
+                        IconBtn("close", "Stop trying to add ${p.display}", {
+                            scope.launch { runCatching { beluga.cancelPending(p.short) }.onFailure { beluga.notice(it.message ?: "That didn't work.") } }
+                        })
                     }
                 }
             }
@@ -771,17 +788,25 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var waiting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         TopBar(back = back, title = { Text("Add a friend", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Field(uri, { uri = it.trim() }, "Invite link from your friend", singleLine = false, minLines = 3, enabled = !busy)
-            Field(name, { name = it.take(64) }, "Name for them (optional)", enabled = !busy)
+            Field(uri, { uri = it.trim() }, "Invite link from your friend", singleLine = false, minLines = 3, enabled = !busy && !waiting)
+            Field(name, { name = it.take(64) }, "Name for them (optional)", enabled = !busy && !waiting)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                 when {
                     busy -> {
                         Emote(R.drawable.belu_searching, 40.dp)
-                        Text("Looking for your friend. Their Beluga has to be running.", style = Type.caption, color = r.text)
+                        Text("Looking for your friend. This can take a minute when they're on another network.", style = Type.caption, color = r.text)
+                    }
+                    waiting -> {
+                        Emote(R.drawable.belu_searching, 40.dp)
+                        Text(
+                            "Your friend's Beluga didn't answer yet. Beluga keeps trying until the invite expires, and they show up in your list when it works.",
+                            style = Type.caption, color = r.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     }
                     error != null -> {
                         Emote(R.drawable.belu_sad, 40.dp)
@@ -789,7 +814,9 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
                     }
                 }
             }
-            Primary(if (busy) "Adding…" else "Add", enabled = !busy && uri.startsWith("beluga://invite/"), modifier = Modifier.fillMaxWidth(), onClick = {
+            if (waiting) {
+                Primary("OK", modifier = Modifier.fillMaxWidth(), onClick = back)
+            } else Primary(if (busy) "Adding…" else "Add", enabled = !busy && uri.startsWith("beluga://invite/"), modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true
                 error = null
                 scope.launch {
@@ -799,6 +826,8 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
                         val c = beluga.call("contact.add", p)
                         beluga.refresh()
                         added(c.getString("short"))
+                    } catch (e: BelugaError) {
+                        if (e.code == BelugaError.WAITING) waiting = true else error = e.message
                     } catch (e: Exception) {
                         error = e.message
                     } finally {

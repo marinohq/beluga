@@ -1,10 +1,12 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Portrait from "./Portrait.svelte";
-  import { displayName, sortContacts, type Contact } from "./chat";
+  import { displayName, sortContacts, type Contact, type Pending } from "./chat";
 
   interface Props {
     contacts: Contact[];
+    pending?: Pending[];
+    oncancel?: (short: string) => void;
     selected: string | null;
     unread: Record<string, number>;
     me: { name: string; short: string };
@@ -13,7 +15,7 @@
     onadd: () => void;
     onsettings?: () => void;
   }
-  let { contacts, selected, unread, me, onselect, oninvite, onadd, onsettings = () => {} }: Props = $props();
+  let { contacts, pending = [], oncancel = () => {}, selected, unread, me, onselect, oninvite, onadd, onsettings = () => {} }: Props = $props();
   const sorted = $derived(sortContacts(contacts));
 </script>
 
@@ -44,6 +46,16 @@
           <span class="sr">{c.verified ? ", verified" : ""}, {c.online ? "online" : "offline"}{n ? `, ${n} unread` : ""}</span>
           {#if n}<span class="badge" aria-hidden="true">{n}</span>{/if}
         </button>
+      </li>
+    {/each}
+    {#each pending as p (p.short)}
+      <li>
+        <div class="contact waiting" title="Not reachable yet. Beluga keeps trying until {new Date(p.expires_ms).toLocaleString()}">
+          <Portrait short={p.short} online={false} />
+          <span class="cname" dir="auto">{p.name || p.short}<span class="muted">{" · waiting…"}</span></span>
+          <span class="sr">, not reachable yet; Beluga keeps trying</span>
+          <button type="button" class="icon-btn" aria-label="Stop trying to add {p.name || p.short}" title="Stop trying" onclick={() => oncancel(p.short)}><Icon name="close" /></button>
+        </div>
       </li>
     {/each}
   </ul>

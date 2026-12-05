@@ -68,6 +68,15 @@ export interface NodeEvent {
   saved?: boolean;
   lamport?: number; // chat.read_by
   kind?: string; // chat.too_old: react, edit, delete or read
+  pending?: Pending[]; // contact.pending: absent when the list is empty
+}
+
+/** An invite the node keeps trying because the friend's Beluga didn't answer yet (Go node only). */
+export interface Pending {
+  short: string; // the inviter's
+  name: string; // the name the user gave, "" for none
+  since_ms: number;
+  expires_ms: number;
 }
 
 /** A file on its way, in either direction. "offered": an incoming file waits for Accept/Decline. */
@@ -95,6 +104,7 @@ export interface Page {
 
 export interface ChatState {
   contacts: Contact[];
+  pending: Pending[]; // invites the node keeps trying, oldest first
   history: Record<string, Message[]>; // by contact short ID, oldest first
   loaded: Record<string, boolean>; // history fetched from the node
   older: Record<string, Older>; // what is before it
@@ -109,6 +119,7 @@ export interface ChatState {
 export function emptyState(): ChatState {
   return {
     contacts: [],
+    pending: [],
     history: {},
     loaded: {},
     older: {},
@@ -258,7 +269,11 @@ export function upsertMessage(list: Message[], m: Message): Message[] {
 export function applyEvent(s: ChatState, e: NodeEvent, looked = true): ChatState {
   switch (e.type) {
     case "contact.added":
-      return e.contact ? upsertContact(s, e.contact) : s;
+      return e.contact ? upsertContact({ ...s, pending: s.pending.filter((p) => p.short !== e.contact?.short) }, e.contact) : s;
+    case "contact.pending":
+      return { ...s, pending: e.pending ?? [] };
+    case "contact.add_failed":
+      return { ...s, pending: s.pending.filter((p) => p.short !== e.short) };
     case "contact.removed":
       return e.contact ? removeContact(s, e.contact.short) : s;
     case "contact.updated": {

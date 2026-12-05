@@ -6,14 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marinohq/beluga/beluga-go/internal/api"
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
 
 // contactNode answers the G2 methods and records the params it got.
 type contactNode struct {
-	got map[string]map[string]any
-	uri string
+	got     map[string]map[string]any
+	uri     string
+	waiting bool // contact.add answers code 4: the node keeps trying
+	python  bool // contact.pending is unknown
 }
 
 func (f *contactNode) Call(method string, params, out any) error {
@@ -28,7 +31,18 @@ func (f *contactNode) Call(method string, params, out any) error {
 			URI string `json:"uri"`
 		}).URI = f.uri
 	case "contact.add":
+		if f.waiting {
+			return &api.Error{Code: api.CodeWaiting, Message: "your friend's Beluga isn't reachable yet"}
+		}
 		*out.(*client.Contact) = client.Contact{Short: alice, Name: "Bob\x1b[31m"}
+	case "contact.pending":
+		if f.python {
+			return &api.Error{Code: api.CodeMethodNotFound, Message: "method not found"}
+		}
+		out.(*struct {
+			Pending []client.Pending `json:"pending"`
+		}).Pending = []client.Pending{{Short: alice, Name: "Bo\u200bb\x1b[31m", ExpiresMS: 5}, {Short: "not-a-short", Name: "x"}}
+	case "contact.cancel":
 	case "contact.safety":
 		r := out.(*struct {
 			Name     string `json:"name"`
@@ -93,11 +107,36 @@ func TestAddContactChecksInput(t *testing.T) {
 		t.Fatalf("bad input reached the node: %v", f.got)
 	}
 	c, err := s.AddContact("  "+uri+"\n", "")
-	if err != nil || strings.ContainsRune(c.Name, 0x1b) {
+	if err != nil || c.Waiting || c.Contact == nil || strings.ContainsRune(c.Contact.Name, 0x1b) {
 		t.Fatalf("add %+v %v", c, err)
 	}
 	if _, named := f.got["contact.add"]["name"]; named || f.got["contact.add"]["uri"] != uri {
 		t.Fatalf("params %v", f.got["contact.add"])
+	}
+}
+
+// An inviter out of reach is not an error in the window: the node keeps trying, and the list of those it keeps
+// arrives cleaned. A Python node keeps none.
+func TestAddContactWaiting(t *testing.T) {
+	f := &contactNode{waiting: true}
+	s := &Service{API: f}
+	got, err := s.AddContact(testInvite(t), "")
+	if err != nil || !got.Waiting || got.Contact != nil {
+		t.Fatalf("add %+v %v", got, err)
+	}
+	ps, err := s.Pending()
+	if err != nil || len(ps) != 1 || ps[0].Short != alice || strings.ContainsRune(ps[0].Name, 0x1b) || ps[0].ExpiresMS != 5 {
+		t.Fatalf("pending %+v %v", ps, err)
+	}
+	if err := s.CancelPending("nope"); err == nil {
+		t.Fatal("cancelled a bad ID")
+	}
+	if err := s.CancelPending(alice); err != nil || f.got["contact.cancel"]["contact"] != alice {
+		t.Fatalf("cancel %v %v", err, f.got["contact.cancel"])
+	}
+	f.python = true
+	if ps, err := s.Pending(); err != nil || ps == nil || len(ps) != 0 {
+		t.Fatalf("python pending %+v %v", ps, err)
 	}
 }
 
@@ -121,5 +160,26 @@ func TestVerifyAndRemove(t *testing.T) {
 		if err := s.RemoveContact(bad); err == nil {
 			t.Errorf("RemoveContact(%q) accepted", bad)
 		}
+	}
+}
+
+// The pending list and a give-up come through to the window, cleaned; a bad short ID doesn't.
+func TestConvertPending(t *testing.T) {
+	e, ok := convert(map[string]any{"type": "contact.pending", "pending": []any{
+		map[string]any{"short": alice, "name": "Carol\x1b[31m", "since_ms": 1.0, "expires_ms": 2.0},
+		map[string]any{"short": "<b>", "name": "x"},
+	}})
+	if !ok || len(e.Pending) != 1 || e.Pending[0].Short != alice || strings.ContainsRune(e.Pending[0].Name, 0x1b) {
+		t.Fatalf("%+v %v", e, ok)
+	}
+	if e, ok := convert(map[string]any{"type": "contact.pending", "pending": []any{}}); !ok || len(e.Pending) != 0 {
+		t.Fatalf("empty list: %+v %v", e, ok)
+	}
+	e, ok = convert(map[string]any{"type": "contact.add_failed", "short": alice, "name": "Carol", "error": "invite expired"})
+	if !ok || e.Short != alice || e.Error != "invite expired" || e.Name != "Carol" {
+		t.Fatalf("%+v %v", e, ok)
+	}
+	if _, ok := convert(map[string]any{"type": "contact.add_failed", "short": "x"}); ok {
+		t.Fatal("bad short accepted")
 	}
 }

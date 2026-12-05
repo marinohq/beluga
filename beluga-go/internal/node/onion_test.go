@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
-	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
 
 // A tor program that doesn't start leaves a node that works without the onion route, and closes at once.
@@ -82,15 +82,28 @@ func TestOnionRouteLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c store.Contact
-	for { // a new onion service needs a few seconds to reach the directories
-		if c, err = b.AddContact(ctx, only, "alice"); err == nil || ctx.Err() != nil {
-			break
+	// One contact.add: if the new onion service isn't in the directories yet, the node keeps trying by itself.
+	events, unsubscribe := b.Subscribe()
+	defer unsubscribe()
+	began := time.Now()
+	c, err := b.AddContact(ctx, only, "alice")
+	switch {
+	case errors.Is(err, ErrWaiting):
+		for c.Pub == nil {
+			select {
+			case ev := <-events:
+				if ev["type"] == "contact.added" {
+					c, _ = b.store.Get(inv.Pub)
+				}
+			case <-ctx.Done():
+				t.Fatal("never added")
+			}
 		}
-		time.Sleep(2 * time.Second)
-	}
-	if err != nil {
+		t.Logf("added in the background after %v", time.Since(began).Round(time.Second))
+	case err != nil:
 		t.Fatal(err)
+	default:
+		t.Logf("added at once, in %v", time.Since(began).Round(time.Second))
 	}
 	pid, _ := p2p.PeerIDFromPub(c.Pub)
 	if m, err := b.SendChat(ctx, "alice", "over tor"); err != nil || m.State != "delivered" {

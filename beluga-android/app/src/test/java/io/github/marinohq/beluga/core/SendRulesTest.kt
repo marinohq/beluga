@@ -46,4 +46,10 @@ class CleanTest {
         assertEquals("a\nb", cleanText("a\r\nb"))
         assertEquals("family 👨‍👩‍👧", cleanText("family 👨‍👩‍👧")) // the joiner inside an emoji stays
     }
+
+    /** contact.add's "the node keeps trying" comes as its own code, not as a failure. */
+    @Test fun waitingIsItsOwnCode() {
+        val e = BelugaError.parse("4 your friend's Beluga isn't reachable yet; Beluga keeps trying until the invite expires")
+        assertEquals(BelugaError.WAITING, e.code)
+    }
 }
