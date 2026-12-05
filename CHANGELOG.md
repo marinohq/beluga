@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.0-alpha.6] - 2026-12-05
+
 ### Fixed
 
 - **Adding a friend on another network works through Tor.** The first connection to a friend's onion service often
