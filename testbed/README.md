@@ -9,6 +9,7 @@ addresses in full.
 | `demo.sh` | default | a Go pair and a Python pair on one LAN: invite, chat both ways, 8 MiB file, one-time invite |
 | `nat.sh` | `nat` | the baseline: one node of each implementation behind a home router, with no help to get through it |
 | `p3.sh` | `p3` | a contact who relays makes the node behind the router reachable, in Go and in Python |
+| `partition.sh` | default | E15: both pairs cut apart while each sends 50 messages, then joined again: every message arrives once, in its sender's order |
 | `nearby.sh` | `nearby` | Go and Python on the Bluetooth profile, carried over TCP (`--nearby-tcp`): the one Go↔Python path |
 | `bench.sh` | `bench`, `nat2` | the Chapter 4 measurements (below) |
 | `bluetooth/` | none | the two-laptop Bluetooth test: `preflight.sh`, `run.sh` and a runbook |

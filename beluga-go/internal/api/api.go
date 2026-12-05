@@ -88,6 +88,8 @@ type Node interface {
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
+	SetPicture(portrait, path *string) (map[string]any, error)
+	Picture(hash string) (map[string]any, error)
 	ShareSet(dir *string) (map[string]any, error)
 	ShareAllow(ref string, allow bool) (map[string]any, error)
 	ShareStatus() map[string]any
@@ -257,7 +259,34 @@ func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any,
 func (a adapter) AcceptFile(transfer string, accept bool) (map[string]any, error) {
 	return a.n.AcceptFile(transfer, accept)
 }
-func (a adapter) SetName(name string) (string, error)          { return a.n.SetName(name) }
+func (a adapter) SetName(name string) (string, error) { return a.n.SetName(name) }
+
+// SetPicture sets a portrait or makes a picture from the user's file; exactly one of them is given.
+func (a adapter) SetPicture(portrait, path *string) (map[string]any, error) {
+	var err error
+	switch {
+	case (portrait == nil) == (path == nil):
+		return nil, &Error{CodeInvalidParams, "expected portrait or path"}
+	case portrait != nil:
+		err = a.n.SetPortrait(*portrait)
+	default:
+		err = a.n.SetPictureFile(*path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info := a.n.Info()
+	return map[string]any{"portrait": info["portrait"], "picture": info["picture"]}, nil
+}
+
+// Picture returns a profile picture by hash, base64 in JSON.
+func (a adapter) Picture(hash string) (map[string]any, error) {
+	data, err := a.n.Picture(hash)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"data": data}, nil
+}
 func (a adapter) ShareSet(dir *string) (map[string]any, error) { return a.n.ShareSet(dir) }
 func (a adapter) ShareAllow(ref string, allow bool) (map[string]any, error) {
 	return a.n.ShareAllow(ref, allow)
@@ -681,6 +710,22 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 			return nil, err
 		}
 		return map[string]any{"name": name}, nil
+	case "profile.picture":
+		var pp struct {
+			Portrait *string `json:"portrait"`
+			Path     *string `json:"path"`
+		}
+		_ = json.Unmarshal(raw, &pp) //nolint:errcheck // raw already parsed as params above
+		return s.n.SetPicture(pp.Portrait, pp.Path)
+	case "picture.get":
+		var pp struct {
+			Picture string `json:"picture"`
+		}
+		_ = json.Unmarshal(raw, &pp) //nolint:errcheck // raw already parsed as params above
+		if err := need("picture", pp.Picture); err != nil {
+			return nil, err
+		}
+		return s.n.Picture(pp.Picture)
 	case "share.set":
 		var sp struct {
 			Path *string `json:"path"`

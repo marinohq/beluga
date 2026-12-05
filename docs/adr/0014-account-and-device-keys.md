@@ -87,8 +87,8 @@ here". Beluga says "device" and "account", never "key" or "certificate".
   devices, Go only. Python stays the comparison subject: it refuses the link protocol.
 - Part B changes what contacts send and store, in both implementations, with vectors. Contacts learn how many devices
   someone has, when one is added, and where each connects from; this goes into `PRIVACY.md` before it ships.
-- With every device off, messages wait at their sender as today. A mailbox on a device of one's own (ADR 0015) is the
-  answer, and it will be a device on the list.
+- With every device off, messages wait at their sender as today. A mailbox on a device of one's own (planned, see the
+  roadmap) is the answer, and it will be a device on the list.
 - The account key is worth more than before. It stays on one device and in the recovery file.
 
 **Open questions.** Whether 30 days is the right middle choice, and how a main device hands its role to another without a

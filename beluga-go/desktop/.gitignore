@@ -15,3 +15,4 @@ build/windows/*.syso
 build/darwin/dmg-*
 /desktop
 dist
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

@@ -73,7 +73,7 @@ func Serve(rw io.ReadWriter, onMessage func(id []byte, msg *wire.ChatMsg) error,
 	return ServeLog(rw, false, func(id []byte, b wire.Body) error { return onMessage(id, b.(*wire.ChatMsg)) }, onHints)
 }
 
-// logTypes are what a 0.3.0 stream carries after HINTS (spec §5.5). CHAT_MSG is 0.2.0's and closes it.
+// logTypes are what a 0.3.0 stream carries after HINTS (spec §5.6). CHAT_MSG is 0.2.0's and closes it.
 var logTypes = map[uint64]bool{
 	wire.TypeText: true, wire.TypeReact: true, wire.TypeEdit: true, wire.TypeDelete: true, wire.TypeRead: true,
 	wire.TypeSticker: true,

@@ -58,6 +58,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,45 +140,48 @@ fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deep
         }
     }
 
-    Box(Modifier.fillMaxSize().background(r.bg).safeDrawingPadding().imePadding()) {
-        when {
-            st.failed != null -> EmptyState(R.drawable.belu_sad, "Beluga didn't start", st.failed!!)
-            !st.started -> EmptyState(R.drawable.belu_searching, "Starting…", "Getting your node ready.")
-            welcome && st.contacts.isEmpty() -> Welcome(beluga, st) { next ->
-                welcome = false
-                setOnboarded()
-                screen = next
-            }
-            else -> {
-                if (screen != Screen.Home) BackHandler { beluga.open = null; screen = Screen.Home }
-                AnimatedContent(screen, transitionSpec = { push(targetState != Screen.Home, reduced) }, label = "screen") { s ->
-                    Box(Modifier.fillMaxSize().background(r.bg)) {
-                        when (s) {
-                            Screen.Home -> Home(st, beluga) { screen = it }
-                            is Screen.Chat -> Chat(st, beluga, s.short, go = { screen = it })
-                            Screen.Invite -> InviteScreen(beluga) { screen = Screen.Home }
-                            is Screen.Add -> AddScreen(beluga, s.link, back = { screen = Screen.Home }) { screen = Screen.Chat(it) }
-                            is Screen.Verify -> VerifyScreen(beluga, s.short) { screen = Screen.Chat(s.short) }
-                            Screen.Settings -> SettingsScreen(st, beluga) { screen = Screen.Home }
+    val loadPicture: suspend (String) -> android.graphics.Bitmap? = remember(beluga) { { h -> beluga.picture(h) } }
+    CompositionLocalProvider(LocalPictures provides loadPicture) {
+        Box(Modifier.fillMaxSize().background(r.bg).safeDrawingPadding().imePadding()) {
+            when {
+                st.failed != null -> EmptyState(R.drawable.belu_sad, "Beluga didn't start", st.failed!!)
+                !st.started -> EmptyState(R.drawable.belu_searching, "Starting…", "Getting your node ready.")
+                welcome && st.contacts.isEmpty() -> Welcome(beluga, st) { next ->
+                    welcome = false
+                    setOnboarded()
+                    screen = next
+                }
+                else -> {
+                    if (screen != Screen.Home) BackHandler { beluga.open = null; screen = Screen.Home }
+                    AnimatedContent(screen, transitionSpec = { push(targetState != Screen.Home, reduced) }, label = "screen") { s ->
+                        Box(Modifier.fillMaxSize().background(r.bg)) {
+                            when (s) {
+                                Screen.Home -> Home(st, beluga) { screen = it }
+                                is Screen.Chat -> Chat(st, beluga, s.short, go = { screen = it })
+                                Screen.Invite -> InviteScreen(beluga) { screen = Screen.Home }
+                                is Screen.Add -> AddScreen(beluga, s.link, back = { screen = Screen.Home }) { screen = Screen.Chat(it) }
+                                is Screen.Verify -> VerifyScreen(beluga, s.short) { screen = Screen.Chat(s.short) }
+                                Screen.Settings -> SettingsScreen(st, beluga) { screen = Screen.Home }
+                            }
                         }
                     }
                 }
             }
-        }
-        st.notice?.let { n -> Notice(n, Modifier.align(Alignment.BottomCenter)) { beluga.dismissNotice() } }
-        st.offers.firstOrNull()?.let { o ->
-            val scope = rememberCoroutineScope()
-            fun answer(accept: Boolean) = scope.launch {
-                runCatching { beluga.call("file.accept", JSONObject().put("transfer", o.transfer).put("accept", accept)) }
-                beluga.dropOffer(o.transfer, declinedByUser = !accept)
+            st.notice?.let { n -> Notice(n, Modifier.align(Alignment.BottomCenter)) { beluga.dismissNotice() } }
+            st.offers.firstOrNull()?.let { o ->
+                val scope = rememberCoroutineScope()
+                fun answer(accept: Boolean) = scope.launch {
+                    runCatching { beluga.call("file.accept", JSONObject().put("transfer", o.transfer).put("accept", accept)) }
+                    beluga.dropOffer(o.transfer, declinedByUser = !accept)
+                }
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text("A file from ${o.from}", style = Type.heading) },
+                    text = { Text("${o.from} wants to send you ${o.name} (${size(o.size)}).", style = Type.body) },
+                    confirmButton = { TextButton(onClick = { answer(true) }) { Text("Accept") } },
+                    dismissButton = { TextButton(onClick = { answer(false) }) { Text("Decline") } },
+                )
             }
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text("A file from ${o.from}", style = Type.heading) },
-                text = { Text("${o.from} wants to send you ${o.name} (${size(o.size)}).", style = Type.body) },
-                confirmButton = { TextButton(onClick = { answer(true) }) { Text("Accept") } },
-                dismissButton = { TextButton(onClick = { answer(false) }) { Text("Decline") } },
-            )
         }
     }
 }
@@ -300,7 +304,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
                             .semantics(mergeDescendants = true) { contentDescription = desc },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
                     ) {
-                        Presence(c.short, 44.dp, online = c.online)
+                        Presence(c.short, 44.dp, online = c.online, portrait = c.portrait, picture = c.picture)
                         Text(c.display + if (c.verified) " ✓" else "", style = Type.body, color = r.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (n > 0) {
                             Text("$n", style = Type.small, color = r.onAccent, modifier = Modifier.background(r.accent, RoundedCornerShape(50)).padding(horizontal = Space.s2, vertical = 2.dp))
@@ -415,7 +419,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                     // A contact's name is text someone typed: the sans-serif "name" role, never Belu Hand.
                     Text(contact.display, style = Type.name, color = r.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                        Presence(contact.short, 24.dp, online = contact.online)
+                        Presence(contact.short, 24.dp, online = contact.online, portrait = contact.portrait, picture = contact.picture)
                         Text(if (contact.online) "Online" else "Offline · messages will wait", style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -867,13 +871,14 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
                     note = try {
                         beluga.call("profile.set", JSONObject().put("name", name.trim()))
                         beluga.refresh()
-                        "Saved. New contacts will see this name."
+                        "Saved. Your contacts will see it the next time they're connected."
                     } catch (e: Exception) {
                         e.message
                     }
                 }
             })
-            Text(note ?: "Friends see it when they add you.", style = Type.caption, color = r.muted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(note ?: "Your contacts see it. A contact who renamed you keeps their name for you.", style = Type.caption, color = r.muted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            FacePicker(st, beluga)
             HorizontalDivider(color = r.line)
             AppearanceSettings()
             HorizontalDivider(color = r.line)

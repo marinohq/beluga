@@ -15,6 +15,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/p2p/host/observedaddrs"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
 	"github.com/libp2p/go-libp2p/p2p/security/noise"
 	quic "github.com/libp2p/go-libp2p/p2p/transport/quic"
@@ -29,12 +30,18 @@ import (
 const (
 	ProtoContact protocol.ID = "/beluga/contact/0.2.0"
 	ProtoChat    protocol.ID = "/beluga/chat/0.2.0"
-	ProtoChatLog protocol.ID = "/beluga/chat/0.3.0" // the conversation log (spec §5.5)
+	ProtoChatLog protocol.ID = "/beluga/chat/0.3.0" // the conversation log (spec §5.6)
 	ProtoFilex   protocol.ID = "/beluga/filex/0.2.0"
+	ProtoProfile protocol.ID = "/beluga/profile/0.1.0"
 )
 
-// DefaultListen listens on TCP and QUIC on all interfaces, port 7401.
-var DefaultListen = []string{"/ip4/0.0.0.0/tcp/7401", "/ip4/0.0.0.0/udp/7401/quic-v1"}
+// DefaultListen listens on TCP and QUIC on all interfaces, IPv4 and IPv6, port 7401. Phones on mobile data and many
+// home connections have a public IPv6 address but none in IPv4 (ADR 0018). A host without IPv6 still starts: libp2p
+// fails only when no address can be listened on.
+var DefaultListen = []string{
+	"/ip4/0.0.0.0/tcp/7401", "/ip4/0.0.0.0/udp/7401/quic-v1",
+	"/ip6/::/tcp/7401", "/ip6/::/udp/7401/quic-v1",
+}
 
 // ErrHint reports an invite hint that is not a usable libp2p address for the expected peer.
 var ErrHint = errors.New("p2p: bad hint")
@@ -60,6 +67,8 @@ type Config struct {
 	// BehindNAT skips reachability detection and treats the node as private from the start, so it
 	// reserves relay slots at once (the testbed sets it; AutoNAT decides otherwise).
 	BehindNAT bool
+	// Onion, if set, adds the Tor onion transport (ADR 0018); it carries nothing until it gets a route.
+	Onion *Onion
 }
 
 func init() {
@@ -105,6 +114,9 @@ func NewHost(id *identity.Identity, cfg Config) (host.Host, error) {
 	}
 	if !cfg.NoHolePunch {
 		opts = append(opts, libp2p.EnableHolePunching())
+	}
+	if cfg.Onion != nil {
+		opts = append(opts, libp2p.Transport(cfg.Onion.constructor), libp2p.SwarmOpts(swarm.WithDialRanker(onionLast)))
 	}
 	if cfg.PortMap {
 		opts = append(opts, libp2p.NATPortMap())
@@ -187,7 +199,16 @@ func publicIP(ip net.IP) bool {
 	if ip.To4() == nil && nat64.Contains(ip) {
 		ip = net.IP(ip[12:])
 	}
-	return !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !cgnat.Contains(ip)
+	return !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !cgnat.Contains(ip) &&
+		!fromMAC(ip)
+}
+
+// fromMAC reports an IPv6 address whose interface ID is built from the network card's MAC address (modified EUI-64:
+// ff:fe in the middle). It names the device on every network it joins, so it is never announced or put in a hint;
+// systems that use one also have a temporary or stable-privacy address, which serves instead.
+func fromMAC(ip net.IP) bool {
+	ip16 := ip.To16()
+	return ip.To4() == nil && ip16 != nil && ip16[11] == 0xff && ip16[12] == 0xfe
 }
 
 // AllAddrs returns the host's own addresses, including those announced leaves out. Only for contacts.
@@ -242,6 +263,9 @@ func Hints(h host.Host, maxN, maxLen int) []string {
 	addrs := RankAddrs(AllAddrs(h))
 	out := []string{}
 	for _, a := range addrs {
+		if ip, err := manet.ToIP(a); err == nil && fromMAC(ip) {
+			continue
+		}
 		s := a.Encapsulate(self).String()
 		if len(s) <= maxLen && len(out) < maxN {
 			out = append(out, s)
@@ -274,7 +298,7 @@ func virtualBridge(ip net.IP) bool {
 }
 
 // RankAddrs orders a node's addresses by how likely a contact can use them, for the hints in invites and HINTS:
-// one address per IP first (public IPv4, private IPv4, Tailscale/carrier NAT, global IPv6, relayed), then the other transports for the same
+// one address per IP first (public IPv4, global IPv6, private IPv4, Tailscale/carrier NAT, relayed), then the other transports for the same
 // IPs. Loopback and link-local addresses are dropped when anything better exists, and the default subnets of virtual bridges
 // (Docker, libvirt, Podman) go last. Each hint repeats the 52-character peer ID, so a short, good list keeps invite links and
 // QR codes small.
@@ -282,6 +306,9 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 	score := func(a ma.Multiaddr) int {
 		if _, err := a.ValueForProtocol(ma.P_CIRCUIT); err == nil {
 			return 40
+		}
+		if _, err := a.ValueForProtocol(ma.P_ONION3); err == nil {
+			return 55 // reaches the node from anywhere, slowly: after the LAN and Tailscale, inside a 4-hint invite
 		}
 		ip, err := manet.ToIP(a)
 		if err != nil {
@@ -302,8 +329,8 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 			return 80
 		case ip.IsPrivate():
 			return 30
-		default:
-			return 50
+		default: // global IPv6: reachable across networks, often the only public address a phone or home has
+			return 75
 		}
 	}
 	type ranked struct {
@@ -323,7 +350,9 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 		}
 		_, qerr := a.ValueForProtocol(ma.P_QUIC_V1)
 		r.quic = qerr == nil
-		best = max(best, r.s)
+		if !IsOnion(a) { // an onion address alone keeps a loopback-only node's addresses (tests, testbed)
+			best = max(best, r.s)
+		}
 		rs = append(rs, r)
 	}
 	slices.SortStableFunc(rs, func(x, y ranked) int {
@@ -372,7 +401,7 @@ func AddrsFor(want peer.ID, hints []string) ([]ma.Multiaddr, error) {
 			return nil, fmt.Errorf("%w: hint is for another peer", ErrHint)
 		}
 		for _, a := range info.Addrs {
-			if c := a[0].Protocol().Code; c == ma.P_IP4 || c == ma.P_IP6 {
+			if c := a[0].Protocol().Code; c == ma.P_IP4 || c == ma.P_IP6 || c == ma.P_ONION3 {
 				out = append(out, a)
 			}
 		}

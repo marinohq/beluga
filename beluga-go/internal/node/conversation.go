@@ -12,7 +12,7 @@ import (
 // What the user does with a conversation on this device: nothing here goes on the wire but a read receipt.
 
 // ReadChat records that the user saw a conversation up to the message id ("" for all of it). Only this node's own
-// clients learn it (chat.read), unless the user turned read receipts on: then the contact gets a READ (spec §5.5).
+// clients learn it (chat.read), unless the user turned read receipts on: then the contact gets a READ (spec §5.6).
 func (n *Node) ReadChat(ctx context.Context, ref, id string) (map[string]any, error) {
 	c, err := n.find(ref)
 	if err != nil {
