@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
+	"fmt"
 	"net"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
+	"github.com/marinohq/beluga/beluga-go/internal/onion"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
@@ -225,5 +227,21 @@ func TestAddingKeptAndNeedsTor(t *testing.T) {
 	defer func() { _ = n.Close() }()
 	if p := n.Adding(); len(p) != 1 || p[0]["name"] != "carol" {
 		t.Fatalf("after restart: %v", p)
+	}
+}
+
+// onionWhy says why tor couldn't reach an inviter, with tor's own reason when it gave one, and never the address.
+func TestOnionWhy(t *testing.T) {
+	t.Parallel()
+	for err, want := range map[error]string{
+		p2p.ErrNoOnion: "tor is not running",
+		fmt.Errorf("dial: %w", context.DeadlineExceeded):      "timed out",
+		fmt.Errorf("dial: %w", &onion.SocksError{Code: 0xF2}): "published but nobody answers",
+		fmt.Errorf("dial: %w", &onion.SocksError{Code: 0xF0}): "isn't published",
+		errors.New("something else"):                          "tor could not reach it",
+	} {
+		if got := onionWhy(err); !strings.Contains(got, want) {
+			t.Errorf("%v: %q, want %q", err, got, want)
+		}
 	}
 }

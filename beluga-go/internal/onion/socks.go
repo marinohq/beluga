@@ -13,6 +13,48 @@ import (
 // ErrSocks is a SOCKS5 connection through tor that failed: tor couldn't reach the onion service, or answered wrong.
 var ErrSocks = errors.New("onion: socks")
 
+// SocksError is tor's refusal of a SOCKS5 connection, with its reply code. Tor started with ExtendedErrors (Start
+// does) says why an onion service couldn't be reached (codes 0xF0-0xF7, tor's socks-extensions.txt); without it,
+// nearly every failure is code 4. errors.Is(err, ErrSocks) holds for it.
+type SocksError struct{ Code byte }
+
+func (e *SocksError) Error() string {
+	return fmt.Sprintf("onion: socks: reply %#x (%s)", e.Code, e.Reason())
+}
+
+// Is makes a SocksError an ErrSocks.
+func (e *SocksError) Is(target error) bool { return target == ErrSocks }
+
+// Reason says in a few words why tor couldn't connect. It names no address, so it is safe to log and to show.
+func (e *SocksError) Reason() string {
+	switch e.Code {
+	case 0xF0:
+		return "its onion address isn't published: their Beluga isn't running Tor"
+	case 0xF1:
+		return "its onion address has a broken record"
+	case 0xF2:
+		return "its onion address is published but nobody answers there"
+	case 0xF3:
+		return "tor couldn't finish the connection"
+	case 0xF4, 0xF5:
+		return "the onion service wants a key Beluga doesn't use"
+	case 0xF6:
+		return "the onion address in the invite is broken"
+	case 0xF7:
+		return "it didn't answer in time"
+	case 1:
+		return "tor failed"
+	case 4:
+		return "tor found no way to it"
+	case 5:
+		return "it refused the connection"
+	case 6:
+		return "tor gave up waiting"
+	default:
+		return "tor refused"
+	}
+}
+
 // DialSocks connects to host:port (an onion address) through tor's SOCKS5 port at proxy (RFC 1928, no
 // authentication, the name resolved by tor). The returned connection carries the stream to the onion service.
 func DialSocks(ctx context.Context, proxy, host string, port int) (net.Conn, error) {
@@ -61,7 +103,10 @@ func handshake(conn net.Conn, host string, port int) error {
 		return fmt.Errorf("%w: %w", ErrSocks, err)
 	}
 	if head[0] != 5 || head[1] != 0 {
-		return fmt.Errorf("%w: reply %d", ErrSocks, head[1])
+		if head[0] != 5 {
+			return fmt.Errorf("%w: not SOCKS5", ErrSocks)
+		}
+		return &SocksError{Code: head[1]}
 	}
 	var skip int
 	switch head[3] {

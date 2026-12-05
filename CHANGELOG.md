@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   its address checks, so everyone who came in through Tor turned the connection down. That is the only way to reach
   a phone on mobile data. Desktop and Android.
 
+### Changed
+
+- **When a friend can't be reached through Tor, Beluga says why**: their Beluga isn't online, it's online but not
+  answering, the invite's address is broken, or a different Beluga answered. Before, every case read "tor could not
+  reach it".
+
 ## [0.1.0-alpha.6] - 2026-12-05
 
 ### Fixed

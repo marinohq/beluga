@@ -69,7 +69,7 @@ func Start(ctx context.Context, bin, dir string) (*Tor, error) {
 	_ = os.Remove(portFile)
 	args := []string{
 		"--DataDirectory", dir,
-		"--SocksPort", "127.0.0.1:auto",
+		"--SocksPort", "127.0.0.1:auto ExtendedErrors", // tor then says why an onion service wasn't reached
 		"--ControlPort", "127.0.0.1:auto",
 		"--ControlPortWriteToFile", portFile,
 		"--CookieAuthentication", "1",
