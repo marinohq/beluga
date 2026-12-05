@@ -2,12 +2,15 @@ package node
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/event"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
@@ -141,9 +144,8 @@ func (n *Node) serveOnion(ctx context.Context) error {
 	if err := n.store.SetOnionKey(ctx, svc.Key); err != nil {
 		return err
 	}
-	socks := tor.Socks()
 	n.onion.SetRoute(&p2p.OnionRoute{ID: svc.ID, Listener: l, Dial: func(ctx context.Context, id string, port int) (net.Conn, error) {
-		return onion.DialSocks(ctx, socks, id+".onion", port)
+		return onion.DialSocks(ctx, tor.Socks(), id+".onion", port)
 	}})
 	defer n.onion.SetRoute(nil)
 	addr, err := p2p.OnionAddr(svc.ID, p2p.OnionPort)
@@ -157,11 +159,163 @@ func (n *Node) serveOnion(ctx context.Context) error {
 	defer n.onionReady.Store(false)
 	slog.Info("reachable through tor") // never the address: it names this node
 	n.addrsChanged()
-	select {
-	case <-ctx.Done():
-	case <-tor.Done():
+	return n.watchOnion(ctx, onionWatch{
+		done:    tor.Done(),
+		moved:   n.netMoved(ctx),
+		every:   onionCheckEvery,
+		soon:    onionCheckSoon,
+		reach:   func(ctx context.Context) error { return reachSelf(ctx, tor.Socks(), svc.ID) },
+		renet:   tor.Renetwork,
+		publish: func(ctx context.Context) error { return republish(ctx, tor.Control(), svc, l.Addr().String()) },
+	})
+}
+
+// How often a running onion service checks that it can be reached, and how soon after a failed check or a network
+// change it looks again. One check is one connection through tor, about 2 s once tor has circuits.
+const (
+	onionCheckEvery = 5 * time.Minute
+	onionCheckSoon  = time.Minute
+	onionCheckDial  = 2 * time.Minute
+)
+
+// errOnionStale ends serveOnion so runOnion starts tor again: the onion service stayed unreachable after it was
+// published again.
+var errOnionStale = errors.New("node: onion service unreachable")
+
+// onionWatch is what watchOnion needs from a running tor, so a test can stand in for it.
+type onionWatch struct {
+	done        <-chan struct{} // tor ended
+	moved       <-chan struct{} // this device moved to another network
+	every, soon time.Duration
+	reach       func(context.Context) error // connect to this node's own onion service, as a contact would
+	renet       func(context.Context) error // tor drops its connections and builds new ones
+	publish     func(context.Context) error // the onion service again, same address, new introduction points
+}
+
+// watchOnion keeps this node's onion service reachable while tor runs. Tor can keep an onion service published
+// whose introduction circuits died (the carrier's NAT dropped them, or the phone changed networks), and then nobody
+// gets in until the app restarts. So: after a network change tor rebuilds its connections at once; every few
+// minutes the node reaches its own onion address; after two failures in a row it publishes the address again, and
+// after a third it returns errOnionStale, so tor starts over.
+func (n *Node) watchOnion(ctx context.Context, w onionWatch) error {
+	check := time.NewTimer(w.every)
+	defer check.Stop()
+	fails := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-w.done:
+			return nil
+		case <-w.moved:
+			slog.Debug("network changed: tor builds new connections")
+			if err := w.renet(ctx); err != nil {
+				slog.Debug("tor renetwork", "err", err)
+			}
+			check.Reset(w.soon)
+		case <-check.C:
+			rctx, cancel := context.WithTimeout(ctx, onionCheckDial)
+			err := w.reach(rctx)
+			cancel()
+			switch {
+			case ctx.Err() != nil:
+				return nil
+			case err == nil:
+				fails = 0
+				check.Reset(w.every)
+				continue
+			}
+			fails++
+			slog.Info("own onion address not reachable", "why", onionWhy(err), "times", fails)
+			switch fails {
+			case 1:
+			case 2:
+				if err := w.publish(ctx); err != nil {
+					slog.Debug("publish the onion service again", "err", err)
+				}
+			default:
+				return errOnionStale
+			}
+			check.Reset(w.soon)
+		}
 	}
-	return nil
+}
+
+// reachSelf connects to this node's own onion service through tor, the way a contact would, and hangs up.
+func reachSelf(ctx context.Context, socks, id string) error {
+	c, err := onion.DialSocks(ctx, socks, id+".onion", p2p.OnionPort)
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// republish takes the onion service down and publishes it again under the same key: tor picks new introduction
+// points and uploads a new descriptor. The address stays the same, so invites and contacts' hints keep working.
+func republish(ctx context.Context, c *onion.Control, svc onion.Service, target string) error {
+	if err := c.DelOnion(ctx, svc.ID); err != nil {
+		return err
+	}
+	_, err := c.AddOnion(ctx, svc.Key, p2p.OnionPort, target)
+	return err
+}
+
+// netMoved signals when this device's addresses change: its interfaces, or the ones the app passes in
+// (SetLocalIPs, as Android doesn't let Go list them). It looks when libp2p reports new addresses or the app passes
+// new ones, and every onionCheck otherwise.
+func (n *Node) netMoved(ctx context.Context) <-chan struct{} {
+	out := make(chan struct{}, 1)
+	var libp2pMoved <-chan any
+	sub, err := n.host.EventBus().Subscribe(new(event.EvtLocalAddressesUpdated))
+	if err == nil {
+		libp2pMoved = sub.Out()
+	}
+	go func() {
+		if sub != nil {
+			defer func() { _ = sub.Close() }()
+		}
+		look := time.NewTicker(onionCheck)
+		defer look.Stop()
+		where := n.netKey()
+		const none = "|" // no address known yet: a phone's app passes them in just after the node starts
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-libp2pMoved:
+				if !ok {
+					libp2pMoved = nil
+					continue
+				}
+			case <-n.localIPsMoved:
+			case <-look.C:
+			}
+			if now := n.netKey(); now != where {
+				was := where
+				where = now
+				if was == none {
+					continue // the first addresses, not a move
+				}
+				select {
+				case out <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return out
+}
+
+// netKey names this device's current addresses: interfaces Go can list, and the ones the app passed in.
+func (n *Node) netKey() string {
+	n.mu.Lock()
+	ips := make([]string, 0, len(n.localIPs))
+	for _, ip := range n.localIPs {
+		ips = append(ips, ip.String())
+	}
+	n.mu.Unlock()
+	slices.Sort(ips)
+	return ownAddrs() + "|" + strings.Join(ips, " ")
 }
 
 // addrsChanged sends this node's new addresses to every contact connected now.

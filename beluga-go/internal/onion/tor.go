@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,7 +56,8 @@ func checkExe(p string) (string, error) {
 type Tor struct {
 	cmd   *exec.Cmd
 	ctrl  *Control
-	socks string
+	mu    sync.Mutex
+	socks string // guarded by mu; tor moves an "auto" port whenever its configuration changes (Renetwork)
 	done  chan struct{}
 }
 
@@ -77,6 +79,9 @@ func Start(ctx context.Context, bin, dir string) (*Tor, error) {
 		"--__OwningControllerProcess", strconv.Itoa(os.Getpid()),
 		"--ClientOnly", "1", // never a relay for strangers
 		"--AvoidDiskWrites", "1",
+		// A carrier's NAT forgets a connection idle for a few minutes without telling either side; tor's default
+		// keepalive (5 minutes) lets the onion service's circuits die that way. A cell a minute costs a few bytes.
+		"--KeepalivePeriod", "60",
 		"--Log", "err stderr",
 	}
 	// Not ended with ctx, which only bounds the start: tor ends with the control connection (Stop).
@@ -123,11 +128,9 @@ func (t *Tor) attach(ctx context.Context, portFile, cookie string) error {
 	if _, err := ctrl.Do(ctx, "RESETCONF __OwningControllerProcess"); err != nil {
 		return err
 	}
-	socks, err := ctrl.GetInfo(ctx, "net/listeners/socks")
-	if err != nil {
+	if err := t.readSocks(ctx); err != nil {
 		return err
 	}
-	t.socks = strings.Fields(socks)[0]
 	for {
 		phase, err := ctrl.GetInfo(ctx, "status/bootstrap-phase")
 		if err != nil {
@@ -144,8 +147,37 @@ func (t *Tor) attach(ctx context.Context, portFile, cookie string) error {
 	}
 }
 
-// Socks is the address of tor's SOCKS port (127.0.0.1:<port>).
-func (t *Tor) Socks() string { return t.socks }
+// readSocks asks tor where its SOCKS port is now.
+func (t *Tor) readSocks(ctx context.Context) error {
+	socks, err := t.ctrl.GetInfo(ctx, "net/listeners/socks")
+	if err != nil {
+		return err
+	}
+	f := strings.Fields(socks)
+	if len(f) == 0 {
+		return fmt.Errorf("%w: no SOCKS port", ErrControl)
+	}
+	t.mu.Lock()
+	t.socks = f[0]
+	t.mu.Unlock()
+	return nil
+}
+
+// Socks is the address of tor's SOCKS port (127.0.0.1:<port>). It can change (Renetwork): ask for each connection.
+func (t *Tor) Socks() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.socks
+}
+
+// Renetwork makes tor drop every connection and build new ones (Control.Renetwork). Tor opens its SOCKS port again
+// on another port when its configuration changes, so Socks says where it is afterwards.
+func (t *Tor) Renetwork(ctx context.Context) error {
+	if err := t.ctrl.Renetwork(ctx); err != nil {
+		return err
+	}
+	return t.readSocks(ctx)
+}
 
 // Control is the authenticated control connection.
 func (t *Tor) Control() *Control { return t.ctrl }

@@ -160,19 +160,20 @@ func (m Message) Public() map[string]any {
 
 // Node is a running Beluga peer.
 type Node struct {
-	onion      *p2p.Onion    // the Tor transport, nil without a tor program
-	onionDone  chan struct{} // closed when runOnion has stopped tor
-	onionWake  chan struct{} // starts a sleeping tor at once (an invite is being made)
-	onionReady atomic.Bool   // the onion address is listening: it is in Hints
-	inviting   atomic.Int32  // invites waiting for the onion address
-	addingWake chan struct{} // runAdding looks at the invites it keeps at once (one was added)
-	cfg        Config
-	id         *identity.Identity
-	host       host.Host
-	store      *store.Store
-	share      *filex.ShareConfig
-	events     broker
-	lock       io.Closer // holds the data folder; released by Close
+	onion         *p2p.Onion    // the Tor transport, nil without a tor program
+	onionDone     chan struct{} // closed when runOnion has stopped tor
+	onionWake     chan struct{} // starts a sleeping tor at once (an invite is being made)
+	localIPsMoved chan struct{} // SetLocalIPs got new addresses (the onion watch looks at once)
+	onionReady    atomic.Bool   // the onion address is listening: it is in Hints
+	inviting      atomic.Int32  // invites waiting for the onion address
+	addingWake    chan struct{} // runAdding looks at the invites it keeps at once (one was added)
+	cfg           Config
+	id            *identity.Identity
+	host          host.Host
+	store         *store.Store
+	share         *filex.ShareConfig
+	events        broker
+	lock          io.Closer // holds the data folder; released by Close
 
 	mu              sync.Mutex
 	out             outbox                // guarded by mu (its channel needs no lock)
@@ -302,6 +303,7 @@ func New(cfg Config) (n *Node, err error) {
 	n.life, n.stop = life, stop
 	if onionT != nil {
 		n.onion, n.onionDone, n.onionWake = onionT, make(chan struct{}), make(chan struct{}, 1)
+		n.localIPsMoved = make(chan struct{}, 1)
 		go n.runOnion(n.life)
 	}
 	go n.runRelays(n.life)
@@ -457,6 +459,10 @@ func (n *Node) SetLocalIPs(ips []net.IP) {
 	n.mu.Unlock()
 	if !same {
 		n.addrsChanged()
+		select {
+		case n.localIPsMoved <- struct{}{}:
+		default:
+		}
 	}
 }
 
