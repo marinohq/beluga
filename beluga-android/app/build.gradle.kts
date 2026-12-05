@@ -12,7 +12,7 @@ android {
         applicationId = "io.github.marinohq.Beluga"
         minSdk = 26
         targetSdk = 36
-        // The release workflow passes both (-PversionName=0.1.0-alpha.2 -PversionCode=<run number>); a local build is a dev one.
+        // The release workflow passes both (-PversionName=0.1.0-alpha.2 -PversionCode=<run number + 100>); a local build is a dev one.
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = findProperty("versionName") as String? ?: "0.1.0-dev"
     }
