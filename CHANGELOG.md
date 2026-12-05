@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **A friend can reach you through Tor.** Your onion address answered under a throwaway key that libp2p makes for
+  its address checks, so everyone who came in through Tor turned the connection down. That is the only way to reach
+  a phone on mobile data. Desktop and Android.
+
 ## [0.1.0-alpha.6] - 2026-12-05
 
 ### Fixed
