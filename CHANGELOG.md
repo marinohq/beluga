@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] - 2026-12-05
+
+The v0.1.0-alpha.4 release run failed (the Windows installer) and published nothing; this version carries everything
+listed under 0.1.0-alpha.4 and 0.1.0-alpha.3.
+
+### Fixed
+
+- **The Windows installer builds,** with Tor inside it.
+
 ## [0.1.0-alpha.4] - 2026-12-05
 
 The v0.1.0-alpha.3 release run failed (the Linux AppImage) and published nothing; this version carries everything
