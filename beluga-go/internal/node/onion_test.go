@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -179,5 +180,97 @@ func TestOnionInviteWakesTorLive(t *testing.T) {
 	}
 	if !slices.ContainsFunc(inv.Hints, func(h string) bool { return strings.HasPrefix(h, "/onion3/") }) {
 		t.Fatalf("no onion address in %v", inv.Hints)
+	}
+}
+
+// fakeWatch counts what watchOnion asked of tor; reach answers from fails (true: unreachable) in turn, then ok.
+type fakeWatch struct {
+	mu                    sync.Mutex
+	fails                 []bool
+	reaches, renets, pubs int
+}
+
+func (f *fakeWatch) watch(done, moved chan struct{}) onionWatch {
+	return onionWatch{
+		done: done, moved: moved, every: 20 * time.Millisecond, soon: 5 * time.Millisecond,
+		reach: func(context.Context) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.reaches++
+			if len(f.fails) > 0 {
+				fail := f.fails[0]
+				f.fails = f.fails[1:]
+				if fail {
+					return errors.New("unreachable")
+				}
+			}
+			return nil
+		},
+		renet:   func(context.Context) error { f.mu.Lock(); f.renets++; f.mu.Unlock(); return nil },
+		publish: func(context.Context) error { f.mu.Lock(); f.pubs++; f.mu.Unlock(); return nil },
+	}
+}
+
+func (f *fakeWatch) counts() (int, int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reaches, f.renets, f.pubs
+}
+
+// An onion service nobody can reach is published again after two failed checks, and tor starts over after a third.
+func TestWatchOnionGivesUp(t *testing.T) {
+	t.Parallel()
+	f := &fakeWatch{fails: []bool{true, true, true}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := (&Node{}).watchOnion(ctx, f.watch(make(chan struct{}), make(chan struct{}))); !errors.Is(err, errOnionStale) {
+		t.Fatalf("err %v", err)
+	}
+	if r, _, p := f.counts(); r != 3 || p != 1 {
+		t.Fatalf("reaches %d, published again %d times", r, p)
+	}
+}
+
+// Published again, the service answers: the node keeps it, and a later failure starts the count from zero.
+func TestWatchOnionRecovers(t *testing.T) {
+	t.Parallel()
+	f := &fakeWatch{fails: []bool{true, true, false, true, false}}
+	done := make(chan struct{})
+	ended := make(chan error, 1)
+	go func() { ended <- (&Node{}).watchOnion(context.Background(), f.watch(done, make(chan struct{}))) }()
+	for r, _, _ := f.counts(); r < 7; r, _, _ = f.counts() {
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(done) // tor ended
+	if err := <-ended; err != nil {
+		t.Fatalf("err %v", err)
+	}
+	if _, _, p := f.counts(); p != 1 {
+		t.Fatalf("published again %d times", p)
+	}
+}
+
+// After a network change, tor rebuilds its connections at once and the service is checked soon after.
+func TestWatchOnionNetworkMoved(t *testing.T) {
+	t.Parallel()
+	f := &fakeWatch{}
+	w := f.watch(make(chan struct{}), make(chan struct{}, 1))
+	w.every = time.Hour
+	moved := make(chan struct{}, 1)
+	w.moved = moved
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- (&Node{}).watchOnion(ctx, w) }()
+	moved <- struct{}{}
+	deadline := time.Now().Add(5 * time.Second)
+	for r, n, _ := f.counts(); r < 1 || n < 1; r, n, _ = f.counts() {
+		if time.Now().After(deadline) {
+			t.Fatalf("reaches %d, renetworks %d", r, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-ended; err != nil {
+		t.Fatalf("err %v", err)
 	}
 }

@@ -53,6 +53,8 @@ func fakeControl(t *testing.T, cookie []byte) string {
 				reply = "250-ServiceID=" + id56 + "\r\n250-PrivateKey=ED25519-V3:c2VjcmV0\r\n250 OK\r\n"
 			case strings.HasPrefix(cmd, "ADD_ONION ED25519-V3:c2VjcmV0 "):
 				reply = "250-ServiceID=" + id56 + "\r\n250 OK\r\n"
+			case cmd == "DEL_ONION "+id56, cmd == "SETCONF DisableNetwork=1", cmd == "SETCONF DisableNetwork=0":
+				reply = "250 OK\r\n"
 			}
 			if _, err := io.WriteString(c, reply); err != nil {
 				return
@@ -96,6 +98,15 @@ func TestControl(t *testing.T) {
 	again, err := c.AddOnion(ctx, svc.Key, 7401, "127.0.0.1:5555")
 	if err != nil || again.ID != id56 || again.Key != svc.Key {
 		t.Fatalf("same key %+v %v", again, err)
+	}
+	if err := c.DelOnion(ctx, svc.ID); err != nil {
+		t.Fatalf("del: %v", err)
+	}
+	if err := c.DelOnion(ctx, "x\r\nSIGNAL HALT"); !errors.Is(err, ErrControl) {
+		t.Fatalf("a bad ID was sent: %v", err)
+	}
+	if err := c.Renetwork(ctx); err != nil {
+		t.Fatalf("renetwork: %v", err)
 	}
 	if _, err := c.AddOnion(ctx, "ED25519-V3:x Port=1,evil", 7401, "127.0.0.1:1"); !errors.Is(err, ErrControl) {
 		t.Fatalf("a key that adds words was sent: %v", err)
@@ -239,8 +250,11 @@ func TestLiveTor(t *testing.T) {
 	}
 	var c net.Conn
 	for c == nil { // the descriptor may take a few seconds to reach the directories
-		if c, err = DialSocks(ctx, b.Socks(), svc.ID+".onion", 7401); err != nil && ctx.Err() != nil {
-			t.Fatal(err)
+		if c, err = DialSocks(ctx, b.Socks(), svc.ID+".onion", 7401); err != nil {
+			if ctx.Err() != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(2 * time.Second) // tor answers at once while it has no descriptor: don't spin
 		}
 	}
 	defer func() { _ = c.Close() }()
@@ -250,6 +264,33 @@ func TestLiveTor(t *testing.T) {
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "ping" {
 		t.Fatalf("%q %v", buf, err)
+	}
+	// After a network change: both tors drop their connections and build new ones; the service is published again
+	// under the same key, and it is reached through b's SOCKS port wherever tor put it now, and from a itself.
+	if err := a.Renetwork(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Renetwork(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Control().DelOnion(ctx, svc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Control().AddOnion(ctx, svc.Key, 7401, l.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	for name, via := range map[string]*Tor{"b": b, "a": a} {
+		var c2 net.Conn
+		for c2 == nil {
+			if c2, err = DialSocks(ctx, via.Socks(), svc.ID+".onion", 7401); err != nil {
+				t.Logf("via %s: %v", name, err)
+				if ctx.Err() != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+		_ = c2.Close()
 	}
 }
 

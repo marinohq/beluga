@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Your onion address recovers by itself.** After a phone changes networks, or its carrier quietly drops an idle
+  connection, Tor could keep the address published while nobody got through, until the app restarted. Tor now
+  rebuilds its connections when the network changes, keeps them alive with a small keepalive every minute, and
+  Beluga checks every few minutes that it can reach its own address. When it can't, Beluga publishes the address
+  again (it stays the same) and, if that doesn't help, starts Tor over.
 - **A friend can reach you through Tor.** Your onion address answered under a throwaway key that libp2p makes for
   its address checks, so everyone who came in through Tor turned the connection down. That is the only way to reach
   a phone on mobile data. Desktop and Android.

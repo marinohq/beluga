@@ -164,6 +164,25 @@ func (c *Control) AddOnion(ctx context.Context, key string, port int, target str
 	return s, nil
 }
 
+// DelOnion takes down the onion service id that this control connection published (AddOnion).
+func (c *Control) DelOnion(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("%w: bad service ID", ErrControl)
+	}
+	_, err := c.Do(ctx, "DEL_ONION "+id)
+	return err
+}
+
+// Renetwork makes tor drop every connection and build new ones: after the device moved to another network, the old
+// ones can look alive for minutes while they carry nothing, an onion service's introduction circuits included.
+func (c *Control) Renetwork(ctx context.Context) error {
+	if _, err := c.Do(ctx, "SETCONF DisableNetwork=1"); err != nil {
+		return err
+	}
+	_, err := c.Do(ctx, "SETCONF DisableNetwork=0")
+	return err
+}
+
 // ValidID reports whether id has the shape of a v3 onion address (56 base32 characters, lowercase).
 func ValidID(id string) bool {
 	if len(id) != 56 {
