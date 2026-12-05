@@ -5,6 +5,11 @@
 #   beluga-go/desktop/build/windows/installer.sh <beluga-desktop.exe> <output setup.exe> [version] [tor dir]
 set -eu
 exe=$1 out=$2 version=${3:-0.0.1} tor=${4:-}
+# Git Bash is handed Windows paths too (D:\a\...): made POSIX first, so the checks below know an absolute one.
+if command -v cygpath >/dev/null 2>&1; then
+	exe=$(cygpath -u "$exe") out=$(cygpath -u "$out")
+	if [ -n "$tor" ]; then tor=$(cygpath -u "$tor"); fi
+fi
 case $exe in /*) ;; *) exe=$PWD/$exe ;; esac
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 case $tor in /* | '') ;; *) tor=$PWD/$tor ;; esac
