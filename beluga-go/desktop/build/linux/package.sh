@@ -41,7 +41,11 @@ appimage() {
   mkdir -p "$work/beluga-desktop-x86_64.AppDir/usr/lib/beluga"
   cp -R bin/tor "$work/beluga-desktop-x86_64.AppDir/usr/lib/beluga/"
   out="beluga-desktop-$VERSION-linux-amd64.AppImage"
-  (cd "$work" && NO_STRIP=1 OUTPUT="$out" "$tool" --appimage-extract-and-run --appdir beluga-desktop-x86_64.AppDir --output appimage)
+  # linuxdeploy checks every program in the folder, tor too, whose libraries sit beside it (found through
+  # LD_LIBRARY_PATH when the node starts it): without the same path here, it stops at libevent on a system without it.
+  tor_libs="$work/beluga-desktop-x86_64.AppDir/usr/lib/beluga/tor"
+  (cd "$work" && LD_LIBRARY_PATH="$tor_libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" NO_STRIP=1 OUTPUT="$out" \
+    "$tool" --appimage-extract-and-run --appdir beluga-desktop-x86_64.AppDir --output appimage)
   mv -f "$work/$out" "dist/$out"
 }
 
