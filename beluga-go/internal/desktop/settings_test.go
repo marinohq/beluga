@@ -162,6 +162,7 @@ func TestEverySettingCanBeSetAlone(t *testing.T) {
 	want := Settings{
 		Theme: "dark", LightTheme: "catppuccin-latte", DarkTheme: "nord", Accent: "deep", ReduceMotion: true, Wallpaper: "waves",
 		Bubbles: "soft", TextSize: "large", Compact: true, Onboarded: true, BackupNudged: true, RecoveryPending: true,
+		UpdatesOff: true, UpdateDismissed: "0.1.0-alpha.7",
 	}
 	fresh := Settings{}.normalize()
 	typ := reflect.TypeFor[Settings]()
@@ -184,7 +185,7 @@ func TestEverySettingCanBeSetAlone(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", key, got, expect)
 		}
 	}
-	if n != 12 {
+	if n != 14 {
 		t.Fatalf("%d settings tested", n)
 	}
 }

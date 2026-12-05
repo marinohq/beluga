@@ -19,6 +19,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
+	"github.com/marinohq/beluga/beluga-go/internal/update"
 )
 
 // MaxLine is the longest accepted JSON-RPC line (spec/local-api.md).
@@ -100,6 +101,7 @@ type Node interface {
 	ShareList(ctx context.Context, ref, path string, offset uint64) (map[string]any, error)
 	ShareGet(ctx context.Context, ref, path string) (map[string]any, error)
 	Subscribe() (<-chan node.Event, func())
+	CheckUpdate(ctx context.Context) (update.Result, error)
 }
 
 type contact = map[string]any
@@ -110,6 +112,9 @@ func Adapt(n *node.Node) Node { return adapter{n} }
 type adapter struct{ n *node.Node }
 
 func (a adapter) Info() map[string]any { return a.n.Info() }
+func (a adapter) CheckUpdate(ctx context.Context) (update.Result, error) {
+	return a.n.CheckUpdate(ctx)
+}
 func (a adapter) CreateInvite(ttl time.Duration, maxHints int) (string, error) {
 	return a.n.CreateInviteN(ttl, maxHints)
 }
@@ -525,6 +530,12 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 	switch method {
 	case "node.info":
 		return s.n.Info(), nil
+	case "update.check":
+		res, err := s.n.CheckUpdate(ctx)
+		if err != nil {
+			return nil, &Error{CodeNode, "couldn't check for updates: no connection to GitHub"}
+		}
+		return res, nil
 	case "invite.create":
 		ttl := 86400
 		if p.TTL != nil {

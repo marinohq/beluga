@@ -29,6 +29,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/daemon"
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
 	"github.com/marinohq/beluga/beluga-go/internal/theme"
+	"github.com/marinohq/beluga/beluga-go/internal/update"
 )
 
 //go:embed all:frontend/dist
@@ -358,6 +359,19 @@ func (b *Beluga) Edit(short, id, text string) (client.Message, error) {
 func (b *Beluga) DeleteForBoth(short, id string) (client.Message, error) {
 	return b.svc.DeleteForBoth(short, id)
 }
+
+// CheckUpdate says whether a newer Beluga is out, with what changed (update.check).
+func (b *Beluga) CheckUpdate() (update.Result, error) { return b.svc.CheckUpdate() }
+
+// OpenRelease opens one of this project's release pages or files in the browser; any other address is refused.
+func (b *Beluga) OpenRelease(url string) error {
+	u := desktop.ReleaseURL(url)
+	if u == "" {
+		return errors.New("not a Beluga release")
+	}
+	return b.app.Browser.OpenURL(u)
+}
+
 func (b *Beluga) Receipts() (desktop.Receipts, error)           { return b.svc.Receipts() }
 func (b *Beluga) SetReceipts(on bool) (desktop.Receipts, error) { return b.svc.SetReceipts(on) }
 

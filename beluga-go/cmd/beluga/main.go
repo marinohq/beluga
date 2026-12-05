@@ -21,6 +21,7 @@ const usage = `usage: beluga [--data DIR] [--json] <command> [args]
 
 commands:
   version                 print version
+  update                  check whether a newer Beluga is out, and show what changed in it
   info [--verbose]        show your name and Beluga ID (--verbose: keys and addresses)
   name [NAME]             show or set the name your new contacts see ("" clears it)
   invite [--ttl SECONDS]  create a one-time invite link
@@ -209,6 +210,27 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 			}
 		}
 		return args[0], params, func(r map[string]any, _ *names) { printJSON(r) }, nil
+	case "update":
+		return "update.check", nil, func(r map[string]any, _ *names) {
+			cur, _ := r["current"].(string)
+			latest, _ := r["latest"].(string)
+			newer, _ := r["newer"].(bool)
+			switch {
+			case latest == "":
+				fmt.Println("no release found")
+			case newer:
+				fmt.Printf("Beluga %s is out (you have %s)\n", latest, cur)
+				if notes, _ := r["notes"].(string); notes != "" {
+					fmt.Printf("\n%s\n\n", notes)
+				}
+				url, _ := r["url"].(string)
+				fmt.Println("get it:", url)
+			case cur == "dev" || cur == "":
+				fmt.Printf("this is a development build; the latest release is %s\n", latest)
+			default:
+				fmt.Printf("Beluga %s is the latest\n", cur)
+			}
+		}, nil
 	case "info":
 		fs := flag.NewFlagSet("info", flag.ContinueOnError)
 		verbose := fs.Bool("verbose", false, "also show keys and addresses")

@@ -18,6 +18,8 @@ export interface Settings {
   custom: CustomTheme[]; // the user's own themes; never trusted, see customThemes()
   backup_nudged: boolean; // the recovery-file reminder was answered: never again
   recovery_pending: boolean; // a recovery file was saved, its code not confirmed as written down (never the code itself)
+  updates_off: boolean; // no daily check for a newer Beluga
+  update_dismissed: string; // the newest version answered "Not now": not shown again, a later one is
 }
 
 export const defaults: Settings = {
@@ -35,6 +37,8 @@ export const defaults: Settings = {
   custom: [],
   backup_nudged: false,
   recovery_pending: false,
+  updates_off: false,
+  update_dismissed: "",
 };
 
 export interface Nearby {

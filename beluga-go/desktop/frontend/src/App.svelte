@@ -35,6 +35,8 @@
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Change, type Settings } from "./lib/settings";
   import BackupNudge from "./lib/BackupNudge.svelte";
+  import UpdateNotice from "./lib/UpdateNotice.svelte";
+  import { showUpdate, updateEvery, type Update } from "./lib/update";
   import ProtectDialog from "./lib/ProtectDialog.svelte";
   import ProtectionNotice from "./lib/ProtectionNotice.svelte";
   import RecoveryCode from "./lib/RecoveryCode.svelte";
@@ -85,6 +87,19 @@
   const asked = $derived(!!st.selected && transfersFor(st, st.selected).some((t) => t.status === "offered"));
   const nudge = $derived(!reminder && showBackupNudge(protection, st.contacts.length, settings.backup_nudged, protectionActions) && !asked);
   const notice = $derived((flow.step === "working" && flow.watchers === 0) || flow.unseen);
+  let update: Update | null = $state(null);
+  const updating = $derived(ready && showUpdate(update, settings));
+
+  // Asks the node whether a newer Beluga is out: at start and once a day, unless Settings turned it off. A failed
+  // check (no network) says nothing; the next one tries again.
+  async function checkUpdate() {
+    if (settings.updates_off) return;
+    try {
+      update = await node.checkUpdate();
+    } catch {
+      // offline: try again tomorrow
+    }
+  }
 
   async function change(c: Change) {
     try {
@@ -205,8 +220,13 @@
     };
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
-    load().finally(() => (ready = true));
+    load().finally(() => {
+      ready = true;
+      void checkUpdate();
+    });
+    const daily = setInterval(() => void checkUpdate(), updateEvery);
     return () => {
+      clearInterval(daily);
       off();
       darkQuery.removeEventListener("change", scheme);
       window.removeEventListener("focus", back);
@@ -386,6 +406,12 @@
       />
     {:else if nudge}
       <BackupNudge busy={flow.busy} onsave={() => flow.recovery()} ondismiss={() => change({ backup_nudged: true })} />
+    {:else if updating && update}
+      <UpdateNotice
+        {update}
+        onget={() => update && node.openRelease(update.url).catch((e) => (error = String(e)))}
+        ondismiss={() => update && change({ update_dismissed: update.latest })}
+      />
     {/if}
     {#if current}
       <Conversation

@@ -5,6 +5,7 @@ import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent, Page, Pending } from "./chat";
 import { readProtection, type ProtectionActions, type ProtectResult, type UnlockResult } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
+import type { Update } from "./update";
 
 export interface Info {
   name: string;
@@ -31,6 +32,10 @@ export const react = (short: string, id: string, emoji: string): Promise<Message
 export const edit = (short: string, id: string, text: string): Promise<Message> => Beluga.Edit(short, id, text);
 export const deleteForBoth = (short: string, id: string): Promise<Message> => Beluga.DeleteForBoth(short, id);
 export const deleteHere = (short: string, id: string): Promise<void> => Beluga.DeleteMessage(short, id);
+/** Whether a newer Beluga is out (the node asks GitHub, through Tor when it runs). */
+export const checkUpdate = (): Promise<Update> => Beluga.CheckUpdate() as Promise<Update>;
+/** Opens a release page or file in the browser; the Go side refuses any other address. */
+export const openRelease = (url: string): Promise<void> => Beluga.OpenRelease(url);
 export const receipts = (): Promise<{ on: boolean }> => Beluga.Receipts();
 export const setReceipts = (on: boolean): Promise<{ on: boolean }> => Beluga.SetReceipts(on);
 

@@ -22,6 +22,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 | Devices on the same local network | That a Beluga node is running at your IP, its port, and roughly how many contacts you have (8, 16, 32 or 64 or more) | Your Beluga key or any ID that stays the same between announcements, your name, who you talk to, or what you send. Only your contacts recognise your announcements |
 | Bluetooth devices in range (only while nearby mode is on) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
 | Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
+| GitHub (once a day, when the desktop or Android app checks for a newer version; off in Settings; the terminal asks only on `beluga update`) | That someone fetched the public list of Beluga releases, and through which Tor exit (or, when Tor can't reach GitHub, your IP address) | Who you are, your Beluga key, your contacts, which version you run. The request carries no cookie or identifier, and nothing is installed without you |
 | The Beluga developer | Nothing | Everything. There is nothing to see |
 
 ## How it works, briefly
