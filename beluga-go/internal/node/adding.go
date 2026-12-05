@@ -8,10 +8,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/sec"
 	ma "github.com/multiformats/go-multiaddr"
 
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
+	"github.com/marinohq/beluga/beluga-go/internal/onion"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 )
@@ -241,7 +243,12 @@ func (n *Node) openInvite(ctx context.Context, inv *invite.Invite, patient bool)
 		slog.Info("adding a contact: the inviter's onion service did not answer", "why", onionWhy(err))
 		return nil, errUnreachable
 	}
-	return n.open(ctx, inv.Pub, inv.Hints, p2p.ProtoContact)
+	s, err := n.open(ctx, inv.Pub, inv.Hints, p2p.ProtoContact)
+	if errors.As(err, new(sec.ErrPeerIDMismatch)) {
+		// Tor reached the onion service, and a different key answered: not the Beluga that made the invite.
+		slog.Info("adding a contact: the inviter's onion address answered as a different Beluga")
+	}
+	return s, err
 }
 
 func isOnionHint(h string) bool {
@@ -258,9 +265,11 @@ func onionWhy(err error) string {
 		return "timed out"
 	case errors.Is(err, context.Canceled):
 		return "cancelled"
-	default:
-		return "tor could not reach it"
 	}
+	if se := (*onion.SocksError)(nil); errors.As(err, &se) {
+		return se.Reason()
+	}
+	return "tor could not reach it"
 }
 
 // awaitOnion wakes this node's tor and waits up to d for its route.

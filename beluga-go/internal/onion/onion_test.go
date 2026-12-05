@@ -119,8 +119,8 @@ func TestControlWrongCookie(t *testing.T) {
 	}
 }
 
-// fakeSocks accepts one SOCKS5 CONNECT to want:port and then echoes, or refuses anything else (reply 4: host
-// unreachable, what tor says for an onion service it can't reach).
+// fakeSocks accepts one SOCKS5 CONNECT to want:port and then echoes, or refuses anything else (reply 0xF2:
+// introduction failed, what tor with ExtendedErrors says for an onion service nobody answers at).
 func fakeSocks(t *testing.T, want string, port int) string {
 	t.Helper()
 	var lc net.ListenConfig
@@ -152,7 +152,7 @@ func fakeSocks(t *testing.T, want string, port int) string {
 				}
 				name, p := string(host[:len(host)-2]), int(binary.BigEndian.Uint16(host[len(host)-2:]))
 				if name != want || p != port {
-					_, _ = c.Write([]byte{5, 4, 0, 1, 0, 0, 0, 0, 0, 0})
+					_, _ = c.Write([]byte{5, 0xF2, 0, 1, 0, 0, 0, 0, 0, 0})
 					return
 				}
 				_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
@@ -180,7 +180,9 @@ func TestDialSocks(t *testing.T) {
 		t.Fatalf("%q %v", b, err)
 	}
 	_ = c.Close()
-	if _, err := DialSocks(ctx, proxy, strings.Repeat("b", 56)+".onion", 7401); !errors.Is(err, ErrSocks) {
+	_, err = DialSocks(ctx, proxy, strings.Repeat("b", 56)+".onion", 7401)
+	var se *SocksError
+	if !errors.Is(err, ErrSocks) || !errors.As(err, &se) || se.Code != 0xF2 || !strings.Contains(se.Reason(), "nobody answers") {
 		t.Fatalf("unreachable: %v", err)
 	}
 	if _, err := DialSocks(ctx, proxy, "", 7401); !errors.Is(err, ErrSocks) {
