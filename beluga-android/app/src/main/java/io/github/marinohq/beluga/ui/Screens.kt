@@ -106,6 +106,7 @@ import io.github.marinohq.beluga.core.Message
 import io.github.marinohq.beluga.core.Progress
 import io.github.marinohq.beluga.core.QUICK_REACTIONS
 import io.github.marinohq.beluga.core.Safety
+import io.github.marinohq.beluga.core.UpdateRules
 import io.github.marinohq.beluga.core.actionsFor
 import io.github.marinohq.beluga.core.quoteOf
 import io.github.marinohq.beluga.core.stateLabel
@@ -284,6 +285,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
             Secondary("Invite", { go(Screen.Invite) }, Modifier.weight(1f))
             Secondary("Add contact", { go(Screen.Add()) }, Modifier.weight(1f))
         }
+        UpdateNotice(beluga)
         if (st.contacts.isEmpty() && st.pending.isEmpty()) {
             EmptyState(R.drawable.belu_sleeping, "No contacts yet", "You add people with an invite link: send yours, or use one a friend sent you.") {
                 Primary("Invite a friend", { go(Screen.Invite) })
@@ -939,11 +941,51 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
                 scope.launch { receipts = runCatching { beluga.setReceipts(on) }.getOrDefault(receipts) }
             }
             Text("Off: nobody learns when you read their messages, and you don't see when they read yours. They work only between two people who both turn them on.", style = Type.caption, color = r.muted)
+            val up by beluga.updates.prefs.collectAsStateWithLifecycle()
+            Toggle("Tell me when a new Beluga is out", !up.off) { on ->
+                beluga.updates.set(up.copy(off = !on))
+                if (on) scope.launch { beluga.checkUpdate() }
+            }
+            Text("Once a day Beluga asks GitHub for its newest version, through Tor when it can, and sends nothing about you. Nothing is installed without you.", style = Type.caption, color = r.muted)
             HorizontalDivider(color = r.line)
             Text("Nearby", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Text("Nearby (Bluetooth) is coming to Android later: Android doesn't let apps share their Bluetooth address, so it needs a protocol change first.", style = Type.caption, color = r.muted)
             HorizontalDivider(color = r.line)
             Text("Your ID: ${st.short}", style = Type.caption, color = r.muted)
+        }
+    }
+}
+
+/** "A newer Beluga is out": what changed, and the APK for this phone. Android installs it only over the same signer. */
+@Composable
+private fun UpdateNotice(beluga: Beluga) {
+    val r = LocalRoles.current
+    val u by beluga.update.collectAsStateWithLifecycle()
+    val prefs by beluga.updates.prefs.collectAsStateWithLifecycle()
+    val info = u ?: return
+    if (!UpdateRules.show(info, prefs)) return
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val lines = remember(info.notes) { UpdateRules.noteLines(info.notes) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Space.s3).background(r.panel, RoundedCornerShape(12.dp)).padding(Space.s3)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(Space.s2),
+    ) {
+        Text("Beluga ${info.latest} is out", style = Type.heading, color = r.text)
+        Text("You have ${info.current}.", style = Type.caption, color = r.muted)
+        if (open) {
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                lines.forEach { Text(it, style = Type.small, color = r.text) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Primary("Get it", {
+                val url = UpdateRules.apkUrl(info, android.os.Build.SUPPORTED_ABIS.toList())
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            })
+            if (lines.isNotEmpty()) Secondary(if (open) "Hide" else "What's new", { open = !open })
+            Secondary("Not now", { beluga.updates.set(prefs.copy(dismissed = info.latest)) })
         }
     }
 }

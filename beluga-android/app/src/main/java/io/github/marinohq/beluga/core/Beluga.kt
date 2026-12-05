@@ -14,6 +14,7 @@ import io.github.marinohq.beluga.service.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,11 @@ class Beluga(private val context: Context) {
 
     /** The user's choices about running in the background; change them with [setBackground]. */
     val background = Background(context)
+
+    /** The user's choices about update notices; [update] is what the last check found. */
+    val updates = Updates(context)
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
     private val notifications = Notifications(context)
 
     /** Which conversation is open: while the app is on screen, its messages count as read. */
@@ -88,6 +94,8 @@ class Beluga(private val context: Context) {
                 Media.sweepHalfCopies(context)
                 // Tor for the onion route, installed runnable with the app's libraries (release builds only).
                 val tor = File(context.applicationInfo.nativeLibraryDir, "libTor.so").takeIf { it.isFile }?.path ?: ""
+                // The core carries no version of its own; update.check compares this one with the latest release.
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()?.let { Mobile.setVersion(it) }
                 val n = Mobile.start(dir.path, downloads.path, Passphrase.get(context), tor)
                 node = n
                 val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -98,6 +106,12 @@ class Beluga(private val context: Context) {
                 watchAddresses(n)
                 refresh()
                 _state.update { it.copy(started = true, failed = null) }
+                scope.launch { // at start, then once a day while the node runs
+                    while (true) {
+                        checkUpdate()
+                        delay(UpdateRules.DAY_MS)
+                    }
+                }
             } catch (e: Exception) {
                 starting.set(node != null) // the next opening tries again
                 Log.w("Beluga", "node did not start", e)
@@ -205,6 +219,12 @@ class Beluga(private val context: Context) {
         upsert(Message.from(call("chat.delete", JSONObject().put("contact", short).put("id", id).put("for", "both"))))
 
     /** Read receipts: off by default, and they work only when both sides turn them on. */
+    /** Asks whether a newer Beluga is out, unless notices are off. A failed check (offline) says nothing. */
+    suspend fun checkUpdate() {
+        if (updates.prefs.value.off) return
+        runCatching { call("update.check") }.onSuccess { _update.value = UpdateInfo.from(it) }
+    }
+
     suspend fun receipts(): Boolean = call("receipts.get").optBoolean("on")
 
     suspend fun setReceipts(on: Boolean): Boolean = call("receipts.set", JSONObject().put("on", on)).optBoolean("on")

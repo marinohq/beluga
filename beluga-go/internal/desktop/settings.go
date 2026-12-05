@@ -40,6 +40,10 @@ type Settings struct {
 	// A recovery file was saved and nobody said its code is written down yet: the next start says so. The code itself is
 	// never stored.
 	RecoveryPending bool `toml:"recovery_pending" json:"recovery_pending"`
+	// UpdatesOff stops the daily check for a newer Beluga (on unless turned off). UpdateDismissed is the newest version
+	// whose notice was answered "Not now": it isn't shown again, a later version is.
+	UpdatesOff      bool   `toml:"updates_off" json:"updates_off"`
+	UpdateDismissed string `toml:"update_dismissed" json:"update_dismissed"`
 	// Custom is the themes of one's own, read from their files (settings_themes.go). A save never takes it from here.
 	Custom []CustomTheme `toml:"-" json:"custom"`
 
@@ -87,7 +91,23 @@ func (s Settings) normalize(own ...theme.Theme) Settings {
 	s.Wallpaper = pick(s.Wallpaper, wallpapers)
 	s.Bubbles = pick(s.Bubbles, bubbles)
 	s.TextSize = pick(s.TextSize, textSizes)
+	if !validVersion(s.UpdateDismissed) {
+		s.UpdateDismissed = ""
+	}
 	return s
+}
+
+// validVersion is a release version as the update check reports it ("0.1.0-alpha.7"): short, no odd characters.
+func validVersion(v string) bool {
+	if len(v) > 32 {
+		return false
+	}
+	for _, r := range v {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'z') && r != '.' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // pickTheme keeps a built-in of the wanted brightness, or any other theme ID: the file of a theme of one's own may be
@@ -296,6 +316,10 @@ func overlay(old, st Settings, keys []string) (Settings, error) {
 			old.BackupNudged = st.BackupNudged
 		case "recovery_pending":
 			old.RecoveryPending = st.RecoveryPending
+		case "updates_off":
+			old.UpdatesOff = st.UpdatesOff
+		case "update_dismissed":
+			old.UpdateDismissed = st.UpdateDismissed
 		default:
 			return Settings{}, fmt.Errorf("%q is not a setting", k)
 		}

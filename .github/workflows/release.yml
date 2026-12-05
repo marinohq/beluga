@@ -254,6 +254,15 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: What changed (NOTES.md, which the apps' update check shows), from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The section under "## [<version>]", up to the next "## [".
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > dist/NOTES.md
+          if ! grep -q '[^[:space:]]' dist/NOTES.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION: the update check would show no notes"; exit 1
+          fi
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS
       - uses: actions/attest-build-provenance@v2
@@ -264,7 +273,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
-          flags=(--generate-notes --verify-tag)
+          flags=(--notes-file dist/NOTES.md --generate-notes --verify-tag)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" dist/* --title "Beluga $GITHUB_REF_NAME" "${flags[@]}"
       - name: Rebuild the website, whose download button reads the newest release

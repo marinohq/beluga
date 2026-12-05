@@ -251,6 +251,23 @@
       Off: nobody learns when you read their messages, and you don't see when they read yours. Receipts work only between two people who both turn them on.
     </p>
   </section>
+  <section class="setting">
+    <div class="switch-row">
+      <span id="updates-label">Tell me when a new Beluga is out</span>
+      <button
+        type="button"
+        role="switch"
+        class="switch"
+        aria-checked={!settings.updates_off}
+        aria-labelledby="updates-label"
+        aria-describedby="updates-note"
+        onclick={() => change("updates_off", !settings.updates_off)}
+      ><span class="knob" aria-hidden="true"></span></button>
+    </div>
+    <p id="updates-note" class="muted small">
+      Once a day Beluga asks GitHub for its newest version, through Tor when it can, and sends nothing about you. Nothing is installed without you.
+    </p>
+  </section>
   {:else if tab === "protection" && protection && flow}
   <ProtectionCard {protection} {flow} />
   {:else if tab === "nearby"}

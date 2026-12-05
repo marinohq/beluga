@@ -21,6 +21,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
 
 // Listener receives node events as JSON objects (the local API's Event shapes). OnEvent runs on a Go thread.
@@ -38,6 +39,14 @@ type Node struct {
 
 	mu     sync.Mutex
 	cancel func() // guarded by mu; stops the event forwarder
+}
+
+// SetVersion tells the core the app's version (its versionName), before Start: gomobile builds carry no version of
+// their own, and update.check compares it with the latest release.
+func SetVersion(v string) {
+	if v != "" {
+		version.Version = v
+	}
 }
 
 // Start opens (or creates) the node in dataDir. passphrase encrypts the identity at rest; the app keeps it in the

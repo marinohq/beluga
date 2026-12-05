@@ -35,6 +35,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
 	"github.com/marinohq/beluga/beluga-go/internal/keyring"
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
+	"github.com/marinohq/beluga/beluga-go/internal/onion"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
@@ -160,11 +161,13 @@ func (m Message) Public() map[string]any {
 
 // Node is a running Beluga peer.
 type Node struct {
-	onion         *p2p.Onion    // the Tor transport, nil without a tor program
-	onionDone     chan struct{} // closed when runOnion has stopped tor
-	onionWake     chan struct{} // starts a sleeping tor at once (an invite is being made)
-	localIPsMoved chan struct{} // SetLocalIPs got new addresses (the onion watch looks at once)
-	onionReady    atomic.Bool   // the onion address is listening: it is in Hints
+	onion         *p2p.Onion                // the Tor transport, nil without a tor program
+	onionDone     chan struct{}             // closed when runOnion has stopped tor
+	onionWake     chan struct{}             // starts a sleeping tor at once (an invite is being made)
+	localIPsMoved chan struct{}             // SetLocalIPs got new addresses (the onion watch looks at once)
+	onionReady    atomic.Bool               // the onion address is listening: it is in Hints
+	tor           atomic.Pointer[onion.Tor] // the running tor, for requests that should go through it (CheckUpdate)
+	upd           updateCache
 	inviting      atomic.Int32  // invites waiting for the onion address
 	addingWake    chan struct{} // runAdding looks at the invites it keeps at once (one was added)
 	cfg           Config

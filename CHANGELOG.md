@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Beluga tells you when a new version is out, and what changed in it.** The desktop and Android apps check once
+  a day (off in Settings) and show a notice with the release notes and a button to get it; nothing is installed
+  without you. In a terminal: `beluga update`. The check reads GitHub's public list of releases, through Tor when it
+  can, and sends nothing about you.
+
 ### Fixed
 
 - **Your onion address recovers by itself.** After a phone changes networks, or its carrier quietly drops an idle

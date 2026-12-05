@@ -157,6 +157,8 @@ func (n *Node) serveOnion(ctx context.Context) error {
 	}
 	n.onionReady.Store(true)
 	defer n.onionReady.Store(false)
+	n.tor.Store(tor)
+	defer n.tor.Store(nil)
 	slog.Info("reachable through tor") // never the address: it names this node
 	n.addrsChanged()
 	return n.watchOnion(ctx, onionWatch{
