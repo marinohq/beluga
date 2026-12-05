@@ -77,9 +77,18 @@ export async function historyBefore(short: string, before: string): Promise<Page
 }
 export const markRead = async (short: string): Promise<void> => void (stub.read ??= []).push(short);
 let seq = 0;
-export const send = async (short: string, text: string): Promise<Message> => ({
-  id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered",
+export const send = async (short: string, text: string, replyTo = ""): Promise<Message> => ({
+  id: `sent-${++seq}`, contact: short, outgoing: true, text, sent_at_ms: Date.now(), state: "delivered", ...(replyTo ? { reply_to: replyTo } : {}),
 });
+const shown = (short: string, id: string): Message =>
+  (stub.history?.[short] ?? []).find((m) => m.id === id) ?? { id, contact: short, outgoing: true, text: "", sent_at_ms: Date.now(), state: "delivered" };
+export const react = async (short: string, id: string, emoji: string): Promise<Message> => ({ ...shown(short, id), reactions: emoji ? { mine: emoji } : null });
+export const edit = async (short: string, id: string, text: string): Promise<Message> => ({ ...shown(short, id), text, edited: true });
+export const deleteForBoth = async (short: string, id: string): Promise<Message> => ({ ...shown(short, id), text: "", deleted: true });
+export const deleteHere = async (): Promise<void> => {};
+let receiptsOn = false;
+export const receipts = async (): Promise<{ on: boolean }> => ({ on: receiptsOn });
+export const setReceipts = async (on: boolean): Promise<{ on: boolean }> => ({ on: (receiptsOn = on) });
 export function onEvent(fn: (e: NodeEvent) => void): () => void {
   listener = fn;
   return () => (listener = () => {});

@@ -82,6 +82,18 @@ func (f *files) get(key string) (fileRef, bool) {
 // remembering it. Image is set when the page may ask MediaPrefix for the picture.
 func (s *Service) track(m *client.Message) {
 	m.Text = client.Clean(m.Text, true)
+	if !idRe.MatchString(m.ReplyTo) {
+		m.ReplyTo = ""
+	}
+	if r := m.Reactions; r != nil {
+		r.Mine, r.Theirs = cleanName(r.Mine), cleanName(r.Theirs)
+		if r.Mine == "" && r.Theirs == "" {
+			m.Reactions = nil
+		}
+	}
+	if m.Lamport < 0 {
+		m.Lamport = 0
+	}
 	f := m.File
 	if f == nil {
 		return

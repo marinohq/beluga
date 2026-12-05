@@ -24,7 +24,15 @@ export const historyLimit = 1000;
 /** The messages before the one with that ID. */
 export const historyBefore = (short: string, before: string): Promise<Page> => Beluga.HistoryBefore(short, before);
 export const markRead = (short: string): Promise<void> => Beluga.MarkRead(short);
-export const send = (short: string, text: string): Promise<Message> => Beluga.Send(short, text);
+export const send = (short: string, text: string, replyTo = ""): Promise<Message> =>
+  replyTo ? Beluga.Reply(short, text, replyTo) : Beluga.Send(short, text);
+// The conversation log (chat 0.3): reactions, edits, deletes for both, read receipts.
+export const react = (short: string, id: string, emoji: string): Promise<Message> => Beluga.React(short, id, emoji);
+export const edit = (short: string, id: string, text: string): Promise<Message> => Beluga.Edit(short, id, text);
+export const deleteForBoth = (short: string, id: string): Promise<Message> => Beluga.DeleteForBoth(short, id);
+export const deleteHere = (short: string, id: string): Promise<void> => Beluga.DeleteMessage(short, id);
+export const receipts = (): Promise<{ on: boolean }> => Beluga.Receipts();
+export const setReceipts = (on: boolean): Promise<{ on: boolean }> => Beluga.SetReceipts(on);
 
 /** Calls fn for every node event; returns the unsubscribe function. */
 export function onEvent(fn: (e: NodeEvent) => void): () => void {

@@ -346,6 +346,20 @@ func (b *Beluga) DeleteMessage(short, id string) error             { return b.sv
 func (b *Beluga) Send(short, text string) (client.Message, error) {
 	return b.svc.Send(short, text)
 }
+func (b *Beluga) Reply(short, text, replyTo string) (client.Message, error) {
+	return b.svc.Reply(short, text, replyTo)
+}
+func (b *Beluga) React(short, id, emoji string) (client.Message, error) {
+	return b.svc.React(short, id, emoji)
+}
+func (b *Beluga) Edit(short, id, text string) (client.Message, error) {
+	return b.svc.Edit(short, id, text)
+}
+func (b *Beluga) DeleteForBoth(short, id string) (client.Message, error) {
+	return b.svc.DeleteForBoth(short, id)
+}
+func (b *Beluga) Receipts() (desktop.Receipts, error)           { return b.svc.Receipts() }
+func (b *Beluga) SetReceipts(on bool) (desktop.Receipts, error) { return b.svc.SetReceipts(on) }
 
 // G2: first contact without a terminal.
 func (b *Beluga) CreateInvite() (desktop.Invite, error) { return b.svc.CreateInvite() }

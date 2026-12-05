@@ -19,7 +19,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Replies, reactions, edits and deletes on Android:** a long press on a message opens its menu: react, reply, edit,
   delete for both or only on this phone. Replies quote what they answer, edited messages say so, and Settings has a
   read receipts switch (off). Stickers show as a placeholder until the sticker art is in.
+- **Replies, reactions, edits and deletes in the desktop app:** each message has a menu to reply, react, edit or delete
+  it for both of you; replies quote what they answer, edited messages say so, and Settings has a read receipts switch
+  (off). Stickers show as a placeholder until the sticker art is in.
   work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
+- **The Python node speaks chat 0.3:** it sends replies and stickers, and reactions, edits, deletes for both and read
+  receipts, over the local API (`chat.react`, `chat.edit`, `chat.delete` with `for: "both"`, `receipts.get`,
+  `receipts.set`). A contact that only knows 0.2 still gets the messages: a reply without its quote, a sticker as
+  "[sticker]"; the events can't reach it, and clients hear `chat.too_old`.
 - **Photos and videos from the desktop app lose their hidden details:** JPEG, PNG and WebP photos and MP4 and MOV
   videos go out as a copy without their location, camera and times (EXIF, XMP, IPTC, comments, metadata boxes). The
   picture and the sound are copied as they are, never decoded again, so nothing is lost; photos keep their
