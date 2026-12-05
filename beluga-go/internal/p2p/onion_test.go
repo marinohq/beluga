@@ -138,13 +138,13 @@ func TestOnionWarm(t *testing.T) {
 	tor.mu.Lock()
 	tor.delay = 600 * time.Millisecond
 	tor.mu.Unlock()
-	connect := func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	connect := func(within time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), within)
 		defer cancel()
 		ClearDialBackoff(a, b.ID())
 		return a.Connect(ctx, peer.AddrInfo{ID: b.ID(), Addrs: []ma.Multiaddr{addr}})
 	}
-	if err := connect(); err == nil {
+	if err := connect(300 * time.Millisecond); err == nil {
 		t.Fatal("connected faster than tor can")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -155,7 +155,9 @@ func TestOnionWarm(t *testing.T) {
 	tor.mu.Lock()
 	before := tor.dials
 	tor.mu.Unlock()
-	if err := connect(); err != nil {
+	// Time enough for the Noise and yamux upgrade on a busy machine; that tor isn't asked again shows the kept stream
+	// was used (a new one would take 600 ms and count a dial).
+	if err := connect(3 * time.Second); err != nil {
 		t.Fatalf("connect after Warm: %v", err)
 	}
 	tor.mu.Lock()
