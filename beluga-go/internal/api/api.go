@@ -33,6 +33,7 @@ const (
 	CodeNode           = 1
 	CodeFileGone       = 2
 	CodeNoKeyring      = 3
+	CodeWaiting        = 4 // contact.add: the inviter isn't reachable yet; the node keeps trying
 )
 
 const ttlMin, ttlMax = 60, 30 * 86400
@@ -64,6 +65,8 @@ type Node interface {
 	Info() map[string]any
 	CreateInvite(ttl time.Duration, maxHints int) (string, error)
 	AddContact(ctx context.Context, uri, name string) (contact, error)
+	Adding() []map[string]any
+	CancelAdding(short string) ([]map[string]any, error)
 	Contacts() []map[string]any
 	Safety(ref string) (map[string]any, error)
 	RemoveContact(ctx context.Context, ref string) (map[string]any, error)
@@ -118,6 +121,10 @@ func (a adapter) AddContact(ctx context.Context, uri, name string) (contact, err
 	}
 	return a.n.View(c), nil
 }
+
+func (a adapter) Adding() []map[string]any { return a.n.Adding() }
+
+func (a adapter) CancelAdding(short string) ([]map[string]any, error) { return a.n.CancelAdding(short) }
 
 func (a adapter) Contacts() []map[string]any {
 	cs := a.n.Store().Contacts()
@@ -456,6 +463,8 @@ func nodeError(err error) *Error {
 			return &Error{CodeFileGone, msg}
 		case errors.Is(err, node.ErrNoKeyring):
 			return &Error{CodeNoKeyring, msg}
+		case errors.Is(err, node.ErrWaiting):
+			return &Error{CodeWaiting, msg}
 		}
 		return &Error{CodeNode, msg}
 	}
@@ -543,6 +552,17 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		return s.n.AddContact(ctx, p.URI, p.Name)
 	case "contact.list":
 		return map[string]any{"contacts": s.n.Contacts()}, nil
+	case "contact.pending":
+		return map[string]any{"pending": s.n.Adding()}, nil
+	case "contact.cancel":
+		if err := need("contact", p.Contact); err != nil {
+			return nil, err
+		}
+		pending, err := s.n.CancelAdding(p.Contact)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"pending": pending}, nil
 	case "contact.safety":
 		if err := need("contact", p.Contact); err != nil {
 			return nil, err

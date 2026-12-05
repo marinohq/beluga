@@ -82,10 +82,11 @@ func (n *Node) whileNeeded(ctx context.Context) context.Context {
 }
 
 // needOnion reports whether this node needs its onion service: always, unless Config.OnionWhenNeeded; then while an
-// invite is being made or is live (its redeemer may have no other way in), or while nothing else reaches the node
+// invite is being made or is live (its redeemer may have no other way in), while it keeps trying someone else's
+// invite (the inviter may be reachable only through tor), or while nothing else reaches the node
 // from outside: no public address and no relay (ADR 0018, battery).
 func (n *Node) needOnion() bool {
-	if !n.cfg.OnionWhenNeeded || n.inviting.Load() > 0 || n.store.HasLiveInvite(time.Now()) {
+	if !n.cfg.OnionWhenNeeded || n.inviting.Load() > 0 || n.store.HasLiveInvite(time.Now()) || len(n.store.Adding()) > 0 {
 		return true
 	}
 	if len(n.relayHints()) > 0 {

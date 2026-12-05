@@ -55,6 +55,12 @@ const (
 	DefaultAutoAccept = 25 << 20
 )
 
+// errUnreachable and errNoAnswer are ErrUsers for a peer that may answer later: contact.add keeps trying (adding.go).
+var (
+	errUnreachable = userErr("peer unreachable")
+	errNoAnswer    = userErr("no answer from peer")
+)
+
 func userErr(msg string) error { return fmt.Errorf("%w: %s", ErrUser, msg) }
 
 // Config configures a node.
@@ -99,6 +105,8 @@ type Config struct {
 	// OnionWhenNeeded runs tor only while an invite is live or nothing else reaches the node (phones: battery).
 	// Otherwise it runs all the time.
 	OnionWhenNeeded bool
+	// addRetry is the first pause between two background tries of a kept invite (addRetryFirst); tests shorten it.
+	addRetry time.Duration
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -156,6 +164,7 @@ type Node struct {
 	onionWake  chan struct{} // starts a sleeping tor at once (an invite is being made)
 	onionReady atomic.Bool   // the onion address is listening: it is in Hints
 	inviting   atomic.Int32  // invites waiting for the onion address
+	addingWake chan struct{} // runAdding looks at the invites it keeps at once (one was added)
 	cfg        Config
 	id         *identity.Identity
 	host       host.Host
@@ -176,6 +185,7 @@ type Node struct {
 	relays          relays                // guarded by mu
 	toldHints       map[peer.ID]toldHints // guarded by mu; the HINTS last sent per connected contact
 	toldProfile     map[peer.ID]uint64    // guarded by mu; the PROFILE version last sent per contact
+	addingNow       map[string]bool       // guarded by mu; inviters (public key) a redeem is running for now
 
 	protecting sync.Mutex // held during Protect
 	protectMu  sync.Mutex
@@ -277,7 +287,7 @@ func New(cfg Config) (n *Node, err error) {
 	}
 	n = &Node{
 		cfg: cfg, lock: lock, id: id, protection: cfg.Protection, host: h, store: st, share: sh, out: newOutbox(),
-		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, toldProfile: map[peer.ID]uint64{}, strangers: newBucket(strangerPerMinute, strangerBurst),
+		incoming: map[string]int{}, openOffers: map[string]int{}, freeSpace: filex.FreeSpace, offers: map[string]chan bool{}, sendingItems: map[string]bool{}, pairSecrets: map[string][]byte{}, toldHints: map[peer.ID]toldHints{}, toldProfile: map[peer.ID]uint64{}, addingWake: make(chan struct{}, 1), addingNow: map[string]bool{}, strangers: newBucket(strangerPerMinute, strangerBurst),
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	n.chatBudgets.set(chatBurst, chatRate)
@@ -293,6 +303,7 @@ func New(cfg Config) (n *Node, err error) {
 		go n.runOnion(n.life)
 	}
 	go n.runRelays(n.life)
+	go n.runAdding(n.life)
 	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
 		go n.runAddressBook(n.life, sub)
 	} else {
@@ -535,7 +546,7 @@ func (n *Node) open(ctx context.Context, pub []byte, hints []string, protos ...p
 // openP2P opens a libp2p stream, asking the DHT for a fresh record if the stored addresses fail.
 func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.Multiaddr, protos []protocol.ID) (stream, error) {
 	if len(addrs) == 0 && n.dht == nil {
-		return nil, userErr("peer unreachable")
+		return nil, errUnreachable
 	}
 	n.host.Peerstore().AddAddrs(pid, addrs, peerstore.PermanentAddrTTL)
 	p2p.ClearDialBackoff(n.host, pid)
@@ -551,7 +562,7 @@ func (n *Node) openP2P(ctx context.Context, pid peer.ID, pub []byte, addrs []ma.
 	}
 	if err != nil {
 		slog.Debug("open stream failed", "peer", pid.ShortString(), "err", err)
-		return nil, userErr("peer unreachable")
+		return nil, errUnreachable
 	}
 	st := p2pStream{s}
 	st.ExtendDeadline()
@@ -620,7 +631,7 @@ func (n *Node) openRace(ctx context.Context, pid peer.ID, pub []byte, addrs []ma
 		last = r.err
 	}
 	slog.Debug("both paths failed", "peer", pid.ShortString(), "err", last)
-	return nil, userErr("peer unreachable")
+	return nil, errUnreachable
 }
 
 // SetName sets this node's display name, sent to new contacts (spec §5.1). An empty name clears it.
@@ -663,19 +674,45 @@ func (n *Node) CreateInviteN(ttl time.Duration, maxHints int) (string, error) {
 	return inv.URI()
 }
 
-// AddContact redeems an invite with the inviter (spec/app-protocol.md §5.1).
+// AddContact redeems an invite with the inviter (spec/app-protocol.md §5.1). An inviter out of reach is not an
+// error that ends it: the node keeps the invite and tries again until it expires, and AddContact returns ErrWaiting
+// (adding.go).
 func (n *Node) AddContact(ctx context.Context, uri, name string) (store.Contact, error) {
+	inv, err := n.checkInvite(uri)
+	if err != nil {
+		return store.Contact{}, err
+	}
+	if !n.beginAdding(inv.Pub) { // the node is trying this inviter right now
+		return store.Contact{}, n.keepAdding(ctx, uri, name, inv)
+	}
+	c, err := n.redeem(ctx, inv, name, false)
+	n.endAdding(inv.Pub)
+	if mayAnswerLater(err) {
+		return store.Contact{}, n.keepAdding(ctx, uri, name, inv)
+	}
+	n.stopAdding(inv.Pub)
+	return c, err
+}
+
+// checkInvite parses an invite of someone else's that can still be redeemed.
+func (n *Node) checkInvite(uri string) (*invite.Invite, error) {
 	inv, err := invite.Parse(uri)
 	if err != nil {
-		return store.Contact{}, userErr("bad invite")
+		return nil, userErr("bad invite")
 	}
 	if inv.Expired(time.Now()) {
-		return store.Contact{}, userErr("invite expired")
+		return nil, userErr("invite expired")
 	}
 	if string(inv.Pub) == string(n.id.PublicKey()) {
-		return store.Contact{}, userErr("that is your own invite")
+		return nil, userErr("that is your own invite")
 	}
-	s, err := n.open(ctx, inv.Pub, inv.Hints, p2p.ProtoContact)
+	return inv, nil
+}
+
+// redeem runs INVITE_REDEEM with the inviter. patient: a background try, which waits for this node's tor and gives
+// the inviter's onion service minutes rather than seconds (openInvite).
+func (n *Node) redeem(ctx context.Context, inv *invite.Invite, name string, patient bool) (store.Contact, error) {
+	s, err := n.openInvite(ctx, inv, patient)
 	if err != nil {
 		return store.Contact{}, err
 	}
@@ -685,11 +722,11 @@ func (n *Node) AddContact(ctx context.Context, uri, name string) (store.Contact,
 		return store.Contact{}, err
 	}
 	if err := wire.WriteMessage(s, env); err != nil {
-		return store.Contact{}, userErr("peer unreachable")
+		return store.Contact{}, errUnreachable
 	}
 	reply, err := wire.ReadMessage(s)
 	if err != nil {
-		return store.Contact{}, userErr("no answer from peer")
+		return store.Contact{}, errNoAnswer
 	}
 	res, err := wire.Expect[wire.InviteResult](reply)
 	if err != nil {

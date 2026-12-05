@@ -85,6 +85,7 @@ type Store struct {
 	invites    []*invite.Invite    // guarded by mu
 	profile    profile             // guarded by mu
 	settings   Settings            // guarded by mu
+	adding     []Adding            // guarded by mu; invites this node is still redeeming (adding.go)
 }
 
 // Settings are this node's local preferences, kept in the store so they survive restarts. Nothing here is sent to
@@ -198,7 +199,10 @@ func (s *Store) load(ctx context.Context) error {
 	if err := s.loadKV(ctx, "profile", &s.profile); err != nil {
 		return err
 	}
-	return s.loadKV(ctx, "settings", &s.settings)
+	if err := s.loadKV(ctx, "settings", &s.settings); err != nil {
+		return err
+	}
+	return s.loadKV(ctx, "adding", &s.adding)
 }
 
 // loadKV reads the sealed kv row name into v; a missing row leaves v as it is.

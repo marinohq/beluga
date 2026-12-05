@@ -36,7 +36,9 @@ Default data directories (override with `--data`):
 | `profile.picture` | `{portrait}` or `{path}` | `{portrait, picture}`; sets the profile picture (§5.5): `portrait` a drawn Balu (`<pose>-<digit>`, "" for none), or `path` (Go node only) a JPEG, PNG or GIF file of the user's, made into a 256×256 picture without its metadata. Contacts get it when they connect |
 | `picture.get` | `{picture}` | `{data: base64}`; a profile picture by its hex hash: this node's or a contact's |
 | `invite.create` | `{ttl_s?: int, max_hints?: int}` (ttl 60 to 2592000, default 86400; max_hints 1 to 16, default all) | `{uri}`. Addresses are ranked best first, so `max_hints` keeps the best ones: a QR code needs a short invite |
-| `contact.add` | `{uri, name?}` | `Contact` |
+| `contact.add` | `{uri, name?}` | `Contact`. **Go:** when the inviter doesn't answer (offline, or reachable only through Tor, whose first connection can take a minute), error code 4: the node keeps the invite (sealed) and tries again by itself, with a pause that doubles from 15 s to 5 minutes, until the invite expires. That is not a failure: the contact comes as `contact.added` once the inviter answers, or `contact.add_failed` when the invite expired or was turned down. A node that runs Tor only when needed (phones) runs it while it keeps an invite. Python answers code 1 and keeps nothing |
+| `contact.pending` | none | `{pending: [Pending]}`, the invites the node keeps trying (code 4 above), oldest first. **Go only** |
+| `contact.cancel` | `{contact}` (a `Pending`'s `short`) | `{pending: [Pending]}`; stops trying that invite. **Go only** |
 | `contact.list` | none | `{contacts: [Contact]}` |
 | `contact.safety` | `{contact}` | `{contact: short, name, safety_number: text, verified: bool}`; the 60-digit number to compare (app-protocol §1.2), as twelve space-separated groups of five |
 | `contact.remove` | `{contact}` | `{contact: short, name, removed: true}`; deletes the contact, its conversation (history and pending messages) and its share permission. Sent and received files stay where they are on disk. Its streams are refused from then on; it can return only with a new invite |
@@ -68,6 +70,7 @@ Default data directories (override with `--data`):
 
 ```
 Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, unread: int, portrait: text, picture: hex}
+Pending = {short: text, name: text, since_ms: int, expires_ms: int}   (short: the inviter's; name: the one the user gave, "" for none; never the invite itself)
 Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text, file?: File,
            reply_to?: hex, sticker?: {pack: int, index: int}, edited?: true, deleted?: true,
            reactions?: {mine?: text, theirs?: text}, lamport?: int}
@@ -184,6 +187,8 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `type` | Extra fields |
 |--------|--------------|
 | `contact.added` | `contact: Contact` |
+| `contact.pending` | `pending: [Pending]`, when the invites the node keeps trying changed (one was kept, redeemed, dropped or cancelled). **Go only** |
+| `contact.add_failed` | `short, name, error`: a kept invite ended without a contact (`error` says why: expired, or turned down). **Go only** |
 | `contact.removed` | `contact: Contact` |
 | `contact.presence` | `contact: short, online: bool`, when this node's link to a contact comes or goes |
 | `contact.updated` | `contact: Contact`, when a contact's PROFILE changed its name, portrait or picture |
@@ -214,6 +219,7 @@ A slow subscriber loses events instead of slowing the node (each subscriber has 
 | 1 | Node error: unknown contact, peer unreachable (contact protocol and files; a chat message waits instead), invite rejected, transfer failed. `message` says which |
 | 2 | Node error: the file of a file item is no longer on this machine (`file.retry`) |
 | 3 | Node error: there is no keyring that can be trusted to keep the key (`identity.protect` without a passphrase); ask for one |
+| 4 | Not an error to show as one: `contact.add` couldn't reach the inviter yet, and the node keeps trying (`contact.pending`). **Go only** |
 
 Error messages never contain keys, invite secrets or peer addresses.
 
