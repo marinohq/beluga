@@ -16,6 +16,7 @@ if [ ! -f icon.ico ]; then
 	rm -rf "$mac"
 fi
 cd nsis
+mkdir -p ../../../bin # where project.nsi writes the installer; the release builds the app elsewhere
 if ! command -v makensis >/dev/null 2>&1; then
 	choco install nsis -y --no-progress >/dev/null
 	PATH="$PATH:/c/Program Files (x86)/NSIS"
