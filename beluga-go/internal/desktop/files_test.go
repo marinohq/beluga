@@ -33,7 +33,8 @@ func (f *fileNode) Call(method string, params, _ any) error {
 	switch method {
 	case "file.send":
 		f.sent = append(f.sent, p["path"].(string))
-		if strings.Contains(p["path"].(string), "bad") {
+		// By the file's name only: a cleaned copy lies under a random hex folder, which can spell "bad".
+		if strings.Contains(filepath.Base(p["path"].(string)), "bad") {
 			return errors.New("transfer failed: peer declined the file")
 		}
 	case "file.accept":
