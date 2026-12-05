@@ -35,6 +35,14 @@ type Contact struct {
 	Picture  string `json:"picture"`  // hex hash of the contact's own picture (picture.get), or ""
 }
 
+// Pending is an invite the node keeps trying because its inviter didn't answer yet (contact.pending, Go node only).
+type Pending struct {
+	Short     string `json:"short"`
+	Name      string `json:"name"`
+	SinceMS   int64  `json:"since_ms"`
+	ExpiresMS int64  `json:"expires_ms"`
+}
+
 type Message struct {
 	ID       string `json:"id"`
 	Contact  string `json:"contact"`

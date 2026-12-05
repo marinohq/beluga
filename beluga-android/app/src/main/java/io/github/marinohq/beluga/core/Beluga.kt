@@ -33,6 +33,7 @@ data class AppState(
     val portrait: String = "", // this user's chosen Balu, or ""
     val picture: String = "", // the hash of this user's own picture, or ""
     val contacts: List<Contact> = emptyList(),
+    val pending: List<Pending> = emptyList(), // invites the node keeps trying (contact.pending)
     val history: Map<String, List<Message>> = emptyMap(),
     val older: Set<String> = emptySet(), // conversations with messages before the loaded ones (Beluga.loadOlder)
     val unread: Map<String, Int> = emptyMap(),
@@ -116,6 +117,7 @@ class Beluga(private val context: Context) {
         val info = call("node.info")
         val list = call("contact.list").getJSONArray("contacts")
         val contacts = (0 until list.length()).map { i -> Contact.from(list.getJSONObject(i)) }
+        val pending = Pending.list(call("contact.pending").optJSONArray("pending"))
         _state.update {
             it.copy(
                 unread = contacts.filter { c -> c.unread > 0 }.associate { c -> c.short to c.unread },
@@ -124,8 +126,15 @@ class Beluga(private val context: Context) {
                 portrait = info.optString("portrait").take(18),
                 picture = Portraits.pictureHash(info.optString("picture")),
                 contacts = contacts,
+                pending = pending,
             )
         }
+    }
+
+    /** Stops trying the invite from this inviter. */
+    suspend fun cancelPending(short: String) {
+        val left = call("contact.cancel", JSONObject().put("contact", short)).optJSONArray("pending")
+        _state.update { it.copy(pending = Pending.list(left)) }
     }
 
     suspend fun loadHistory(short: String) {
@@ -315,12 +324,19 @@ class Beluga(private val context: Context) {
     }
 
     private fun upsertContact(c: Contact) = _state.update { s ->
-        s.copy(contacts = s.contacts.filterNot { it.short == c.short } + c)
+        s.copy(contacts = s.contacts.filterNot { it.short == c.short } + c, pending = s.pending.filterNot { it.short == c.short })
     }
 
     private fun onEvent(e: JSONObject) {
         when (e.optString("type")) {
             "contact.added" -> upsertContact(Contact.from(e.getJSONObject("contact")))
+            "contact.pending" -> _state.update { it.copy(pending = Pending.list(e.optJSONArray("pending"))) }
+            "contact.add_failed" -> {
+                val short = e.optString("short")
+                val who = clean(e.optString("name")).trim().ifEmpty { "Your friend" }
+                _state.update { s -> s.copy(pending = s.pending.filterNot { it.short == short }) }
+                notice("$who couldn't be added: ${clean(e.optString("error")).ifEmpty { "the invite ended" }}. Ask them for a new invite.")
+            }
             "contact.updated" -> _state.update { s -> // a new name or picture from the contact; never a removed one back
                 val c = Contact.from(e.getJSONObject("contact"))
                 s.copy(contacts = s.contacts.map { if (it.short == c.short) c.copy(unread = it.unread) else it })

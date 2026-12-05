@@ -75,4 +75,14 @@ class ModelTest {
         assertEquals(null, withOlder(listOf(out("x"), out("y")), "c", listOf(out("a"), out("b"))))
         assertEquals(null, withOlder(emptyList(), "c", listOf(out("a"))))
     }
+
+    /** The invites the node keeps trying: names cleaned like contacts', entries with a bad ID left out. */
+    @Test fun pendingEntries() {
+        val zoe = Pending.of("0123456789abcdef", "Zoe\u202e", 5L)!!
+        assertEquals(5L, zoe.expiresMs)
+        assertEquals(clean("Zoe\u202e"), zoe.name)
+        assertEquals(null, Pending.of("../etc", "x", 0))
+        assertEquals(null, Pending.of("0123456789ABCDEF", "x", 0))
+        assertEquals("fedcba9876543210", Pending.of("fedcba9876543210", "", 0)!!.display) // no name: the short ID
+    }
 }

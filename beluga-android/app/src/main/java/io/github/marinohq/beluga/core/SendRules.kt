@@ -6,6 +6,9 @@ class BelugaError(message: String, val code: Int = 0) : Exception(message) {
         /** The file of a file item is no longer on this phone (spec/local-api.md, Errors). */
         const val FILE_GONE = 2
 
+        /** contact.add: the friend's Beluga didn't answer; the node keeps trying until the invite expires. */
+        const val WAITING = 4
+
         private val coded = Regex("""(-?\d{1,6}) (.+)""", RegexOption.DOT_MATCHES_ALL)
 
         /** The error the in-app node gave: "<code> <message>" (mobile.Call; gomobile carries only an error's text). */

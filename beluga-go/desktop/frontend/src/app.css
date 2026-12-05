@@ -71,6 +71,9 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 }
 .contact:hover { background: var(--hover); }
 .contact.active { background: var(--in-bubble); }
+/* An invite the node keeps trying (contact.pending): not a contact yet, so nothing to open. */
+.contact.waiting { cursor: default; color: var(--muted); }
+.contact.waiting:hover { background: none; }
 /* The contact's own Balu (lib/portrait.ts): his outline shows on every tint. Offline is paler, with a hollow dot. */
 .presence { position: relative; width: 2.6rem; height: 2.6rem; flex: none; }
 .presence img { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--tint); }

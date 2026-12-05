@@ -11,6 +11,7 @@ import (
 
 	"rsc.io/qr"
 
+	"github.com/marinohq/beluga/beluga-go/internal/api"
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 )
@@ -64,22 +65,30 @@ func (s *Service) CreateInvite() (Invite, error) {
 	return Invite{URI: r.URI, QR: png, ExpiresAt: exp}, nil
 }
 
+// Added is what AddContact gives the window: the new contact, or Waiting when the inviter didn't answer and the node
+// keeps trying by itself until the invite expires (local-api.md contact.add, code 4). The contact then arrives as a
+// contact.added event.
+type Added struct {
+	Contact *client.Contact `json:"contact,omitempty"`
+	Waiting bool            `json:"waiting"`
+}
+
 // AddContact redeems an invite link. It can take a while (the node dials the inviter), so it runs on its own
 // connection. name is optional: empty keeps the name the inviter chose.
-func (s *Service) AddContact(uri, name string) (client.Contact, error) {
+func (s *Service) AddContact(uri, name string) (Added, error) {
 	uri = strings.TrimSpace(uri)
 	name = strings.TrimSpace(name)
 	switch {
 	case uri == "":
-		return client.Contact{}, errors.New("paste the invite link your friend sent you")
+		return Added{}, errors.New("paste the invite link your friend sent you")
 	case len(uri) > MaxInvite:
-		return client.Contact{}, errors.New("that is too long to be a Beluga invite link")
+		return Added{}, errors.New("that is too long to be a Beluga invite link")
 	}
 	if _, err := invite.Parse(uri); err != nil {
-		return client.Contact{}, errors.New("that doesn't look like a Beluga invite link (it starts with " + invite.Scheme + ")")
+		return Added{}, errors.New("that doesn't look like a Beluga invite link (it starts with " + invite.Scheme + ")")
 	}
 	if err := checkName(name); err != nil {
-		return client.Contact{}, err
+		return Added{}, err
 	}
 	params := map[string]any{"uri": uri}
 	if name != "" {
@@ -87,10 +96,47 @@ func (s *Service) AddContact(uri, name string) (client.Contact, error) {
 	}
 	var c client.Contact
 	if err := client.LongCall(s.API, "contact.add", params, &c); err != nil {
-		return client.Contact{}, err
+		if e, ok := errors.AsType[*api.Error](err); ok && e.Code == api.CodeWaiting {
+			return Added{Waiting: true}, nil
+		}
+		return Added{}, err
 	}
 	cleanContact(&c)
-	return c, nil
+	return Added{Contact: &c}, nil
+}
+
+// Pending lists the invites the node keeps trying. A node without them (Python) has none.
+func (s *Service) Pending() ([]client.Pending, error) {
+	var r struct {
+		Pending []client.Pending `json:"pending"`
+	}
+	if err := s.API.Call("contact.pending", nil, &r); err != nil {
+		if e, ok := errors.AsType[*api.Error](err); ok && e.Code == api.CodeMethodNotFound {
+			return []client.Pending{}, nil
+		}
+		return nil, err
+	}
+	return cleanPending(r.Pending), nil
+}
+
+// CancelPending stops trying the invite from the inviter with this short ID.
+func (s *Service) CancelPending(short string) error {
+	if !shortRe.MatchString(short) {
+		return errors.New("not a contact ID")
+	}
+	return s.API.Call("contact.cancel", map[string]any{"contact": short}, nil)
+}
+
+// cleanPending keeps the entries with a valid short ID, their names cleaned like contacts'.
+func cleanPending(ps []client.Pending) []client.Pending {
+	out := make([]client.Pending, 0, len(ps))
+	for _, p := range ps {
+		if shortRe.MatchString(p.Short) {
+			p.Name = cleanName(p.Name)
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (s *Service) Safety(short string) (Safety, error) {

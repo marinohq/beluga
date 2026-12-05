@@ -2,7 +2,7 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
-import type { Contact, Message, NodeEvent, Page } from "./chat";
+import type { Contact, Message, NodeEvent, Page, Pending } from "./chat";
 import { readProtection, type ProtectionActions, type ProtectResult, type UnlockResult } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 
@@ -59,7 +59,14 @@ export interface Safety {
   qr: string; // the same digits as a QR code (PNG data URL)
 }
 export const createInvite = (): Promise<Invite> => Beluga.CreateInvite();
-export const addContact = (uri: string, name: string): Promise<Contact> => Beluga.AddContact(uri, name);
+/** The new contact, or waiting: the friend's Beluga didn't answer and the node keeps trying until the invite expires. */
+export interface Added {
+  contact?: Contact | null;
+  waiting: boolean;
+}
+export const addContact = (uri: string, name: string): Promise<Added> => Beluga.AddContact(uri, name);
+export const pending = (): Promise<Pending[]> => Beluga.Pending();
+export const cancelPending = (short: string): Promise<void> => Beluga.CancelPending(short);
 export const safety = (short: string): Promise<Safety> => Beluga.Safety(short);
 export const setVerified = (short: string, v: boolean): Promise<Contact> => Beluga.SetVerified(short, v);
 export const removeContact = (short: string): Promise<void> => Beluga.RemoveContact(short);
