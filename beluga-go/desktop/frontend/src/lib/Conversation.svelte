@@ -10,7 +10,19 @@
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
   import { arrivals, atBottom, rows, stamp } from "./log";
-  import { displayName, mediaURL, stateLabel, type Contact, type Message, type Older, type Transfer } from "./chat";
+  import {
+    QUICK_REACTIONS,
+    actionsFor,
+    displayName,
+    mediaURL,
+    preview,
+    quoteOf,
+    stateLabel,
+    type Contact,
+    type Message,
+    type Older,
+    type Transfer,
+  } from "./chat";
 
   interface Props {
     contact: Contact;
@@ -23,7 +35,16 @@
     /** Whether there are messages before these. */
     older?: Older;
     onolder?: () => void;
-    onsend: (text: string) => Promise<boolean>;
+    /** Sends a text; [replyTo]: the ID of the message it answers, or "". */
+    onsend: (text: string, replyTo: string) => Promise<boolean>;
+    onreact?: (m: Message, emoji: string) => unknown;
+    onedit?: (m: Message, text: string) => Promise<boolean>;
+    /** [both]: also at the contact's (only the user's own messages). */
+    ondelete?: (m: Message, both: boolean) => unknown;
+    /** Outgoing messages up to this Lamport value were read (read receipts on both sides). */
+    readUpTo?: number;
+    /** The contact's Beluga can't take reactions, edits and deletes. */
+    tooOld?: boolean;
     onverify?: () => void;
     onremove?: () => void;
     onrename?: () => void;
@@ -45,6 +66,11 @@
     older = "end",
     onolder = () => {},
     onsend,
+    onreact = () => {},
+    onedit = async () => false,
+    ondelete = () => {},
+    readUpTo = 0,
+    tooOld = false,
     onverify,
     onremove,
     onrename,
@@ -70,6 +96,13 @@
   let drafts: Record<string, string> = $state({});
   const draft = $derived(drafts[contact.short] ?? "");
   let busy = $state(false);
+  // What the composer is answering or changing, per contact like the drafts.
+  let replying: Record<string, string> = $state({});
+  let editing: Record<string, string> = $state({});
+  let picking = $state(""); // the message whose reaction picker is open
+  const replyTo = $derived(replying[contact.short] ?? "");
+  const editId = $derived(editing[contact.short] ?? "");
+  const quoteBar = $derived(replyTo ? quoteOf(messages, replyTo) : null);
   let sent = $state(0); // counts sends, so the plane flies once for each
   let log: HTMLElement | undefined = $state(); // scrolls
   let list: HTMLElement | undefined = $state(); // the messages in it
@@ -212,16 +245,67 @@
     const text = typed.trim();
     if (!text || busy) return;
     busy = true;
+    const target = editing[short] ? messages.find((m) => m.id === editing[short]) : undefined;
+    const answer = replying[short] ?? "";
     // The contact may have changed while this was on its way: clear only the draft it came from, unless edited.
-    const ok = await onsend(text);
-    if (ok) sent++;
-    if (ok && drafts[short] === typed) drafts[short] = "";
+    const ok = target ? await onedit(target, text) : await onsend(text, answer);
+    if (ok && !target) sent++;
+    if (ok && drafts[short] === typed) {
+      drafts[short] = "";
+      replying[short] = "";
+      editing[short] = "";
+    }
     busy = false;
     field?.focus();
   }
 
   function keydown(e: KeyboardEvent) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) submit(e);
+    else if (e.key === "Escape" && (replyTo || editId)) {
+      e.preventDefault();
+      cancelCompose();
+    }
+  }
+
+  function cancelCompose() {
+    if (editId) drafts[contact.short] = "";
+    replying[contact.short] = "";
+    editing[contact.short] = "";
+    field?.focus();
+  }
+  function startReply(m: Message) {
+    editing[contact.short] = "";
+    replying[contact.short] = m.id;
+    field?.focus();
+  }
+  function startEdit(m: Message) {
+    replying[contact.short] = "";
+    editing[contact.short] = m.id;
+    drafts[contact.short] = m.text;
+    field?.focus();
+  }
+  function pick(m: Message, emoji: string) {
+    picking = "";
+    // The same emoji again takes it off.
+    onreact(m, m.reactions?.mine === emoji ? "" : emoji);
+  }
+  /** Brings the quoted message into view, if it is drawn. */
+  function jump(id: string) {
+    const el = list?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1200);
+  }
+  function itemsFor(m: Message) {
+    const a = actionsFor(m, tooOld);
+    return [
+      ...(a.reply ? [{ label: "Reply", run: () => startReply(m) }] : []),
+      ...(a.react ? [{ label: "React", run: () => (picking = m.id) }] : []),
+      ...(a.edit ? [{ label: "Edit", run: () => startEdit(m) }] : []),
+      ...(a.deleteBoth ? [{ label: "Delete for both", danger: true, run: () => ondelete(m, true) }] : []),
+      { label: "Delete on this computer", danger: true, run: () => ondelete(m, false) },
+    ];
   }
 </script>
 
@@ -266,8 +350,31 @@
         <li class="day"><span>{row.label}</span></li>
       {:else}
       {@const m = row.m}
-      <li class="msg" class:out={m.outgoing} class:cont={row.cont} class:tail={row.last} class:failed={m.state === "failed"} class:arrive={fresh.has(m.id)}>
-        {#if m.file}
+      {@const q = m.reply_to ? quoteOf(messages, m.reply_to) : null}
+      <li class="msg" data-id={m.id} class:out={m.outgoing} class:cont={row.cont} class:tail={row.last} class:failed={m.state === "failed"} class:arrive={fresh.has(m.id)}>
+        {#if q && !m.deleted}
+          <button type="button" class="quote" onclick={() => jump(m.reply_to ?? "")} aria-label="Reply to {q.who === 'you' ? 'you' : name}: {q.text}">
+            <span class="quote-who">{q.who === "you" ? "You" : name}</span>
+            <span class="quote-text" dir="auto">{q.text}</span>
+          </button>
+        {/if}
+        <span class="msg-actions">
+          <Menu label="Message actions" items={itemsFor(m)} />
+        </span>
+        {#if picking === m.id}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes it) -->
+          <div class="picker" role="group" aria-label="Pick a reaction" onkeydown={(e) => e.key === "Escape" && (picking = "")}>
+            {#each QUICK_REACTIONS as emoji (emoji)}
+              <button type="button" class:on={m.reactions?.mine === emoji} aria-pressed={m.reactions?.mine === emoji} onclick={() => pick(m, emoji)}>{emoji}</button>
+            {/each}
+            <button type="button" class="link-btn" onclick={() => (picking = "")}>Close</button>
+          </div>
+        {/if}
+        {#if m.deleted}
+          <p class="bubble deleted">Message deleted</p>
+        {:else if m.sticker}
+          <p class="bubble sticker" title="Stickers show in a later version">Sticker</p>
+        {:else if m.file}
           {@const f = m.file}
           {@const t = progress(m)}
           {#if f.image && !broken[m.id]}
@@ -309,11 +416,17 @@
           </span>
         {:else}
           <p class="bubble" dir="auto">{m.text}</p>
-          {#if row.meta}
-            <span class="meta">
-              {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" class:pending={m.state === "pending"} title={m.state === "pending" ? "Beluga keeps trying while it is open." : undefined}>{stamp(time, m.sent_at_ms) && " · "}{stateLabel(m, name, contact.online)}</span>{#if m.state === "pending" && m.id === lastWaiting}<span class="wait-hint">{" · "}Beluga keeps trying while it is open.</span>{/if}{/if}
-            </span>
-          {/if}
+        {/if}
+        {#if m.reactions && (m.reactions.mine || m.reactions.theirs)}
+          {@const r = m.reactions}
+          <span class="reactions" aria-label="Reactions: {[r.theirs && `${name} ${r.theirs}`, r.mine && `you ${r.mine}`].filter(Boolean).join(', ')}">
+            {#if r.theirs}<span title={name}>{r.theirs}</span>{/if}{#if r.mine}<button type="button" class="mine" title="Yours. Click to take it off." onclick={() => onreact(m, "")}>{r.mine}</button>{/if}
+          </span>
+        {/if}
+        {#if !m.file && (row.meta || m.edited)}
+          <span class="meta">
+            {stamp(time, m.sent_at_ms)}{#if m.edited && !m.deleted}{stamp(time, m.sent_at_ms) && " · "}edited{/if}{#if m.outgoing && !m.deleted}<span class="state" class:pending={m.state === "pending"} title={m.state === "pending" ? "Beluga keeps trying while it is open." : undefined}>{" · "}{stateLabel(m, name, contact.online, readUpTo)}</span>{#if m.state === "pending" && m.id === lastWaiting}<span class="wait-hint">{" · "}Beluga keeps trying while it is open.</span>{/if}{/if}
+          </span>
         {/if}
       </li>
       {/if}
@@ -346,6 +459,22 @@
       onshow={() => onshowfile(v)}
     />
   {/if}
+  {#if tooOld}
+    <p class="compose-note muted small">{name}'s Beluga is older: messages arrive, but reactions, edits and deletes reach {name} only after an update.</p>
+  {/if}
+  {#if editId || quoteBar}
+    <div class="compose-bar">
+      <span class="compose-what">
+        {#if editId}
+          <strong>Editing</strong>
+        {:else if quoteBar}
+          <strong>Replying to {quoteBar.who === "you" ? "yourself" : name}</strong>
+          <span class="quote-text" dir="auto">{quoteBar.text}</span>
+        {/if}
+      </span>
+      <button type="button" class="link-btn" onclick={cancelCompose} title="Escape">Cancel</button>
+    </div>
+  {/if}
   <form class="composer" onsubmit={submit}>
     <button type="button" class="slot" onclick={onpick} {disabled} aria-label="Send a file to {name}" title="Send a file (or drop it here)"><Icon name="attach" /></button>
     <label class="sr" for="draft">Message to {name}</label>
@@ -357,7 +486,7 @@
       oninput={(e) => (drafts[contact.short] = e.currentTarget.value)}
       onkeydown={keydown}
       {disabled}
-      placeholder="Write a message"
+      placeholder={editId ? "Edit your message" : "Write a message"}
     ></textarea>
     <button type="submit" class="slot send" class:ready={!!draft.trim()} disabled={disabled || busy || !draft.trim()} aria-label="Send" title="Send (Enter)">
       {#key sent}<span class="plane" class:fly={sent > 0}><Icon name="send" /></span>{/key}

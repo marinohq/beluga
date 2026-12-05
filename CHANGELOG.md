@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   when a reaction, edit or delete couldn't go to them. Every change is kept and sent again until the contact has it,
   like a message, and backups carry them. New local API methods: `chat.react`, `chat.edit`, `receipts.get` and
   `receipts.set`, plus `reply_to` and `sticker` for `chat.send` and `for: "both"` for `chat.delete`.
+- **Replies, reactions, edits and deletes in the desktop app:** each message has a menu to reply, react, edit or delete
+  it for both of you; replies quote what they answer, edited messages say so, and Settings has a read receipts switch
+  (off). Stickers show as a placeholder until the sticker art is in.
   work only between two people who both turn them on (ADR 0019). The nodes don't offer the new version yet.
 - **The Python node speaks chat 0.3:** it sends replies and stickers, and reactions, edits, deletes for both and read
   receipts, over the local API (`chat.react`, `chat.edit`, `chat.delete` with `for: "both"`, `receipts.get`,

@@ -39,6 +39,8 @@
   let nameNote = $state("");
   let near: Nearby | null = $state(null);
   let nearBusy = $state(false);
+  let receipts: boolean | null = $state(null);
+  let receiptsBusy = $state(false);
   let error = $state("");
   // svelte-ignore state_referenced_locally
   let tab = $state(section);
@@ -52,7 +54,21 @@
 
   onMount(() => {
     node.nearby().then((n) => (near = n)).catch((e) => (error = node.errorText(e)));
+    node.receipts().then((r) => (receipts = r.on)).catch((e) => (error = node.errorText(e)));
   });
+
+  async function toggleReceipts() {
+    if (receipts === null || receiptsBusy) return;
+    receiptsBusy = true;
+    error = "";
+    try {
+      receipts = (await node.setReceipts(!receipts)).on;
+    } catch (err) {
+      error = node.errorText(err);
+    } finally {
+      receiptsBusy = false;
+    }
+  }
 
   async function saveName(e: Event) {
     e.preventDefault();
@@ -217,6 +233,24 @@
     <p class="muted small" aria-live="polite">{nameNote || "Your contacts see it. A contact who renamed you keeps their name for you."}</p>
   </section>
   <FacePicker {short} {portrait} {picture} onchange={onnamed} />
+  <section class="setting">
+    <div class="switch-row">
+      <span id="receipts-label">Read receipts</span>
+      <button
+        type="button"
+        role="switch"
+        class="switch"
+        aria-checked={receipts ?? false}
+        aria-labelledby="receipts-label"
+        aria-describedby="receipts-note"
+        disabled={receipts === null || receiptsBusy}
+        onclick={toggleReceipts}
+      ><span class="knob" aria-hidden="true"></span></button>
+    </div>
+    <p id="receipts-note" class="muted small">
+      Off: nobody learns when you read their messages, and you don't see when they read yours. Receipts work only between two people who both turn them on.
+    </p>
+  </section>
   {:else if tab === "protection" && protection && flow}
   <ProtectionCard {protection} {flow} />
   {:else if tab === "nearby"}
