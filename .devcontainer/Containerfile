@@ -1,7 +1,7 @@
 # Beluga dev container: every toolchain the repository uses, pinned to the versions CI and the docs assume.
 # Used by VS Code ("Reopen in Container", devcontainer.json) and as the base of the test container
 # (test.Containerfile, `make container-check`). Build context: .devcontainer/
-FROM docker.io/library/ubuntu:24.04
+FROM docker.io/library/ubuntu:26.04
 
 ARG GO_VERSION=1.26.11
 ARG NODE_VERSION=22.22.2
