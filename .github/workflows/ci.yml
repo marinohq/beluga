@@ -21,8 +21,8 @@ jobs:
       run:
         working-directory: beluga-go
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
@@ -51,8 +51,8 @@ jobs:
         shell: bash
         working-directory: beluga-go
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
@@ -71,18 +71,18 @@ jobs:
         shell: bash
         working-directory: beluga-go/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: GTK 4 and WebKitGTK 6.0 (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: beluga-go/desktop/go.mod
           cache-dependency-path: beluga-go/desktop/go.sum
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: beluga-go/desktop/frontend/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -122,20 +122,20 @@ jobs:
     env:
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: beluga-go/desktop/go.mod
           cache-dependency-path: beluga-go/desktop/go.sum
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: beluga-go/desktop/frontend/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
       - run: wails3 generate bindings -f '-tags server' -clean=true -ts
       - run: pnpm install --frozen-lockfile
@@ -159,8 +159,8 @@ jobs:
     # testbed, Bash in it, and only `#!/usr/bin/env bash` or `#!/bin/sh` shebangs (Makefile lint-repo).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: beluga-go/go.mod
           cache: false
@@ -177,8 +177,8 @@ jobs:
       run:
         working-directory: beluga-py
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -191,11 +191,11 @@ jobs:
       run:
         working-directory: beluga-web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: beluga-web/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
