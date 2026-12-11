@@ -89,6 +89,7 @@ type Node interface {
 	DeleteMessage(ctx context.Context, ref, id string) (map[string]any, error)
 	Search(ctx context.Context, ref, query string, limit int) (messages []map[string]any, more bool, err error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
+	SendFileAs(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error)
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
@@ -262,6 +263,10 @@ func (a adapter) History(ref string, before []byte, limit int) ([]map[string]any
 
 func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
 	return a.n.SendFile(ctx, ref, path)
+}
+
+func (a adapter) SendFileAs(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error) {
+	return a.n.SendFileAs(ctx, ref, path, kind, durationMS)
 }
 
 func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
@@ -494,6 +499,9 @@ type params struct {
 	// chat.history
 	Before string `json:"before"`
 	Limit  *int   `json:"limit"`
+	// file.send: what the file is (spec §5.7), and a voice message's or video's length
+	Kind       string  `json:"kind"`
+	DurationMS *uint64 `json:"duration_ms"`
 	// file.retry
 	ID string `json:"id"`
 	// file.accept
@@ -714,7 +722,11 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		if err := errors.Join(need("contact", p.Contact), need("path", p.Path)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}
 		}
-		return s.n.SendFile(ctx, p.Contact, p.Path)
+		var dur uint64
+		if p.DurationMS != nil {
+			dur = *p.DurationMS
+		}
+		return s.n.SendFileAs(ctx, p.Contact, p.Path, p.Kind, dur)
 	case "file.retry":
 		if err := errors.Join(need("contact", p.Contact), need("id", p.ID)); err != nil {
 			return nil, &Error{CodeInvalidParams, err.Error()}

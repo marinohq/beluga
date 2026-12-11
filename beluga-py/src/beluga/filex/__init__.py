@@ -5,6 +5,7 @@ from beluga.filex.filex import (
     DEFAULT_MAX_SIZE,
     STEP_TIMEOUT,
     Goodbye,
+    Media,
     NotAcceptedError,
     Received,
     TransferError,
@@ -12,6 +13,7 @@ from beluga.filex.filex import (
     decline,
     drop_placeholder,
     matches,
+    read_offer,
     receive_file,
     send_file,
 )
@@ -21,6 +23,7 @@ __all__ = [
     "DEFAULT_MAX_SIZE",
     "STEP_TIMEOUT",
     "Goodbye",
+    "Media",
     "NotAcceptedError",
     "Received",
     "TransferError",
@@ -28,6 +31,7 @@ __all__ = [
     "decline",
     "drop_placeholder",
     "matches",
+    "read_offer",
     "receive_file",
     "send_file",
 ]

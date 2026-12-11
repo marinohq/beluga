@@ -42,6 +42,7 @@ func (n *Node) RemoveContact(ctx context.Context, ref string) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	n.removePartialsOf(c.Pub) // before the store forgets where they are
 	if err := n.store.Remove(ctx, c.Pub); err != nil {
 		return nil, err
 	}

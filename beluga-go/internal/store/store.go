@@ -701,6 +701,9 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM unheard WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM partials WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}

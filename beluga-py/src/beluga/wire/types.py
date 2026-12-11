@@ -24,6 +24,8 @@ class MsgType(IntEnum):
     CHUNK_REQ = 22
     CHUNK = 23
     FILE_DONE = 24
+    # Files 0.3.0 (spec §5.7): the offer with what the file is. FILE_OFFER (20) is 0.2.0's.
+    FILE_OFFER_3 = 25
     SHARE_WALK = 30
     SHARE_STAT = 31
     SHARE_READDIR = 32

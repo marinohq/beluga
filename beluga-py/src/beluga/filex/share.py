@@ -10,11 +10,13 @@ import asyncio
 import json
 import os
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from beluga.filex.filex import (
     STEP_TIMEOUT,
+    Media,
     Progress,
     Received,
     TransferError,
@@ -28,6 +30,7 @@ from beluga.wire.bodies import (
     MAX_NAME,
     Entry,
     FileOffer,
+    FileOffer3,
     ShareCode,
     ShareEntries,
     ShareError,
@@ -146,9 +149,14 @@ def _page(directory: Path, offset: int) -> ShareEntries:
 
 
 async def serve(
-    stream: SecureStream, first: Envelope, root: Path | None, progress: Progress | None = None
+    stream: SecureStream,
+    first: Envelope,
+    root: Path | None,
+    progress: Progress | None = None,
+    media_for: Callable[[str], Media] | None = None,
 ) -> FileOffer | None:
-    """Answer browse requests until the stream ends; returns the offer if a file was read."""
+    """Answer browse requests until the stream ends; returns the offer if a file was read. With
+    `media_for` (a 0.3.0 stream) a file read is offered with the 0.3.0 offer (§5.7)."""
     env: Envelope | None = first
     while env is not None:
         req = parse_body(env)
@@ -160,7 +168,8 @@ async def serve(
                 target, entry = await asyncio.to_thread(resolve, root, req.path)
                 if entry.dir:
                     raise ShareFailed(ShareCode.IS_DIR)
-                return await send_file(stream, target, progress=progress)
+                media = media_for(target.name) if media_for is not None else None
+                return await send_file(stream, target, progress=progress, media=media)
             if isinstance(req, ShareWalk):
                 _, entry = await asyncio.to_thread(resolve, root, req.path)
                 reply = ShareStat(entry)
@@ -213,12 +222,14 @@ async def get_remote(
     *,
     max_size: int,
     progress: Progress | None = None,
+    v3: bool = False,
 ) -> Received:
+    """Read a shared file. `v3`: the stream is 0.3.0, so the offer must be the 0.3.0 one (§5.7)."""
     await stream.send_message(ShareRead(path).envelope())
     async with asyncio.timeout(STEP_TIMEOUT):
         got = parse_body(await stream.recv_message())
     if isinstance(got, ShareError):
         raise ShareFailed(got.code)
-    if not isinstance(got, FileOffer):
+    if type(got) is not (FileOffer3 if v3 else FileOffer):
         raise TransferError("expected a file offer")
     return await receive_file(stream, dest, max_size=max_size, progress=progress, offer=got)
