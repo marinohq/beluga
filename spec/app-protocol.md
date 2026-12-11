@@ -178,7 +178,10 @@ already knows from the invite, so the transport handshake authenticates the invi
 2. Inviter compares the secret in constant time with its unexpired, unused invites. On a match it marks the invite
    used (one-time), stores the invitee's authenticated public key and hints as a contact, and replies
    INVITE_RESULT `{0: true, 1: <the inviter's display name>}`. Otherwise it replies `{0: false, 1: ""}`: the
-   inviter's name goes only to someone who held a valid invite.
+   inviter's name goes only to someone who held a valid invite. An inviter should remember which key used an invite
+   until it expires, and answer that same key `true` again (Go node): an invitee whose INVITE_RESULT was lost
+   tries again, and a plain `false` would leave the inviter with the contact and the invitee without it. Any other
+   key still gets `false`, and removing the contact forgets it.
 3. Either side closes. On `true` the invitee stores the inviter as a contact.
 
 Display names are suggestions, chosen by the person they name. A node uses a received name only for a **new**
