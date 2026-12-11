@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -291,6 +292,34 @@ func TestLiveTor(t *testing.T) {
 			}
 		}
 		_ = c2.Close()
+	}
+}
+
+// locateFrom finds tor in each layout a release ships: beside the program (archives), ../lib/beluga/tor (Linux
+// packages) and ../Resources/tor (the macOS app, whose program is in Contents/MacOS).
+func TestLocateLayouts(t *testing.T) {
+	name := "tor"
+	if runtime.GOOS == "windows" {
+		name = "tor.exe"
+	}
+	for _, rel := range []string{"tor", "../lib/beluga/tor", "../Resources/tor"} {
+		t.Run(rel, func(t *testing.T) {
+			root := t.TempDir()
+			bin := filepath.Join(root, "MacOS")
+			want := filepath.Join(bin, filepath.FromSlash(rel), name)
+			if err := os.MkdirAll(filepath.Dir(want), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(want, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := locateFrom(bin); err != nil || filepath.Clean(got) != filepath.Clean(want) {
+				t.Fatalf("%q %v, want %q", got, err, want)
+			}
+		})
+	}
+	if _, err := locateFrom(t.TempDir()); !errors.Is(err, ErrNoTor) {
+		t.Fatalf("empty folder: %v", err)
 	}
 }
 
