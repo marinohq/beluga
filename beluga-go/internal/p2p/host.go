@@ -341,7 +341,8 @@ func virtualBridge(ip net.IP) bool {
 }
 
 // RankAddrs orders a node's addresses by how likely a contact can use them, for the hints in invites and HINTS:
-// one address per IP first (public IPv4, global IPv6, private IPv4, Tailscale/carrier NAT, relayed), then the other transports for the same
+// the best address of each kind first (public IPv4, global IPv6, private IPv4, Tailscale/carrier NAT, relayed), then one address
+// for each other IP, then the other transports for the same
 // IPs. Loopback and link-local addresses are dropped when anything better exists, and the default subnets of virtual bridges
 // (Docker, libvirt, Podman) go last. Each hint repeats the 52-character peer ID, so a short, good list keeps invite links and
 // QR codes small.
@@ -416,10 +417,25 @@ func RankAddrs(addrs []ma.Multiaddr) []ma.Multiaddr {
 			seen[rs[i].ip] = true
 		}
 	}
+	// Pass 0 takes the best address of each kind, so a short invite (the apps cut it to 3 or 4) holds every kind of
+	// route: a Mac keeps several global IPv6 addresses (stable privacy plus a week of temporary ones), and they used
+	// to fill it and push out the LAN address, the one that works when the friend's router drops incoming IPv6.
+	kind := map[int]bool{}
+	pass := make([]int, len(rs))
+	for i, r := range rs {
+		switch {
+		case !r.first:
+			pass[i] = 2
+		case !kind[r.s]:
+			kind[r.s] = true
+		default:
+			pass[i] = 1
+		}
+	}
 	out := make([]ma.Multiaddr, 0, len(rs))
-	for _, pass := range []bool{true, false} {
-		for _, r := range rs {
-			if r.first == pass && (r.s >= 0 || best < 0) {
+	for p := range 3 {
+		for i, r := range rs {
+			if pass[i] == p && (r.s >= 0 || best < 0) {
 				out = append(out, r.a)
 			}
 		}
