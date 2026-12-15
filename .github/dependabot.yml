@@ -7,7 +7,7 @@ updates:
     groups: { actions: { patterns: ["*"] } }
     labels: ["area: deps", "area: ci"]
   - package-ecosystem: gomod
-    directories: ["/beluga-go", "/beluga-go/desktop"]
+    directories: ["/beluga-go", "/beluga-go/desktop", "/beluga-go/mobile"]
     schedule: { interval: weekly }
     groups: { go: { patterns: ["*"] } }
     labels: ["area: deps", "area: go"]
@@ -20,6 +20,8 @@ updates:
     directories: ["/beluga-web", "/beluga-go/desktop/frontend"]
     schedule: { interval: weekly }
     groups: { js: { patterns: ["*"] } }
+    # TypeScript 7 (the native compiler) breaks svelte-check and astro check; take it when both support it.
+    ignore: [{ dependency-name: typescript, update-types: ["version-update:semver-major"] }]
     labels: ["area: deps"]
   - package-ecosystem: docker
     directories: ["/beluga-go/deploy", "/beluga-py/deploy", "/.devcontainer"]
