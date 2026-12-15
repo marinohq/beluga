@@ -30,6 +30,10 @@ On Linux:
 
 The packages bring the node (`belugad`), the command line (`beluga`) and the terminal app (`beluga-tui`) too.
 
+On macOS, unpack `beluga-desktop-…-macos-arm64.tar.gz` and move **Beluga** to Applications. It is one app with the
+node inside. The app isn't signed yet, so the first time macOS stops it: open **System Settings › Privacy & Security**
+and choose **Open Anyway**. For the terminal app and the command line, get `beluga-…-darwin-arm64.tar.gz` too.
+
 ## Your first friend
 
 1. Choose the name your friends will see. You can change it later in **Settings > You**, and pick your picture there:

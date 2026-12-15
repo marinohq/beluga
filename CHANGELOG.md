@@ -17,6 +17,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
   app records voice messages yet.
 
+### Changed
+
+- **On a Mac, Beluga is one app.** The macOS download is now Beluga.app, with the node inside it, to drag to
+  Applications, instead of a folder of four programs. The terminal app and the command line are in the separate
+  `beluga-…-darwin` download for whoever wants them.
+
 ### Security
 
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known
