@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known
+  vulnerabilities in code the node calls. Three are in the standard library's `net/http`; six are in the DTLS library
+  that go-libp2p's WebRTC transport uses, two of them a way around client authentication. Two accepted findings are
+  left, listed with the reason in `beluga-go/vulncheck.sh`.
+
 ### Fixed
 
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
