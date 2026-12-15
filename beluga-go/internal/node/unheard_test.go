@@ -239,14 +239,14 @@ func TestSenderThatGivesUpResets(t *testing.T) {
 	a, b := newNode(t), newNode(t)
 	befriend(t, a, b)
 	end := make(chan error, 1)
-	a.host.SetStreamHandler(p2p.ProtoFilex, func(s network.Stream) {
+	onFilex(a, func(s network.Stream) {
 		defer func() { _ = s.Close() }()
 		env, err := wire.ReadMessage(s)
 		if err != nil {
 			end <- err
 			return
 		}
-		o, _ := wire.Expect[wire.FileOffer](env)
+		o, _, _ := wire.ReadOffer(env)
 		for _, m := range []wire.Body{&wire.FileAccept{FileID: o.FileID, Accept: true}, &wire.ChunkReq{FileID: o.FileID, Index: 9}} {
 			e, _ := wire.NewEnvelope(m)
 			_ = wire.WriteMessage(s, e)
@@ -269,14 +269,14 @@ func TestSenderThatCannotRecordResets(t *testing.T) {
 	a, b := newNode(t), newNode(t)
 	befriend(t, a, b)
 	end := make(chan error, 1)
-	a.host.SetStreamHandler(p2p.ProtoFilex, func(s network.Stream) {
+	onFilex(a, func(s network.Stream) {
 		defer func() { _ = s.Close() }()
 		env, err := wire.ReadMessage(s)
 		if err != nil {
 			end <- err
 			return
 		}
-		o, _ := wire.Expect[wire.FileOffer](env)
+		o, _, _ := wire.ReadOffer(env)
 		_ = b.store.Close() // the disk gave out
 		_ = filex.AlreadyHave(s, o)
 		_, err = s.Read(make([]byte, 1))
@@ -303,4 +303,10 @@ func TestSameFileTwiceAtOnce(t *testing.T) {
 	go func() { time.Sleep(200 * time.Millisecond); _ = s.Close() }()
 	sends(t, b, src)
 	have(t, a, b, 12, 12)
+}
+
+// onFilex makes h answer file streams of both versions, as a test receiver.
+func onFilex(n *Node, h network.StreamHandler) {
+	n.host.SetStreamHandler(p2p.ProtoFilex, h)
+	n.host.SetStreamHandler(p2p.ProtoFilex3, h)
 }

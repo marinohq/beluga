@@ -8,7 +8,7 @@
 //
 //	/beluga/contact/0.2.0
 //	/beluga/chat/0.2.0
-//	/beluga/filex/0.2.0
+//	/beluga/filex/0.2.0, /beluga/filex/0.3.0
 //
 // Payloads on those streams follow spec/app-protocol.md, shared with beluga-py.
 package p2p

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/subtle"
@@ -83,6 +84,7 @@ type Store struct {
 	contacts   map[string]*Contact // guarded by mu; key is the hex public key
 	unread     map[string]int      // guarded by mu; counts by contact, dropped when they may have changed
 	invites    []*invite.Invite    // guarded by mu
+	used       []usedInvite        // guarded by mu; redeemed invites, until they expire (Redeem)
 	profile    profile             // guarded by mu
 	settings   Settings            // guarded by mu
 	adding     []Adding            // guarded by mu; invites this node is still redeeming (adding.go)
@@ -200,6 +202,9 @@ func (s *Store) load(ctx context.Context) error {
 		return err
 	}
 	if err := s.loadKV(ctx, "settings", &s.settings); err != nil {
+		return err
+	}
+	if err := s.loadKV(ctx, "used_invites", &s.used); err != nil {
 		return err
 	}
 	return s.loadKV(ctx, "adding", &s.adding)
@@ -701,6 +706,9 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM unheard WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM partials WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE conv = ?`, s.k.lookup("conv", pub)); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
@@ -712,6 +720,12 @@ func (s *Store) Remove(ctx context.Context, pub []byte) error {
 	}
 	delete(s.unread, k)
 	delete(s.contacts, k)
+	// A removed contact returns only with a new invite, not by redeeming the one it already used again.
+	if n := len(s.used); n > 0 {
+		if s.used = slices.DeleteFunc(s.used, func(u usedInvite) bool { return bytes.Equal(u.Pub, pub) }); len(s.used) < n {
+			return s.saveUsedLocked(ctx, time.Now())
+		}
+	}
 	return nil
 }
 
@@ -794,8 +808,21 @@ func (s *Store) HasLiveInvite(now time.Time) bool {
 	return slices.ContainsFunc(s.invites, func(inv *invite.Invite) bool { return !inv.Expired(now) })
 }
 
-// Redeem consumes an unexpired invite with this secret. Every secret is compared in constant time.
-func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool, error) {
+// usedInvite is an invite made here that pub redeemed. It is kept until the invite expires, so the same Beluga can
+// redeem it again when INVITE_RESULT never reached it (a dropped connection, a closed app, a tor circuit that broke):
+// otherwise the inviter would have the contact and the invitee would not, and only a new invite could repair it.
+type usedInvite struct {
+	Secret []byte `json:"secret"`
+	Pub    []byte `json:"pub"`
+	Exp    uint64 `json:"exp"` // seconds since 1970, as invite.Invite.Exp
+}
+
+func (u usedInvite) expired(now time.Time) bool { return uint64(now.Unix()) >= u.Exp } //nolint:gosec // now is after 1970
+
+// Redeem consumes an unexpired invite with this secret for the Beluga with key pub. An invite pub already redeemed
+// answers true again until it expires; for anyone else a used invite stays used. Every secret is compared in
+// constant time.
+func (s *Store) Redeem(ctx context.Context, secret, pub []byte, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	match := -1
@@ -805,10 +832,27 @@ func (s *Store) Redeem(ctx context.Context, secret []byte, now time.Time) (bool,
 		}
 	}
 	if match < 0 {
-		return false, nil
+		again := false
+		for _, u := range s.used {
+			if subtle.ConstantTimeCompare(u.Secret, secret) == 1 && !u.expired(now) && bytes.Equal(u.Pub, pub) {
+				again = true
+			}
+		}
+		return again, nil
 	}
+	inv := s.invites[match]
 	s.invites = slices.Delete(s.invites, match, match+1)
+	s.used = append(s.used, usedInvite{Secret: slices.Clone(inv.Secret), Pub: slices.Clone(pub), Exp: inv.Exp})
+	if err := s.saveUsedLocked(ctx, now); err != nil {
+		return false, err
+	}
 	return true, s.saveInvitesLocked(ctx, now)
+}
+
+// saveUsedLocked keeps the redeemed invites that have not expired. s.mu must be held.
+func (s *Store) saveUsedLocked(ctx context.Context, now time.Time) error {
+	s.used = slices.DeleteFunc(s.used, func(u usedInvite) bool { return u.expired(now) })
+	return s.saveKVLocked(ctx, "used_invites", s.used)
 }
 
 // OnionKey is the key of this node's onion service ("ED25519-V3:..."), sealed like everything here, so its onion

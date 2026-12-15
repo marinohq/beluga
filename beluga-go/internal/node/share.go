@@ -94,7 +94,7 @@ func (n *Node) browse(ctx context.Context, ref, path string) (stream, string, er
 	if err != nil {
 		return nil, "", err
 	}
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex3, p2p.ProtoFilex)
 	return s, c.Short(), err
 }
 
@@ -141,7 +141,7 @@ func (n *Node) ShareGet(ctx context.Context, ref, path string) (map[string]any, 
 		return nil, err
 	}
 	tid := randHex(8)
-	saved, offer, err := filex.GetRemote(s, path, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
+	saved, offer, err := filex.GetRemoteOn(s, s.proto() == p2p.ProtoFilex3, path, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
 	})
 	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) { // saved is what counts here
@@ -163,7 +163,11 @@ func (n *Node) ShareGet(ctx context.Context, ref, path string) (map[string]any, 
 func (n *Node) serveShare(s stream, pub []byte, env *wire.Envelope) error {
 	tid := randHex(8)
 	nid, _ := identity.NodeIDOf(pub) //nolint:errcheck // pub came from a verified peer ID
-	offer, err := filex.ServeShare(s, env, n.share.RootFor(hex.EncodeToString(pub)), func(done, total uint64) {
+	var media filex.MediaFor
+	if s.proto() == p2p.ProtoFilex3 {
+		media = mediaForName // the 0.3.0 offer on a 0.3.0 stream (spec §5.7)
+	}
+	offer, err := filex.ServeShareWith(s, env, n.share.RootFor(hex.EncodeToString(pub)), media, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {

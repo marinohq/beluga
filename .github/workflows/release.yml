@@ -3,7 +3,8 @@ name: release
 # A tag vX.Y.Z (the version in beluga-py/pyproject.toml) runs the full CI, then builds and publishes:
 #   Go: belugad, beluga and beluga-tui for Linux, macOS, Windows (amd64, arm64) and Android (arm64, e.g. Termux)
 #   Desktop: the app (the node is inside it) for Linux, macOS and Windows (unsigned for now). Windows: one .exe and an
-#   installer that adds the firewall rule; Linux and macOS: belugad, beluga and beluga-tui beside it for the terminal
+#   installer that adds the firewall rule; macOS: Beluga.app, one program (beluga-tui and beluga are in the Go
+#   archive); Linux: belugad, beluga and beluga-tui beside it for the terminal
 #   Every build where Tor exists carries the Tor Project's tor program for the onion route (beluga-go/tor/fetch.sh);
 #   on Windows the installer carries it, the lone .exe goes without the onion route
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
@@ -126,7 +127,7 @@ jobs:
           out="$PWD/dist/$name"; mkdir -p "$out"
           ld="-s -w -X github.com/marinohq/beluga/beluga-go/internal/version.Version=v${VERSION}"
           gui=""; exe=""; [ "$RUNNER_OS" = Windows ] && gui="-H=windowsgui" && exe=".exe"
-          if [ "$RUNNER_OS" != Windows ]; then
+          if [ "$RUNNER_OS" = Linux ]; then
             (cd beluga-go && CGO_ENABLED=0 go build -trimpath -ldflags="$ld" -o "$out/" ./cmd/belugad ./cmd/beluga ./cmd/beluga-tui)
           fi
           cd beluga-go/desktop
@@ -140,6 +141,13 @@ jobs:
             # beluga-go zip.
             sh build/windows/installer.sh "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name-setup.exe" "$VERSION" "$out/tor"
             mv "$out/beluga-desktop.exe" "$GITHUB_WORKSPACE/dist/$name.exe"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            # One app to drag to Applications: the program (with the node in it) and tor inside Beluga.app.
+            app="$RUNNER_TEMP/$name"; mkdir -p "$app"
+            sh build/darwin/package.sh "$out/beluga-desktop" "$app" "$VERSION" "$out/tor"
+            cp ../../LICENSE ../../README.md ../../PRIVACY.md "$app/"
+            (cd "$RUNNER_TEMP" && tar -czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" "$name")
+            test "$(tar -tzf "$GITHUB_WORKSPACE/dist/$name.tar.gz" | grep -c 'Contents/MacOS/.')" = 1 # one program
           else
             cp ../../LICENSE ../../README.md ../../PRIVACY.md "$out/"
             (cd "$GITHUB_WORKSPACE/dist" && tar -czf "$name.tar.gz" "$name")
@@ -297,7 +305,7 @@ jobs:
         with:
           name: python
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   containers:
     needs: [ci, version]

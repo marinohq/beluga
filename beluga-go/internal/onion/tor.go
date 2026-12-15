@@ -18,8 +18,8 @@ import (
 var ErrNoTor = errors.New("onion: no tor here")
 
 // Locate finds the tor program: $BELUGA_TOR if set, else tor/tor (tor.exe on Windows) next to this program, as the
-// archives ship it, else ../lib/beluga/tor/tor from it, as the Linux packages do (/usr/lib/beluga/tor). Its
-// libraries sit next to it.
+// archives ship it, else ../lib/beluga/tor/tor from it, as the Linux packages do (/usr/lib/beluga/tor), else
+// ../Resources/tor/tor, as the macOS app carries it (Beluga.app/Contents/Resources/tor). Its libraries sit next to it.
 func Locate() (string, error) {
 	if p := os.Getenv("BELUGA_TOR"); p != "" {
 		return checkExe(p)
@@ -31,12 +31,20 @@ func Locate() (string, error) {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
+	return locateFrom(filepath.Dir(exe))
+}
+
+// locateFrom looks for tor in the places Locate names, relative to dir, the folder of the running program.
+func locateFrom(dir string) (string, error) {
 	name := "tor"
 	if runtime.GOOS == "windows" {
 		name = "tor.exe"
 	}
-	dir := filepath.Dir(exe)
-	for _, p := range []string{filepath.Join(dir, "tor", name), filepath.Join(dir, "..", "lib", "beluga", "tor", name)} {
+	for _, p := range []string{
+		filepath.Join(dir, "tor", name),
+		filepath.Join(dir, "..", "lib", "beluga", "tor", name),
+		filepath.Join(dir, "..", "Resources", "tor", name),
+	} {
 		if found, err := checkExe(p); err == nil {
 			return found, nil
 		}

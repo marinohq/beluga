@@ -46,6 +46,10 @@ type File struct {
 	Transfer string `json:"transfer,omitempty"`
 	// Attempts counts transfers that started and broke; the outbox gives up after a few.
 	Attempts int `json:"attempts,omitempty"`
+	// Kind is what the file is meant as (spec §5.7): "" or "file", "image", "voice", "video". For a received file it
+	// is the sender's hint. DurationMS is a voice message's or video's length, 0 if none or not known.
+	Kind       string `json:"kind,omitempty"`
+	DurationMS uint64 `json:"duration_ms,omitempty"`
 }
 
 // Message is one chat message in a conversation.

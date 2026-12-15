@@ -93,8 +93,13 @@ func hashFile(f *os.File) (uint64, []byte, error) {
 }
 
 // SendFile offers path under id, the conversation item's ID (§5.6: both sides' items share it), and serves chunk
-// requests until the receiver reports its result. A nil id picks a random one.
+// requests until the receiver reports its result. A nil id picks a random one. It sends the 0.2.0 offer.
 func SendFile(rw io.ReadWriter, id []byte, path string, progress Progress) (*wire.FileOffer, error) {
+	return SendFileWith(rw, id, path, nil, progress)
+}
+
+// SendFileWith is SendFile with the 0.3.0 offer when media is set (spec §5.7), for a stream on /beluga/filex/0.3.0.
+func SendFileWith(rw io.ReadWriter, id []byte, path string, media *wire.Media, progress Progress) (*wire.FileOffer, error) {
 	name := filepath.Base(path)
 	if !wire.ValidFileName(name) {
 		return nil, fmt.Errorf("filex: file name not allowed")
@@ -104,11 +109,12 @@ func SendFile(rw io.ReadWriter, id []byte, path string, progress Progress) (*wir
 		return nil, fmt.Errorf("filex: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	return sendOpen(rw, f, id, name, progress)
+	return sendOpen(rw, f, id, name, media, progress)
 }
 
-// sendOpen offers the open file f under name and id (random if nil) and serves it (§5.3 from the sender's side).
-func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, progress Progress) (*wire.FileOffer, error) {
+// sendOpen offers the open file f under name and id (random if nil) and serves it (§5.3 from the sender's side): with
+// the 0.3.0 offer when media is set (§5.7).
+func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, media *wire.Media, progress Progress) (*wire.FileOffer, error) {
 	if id == nil {
 		id = make([]byte, wire.IDLen)
 		if _, err := rand.Read(id); err != nil {
@@ -123,7 +129,7 @@ func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, progress Pro
 	}
 	offer := &wire.FileOffer{FileID: id, Name: name, Size: size, ChunkSize: wire.DefaultChunk, BLAKE3: digest}
 	step(rw)
-	if err := send(rw, offer); err != nil {
+	if err := send(rw, wire.OfferBody(offer, media)); err != nil {
 		return nil, err
 	}
 	waitLong(rw, AcceptTimeout)
@@ -141,10 +147,12 @@ func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, progress Pro
 	if !acc.Accept {
 		return nil, ErrDeclined
 	}
-	var sent uint64
+	// The receiver requests in ascending order and may start anywhere (a resume, §5.7), so the end has come when the
+	// last chunk was served; an empty file has none.
+	servedLast := offer.Chunks() == 0
 	buf := make([]byte, offer.ChunkSize)
 	for {
-		if sent >= size {
+		if servedLast {
 			waitLong(rw, doneTimeout) // the receiver saves the file before it says FILE_DONE
 		} else {
 			step(rw)
@@ -183,9 +191,9 @@ func sendOpen(rw io.ReadWriter, f *os.File, id []byte, name string, progress Pro
 		if err := send(rw, &wire.Chunk{FileID: offer.FileID, Index: req.Index, Data: buf[:n]}); err != nil {
 			return nil, err
 		}
-		sent += n
+		servedLast = servedLast || req.Index == offer.Chunks()-1
 		if progress != nil {
-			progress(sent, size)
+			progress(min(req.Index*offer.ChunkSize+n, size), size)
 		}
 	}
 }
@@ -198,7 +206,7 @@ func ReceiveFile(rw io.ReadWriter, dest string, maxSize uint64, progress Progres
 	if err != nil {
 		return "", nil, fmt.Errorf("filex: read offer: %w", err)
 	}
-	offer, err := wire.Expect[wire.FileOffer](env)
+	offer, _, err := wire.ReadOffer(env)
 	if err != nil {
 		return "", nil, err
 	}
@@ -296,34 +304,82 @@ const syncEvery = 32 << 20
 func ReceiveOffer(
 	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
 ) (string, *wire.FileOffer, error) {
+	return ReceiveOfferResume(rw, offer, dest, maxSize, progress, keep, nil)
+}
+
+// Partials keeps the partial files of broken transfers, so that the same offer again resumes (spec §5.7). One value
+// serves one contact.
+type Partials interface {
+	// Find returns the partial file kept for o and how many chunks from its start are on disk, or "" for none.
+	Find(o *wire.FileOffer) (path string, chunks uint64)
+	// Keep records that path holds o's first chunks chunks, and that they are on disk.
+	Keep(o *wire.FileOffer, path string, chunks uint64) error
+	// Drop forgets o's partial file. The caller removes the file.
+	Drop(o *wire.FileOffer)
+}
+
+// ReceiveOfferResume is ReceiveOffer that resumes from a partial file parts keeps for the offer, and keeps the partial
+// file when the transfer breaks (spec §5.7). Only a stream on /beluga/filex/0.3.0 may resume: a 0.2.0 sender waits for
+// FILE_DONE only after it served every byte. A nil parts resumes nothing.
+func ReceiveOfferResume(
+	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
+	parts Partials,
+) (string, *wire.FileOffer, error) {
 	if offer.Size > maxSize {
+		if parts != nil {
+			forget(parts, offer)
+		}
 		return "", offer, Decline(rw, offer, "above the local size limit")
 	}
 	if err := send(rw, &wire.FileAccept{FileID: offer.FileID, Accept: true}); err != nil {
 		return "", offer, err
 	}
-	suffix := make([]byte, 8)
-	if _, err := rand.Read(suffix); err != nil {
-		return "", offer, fmt.Errorf("filex: %w", err)
+	chunks := offer.Chunks()
+	h := blake3.New(32, nil)
+	f, part, next := resume(parts, offer, h)
+	if f == nil {
+		suffix := make([]byte, 8)
+		if _, err := rand.Read(suffix); err != nil {
+			return "", offer, fmt.Errorf("filex: %w", err)
+		}
+		part = filepath.Join(dest, "."+hex.EncodeToString(suffix)+".part")
+		var err error
+		f, err = os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // random name in dest
+		if err != nil {
+			return "", offer, fmt.Errorf("filex: %w", err)
+		}
+		if parts != nil {
+			// Known before a byte is written, so that a start after a crash doesn't sweep it away.
+			if err := parts.Keep(offer, part, 0); err != nil {
+				parts = nil
+			}
+		}
 	}
-	part := filepath.Join(dest, "."+hex.EncodeToString(suffix)+".part")
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // random name in dest
-	if err != nil {
-		return "", offer, fmt.Errorf("filex: %w", err)
-	}
+	written := next // chunks on disk, from the start; they arrive in the order they were requested
+	kept := false   // the partial file stays for a resume
 	defer func() {
 		_ = f.Close()
-		_ = os.Remove(part)
+		if !kept {
+			_ = os.Remove(part)
+			if parts != nil {
+				parts.Drop(offer)
+			}
+		}
 	}()
-	h := blake3.New(32, nil)
-	var got, next uint64
+	// broke ends a transfer that a resume can finish: the stream failed, not the file or the peer's rules.
+	broke := func(err error) (string, *wire.FileOffer, error) {
+		if parts != nil && written > 0 && f.Sync() == nil && parts.Keep(offer, part, written) == nil {
+			kept = true
+		}
+		return "", offer, err
+	}
+	got := next * offer.ChunkSize
 	var pending []uint64
 	unsynced := 0
-	chunks := offer.Chunks()
 	for next < chunks || len(pending) > 0 {
 		for next < chunks && len(pending) < Window {
 			if err := send(rw, &wire.ChunkReq{FileID: offer.FileID, Index: next}); err != nil {
-				return "", offer, err
+				return broke(err)
 			}
 			pending = append(pending, next)
 			next++
@@ -331,7 +387,7 @@ func ReceiveOffer(
 		step(rw)
 		env, err := wire.ReadMessage(rw)
 		if err != nil {
-			return "", offer, fmt.Errorf("filex: read chunk: %w", err)
+			return broke(fmt.Errorf("filex: read chunk: %w", err))
 		}
 		ch, err := wire.Expect[wire.Chunk](env)
 		if err != nil {
@@ -349,11 +405,15 @@ func ReceiveOffer(
 		if _, err := f.Write(ch.Data); err != nil {
 			return "", offer, fmt.Errorf("filex: write: %w", err)
 		}
+		written++
 		got += uint64(len(ch.Data))
 		if unsynced += len(ch.Data); unsynced >= syncEvery {
 			unsynced = 0
 			if err := f.Sync(); err != nil {
 				return "", offer, fmt.Errorf("filex: write: %w", err)
+			}
+			if parts != nil {
+				_ = parts.Keep(offer, part, written) // best effort: a resume from an older count only asks for more
 			}
 		}
 		if progress != nil {
@@ -361,6 +421,7 @@ func ReceiveOffer(
 		}
 	}
 	if subtle.ConstantTimeCompare(h.Sum(nil), offer.BLAKE3) != 1 {
+		// The partial file goes too (deferred): the next attempt starts from zero.
 		if err := send(rw, &wire.FileDone{FileID: offer.FileID, OK: false}); err != nil {
 			return "", offer, err
 		}
@@ -387,4 +448,55 @@ func ReceiveOffer(
 		return final, offer, fmt.Errorf("%w: %w", ErrDoneNotSent, err)
 	}
 	return final, offer, nil
+}
+
+// resume opens the partial file parts keeps for o, if it still holds what was recorded: it hashes the kept chunks
+// into h, cuts off anything written after them, and returns the file positioned at their end and the next chunk to
+// request. A partial file that can't be used is removed and forgotten. It returns a nil file when there is nothing to
+// resume.
+func resume(parts Partials, o *wire.FileOffer, h io.Writer) (*os.File, string, uint64) {
+	if parts == nil {
+		return nil, "", 0
+	}
+	path, k := parts.Find(o)
+	if path == "" {
+		return nil, "", 0
+	}
+	if k == 0 || k >= o.Chunks() {
+		forgetAt(parts, o, path)
+		return nil, "", 0
+	}
+	keepLen := int64(k * o.ChunkSize) //nolint:gosec // k < chunks, so this is below the offer's size
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() < keepLen {
+		forgetAt(parts, o, path)
+		return nil, "", 0
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0o600) //nolint:gosec // a path this side made and recorded
+	if err != nil {
+		forgetAt(parts, o, path)
+		return nil, "", 0
+	}
+	if _, err := io.Copy(h, io.NewSectionReader(f, 0, keepLen)); err == nil {
+		if err = f.Truncate(keepLen); err == nil {
+			if _, err = f.Seek(keepLen, io.SeekStart); err == nil {
+				return f, path, k
+			}
+		}
+	}
+	_ = f.Close()
+	forgetAt(parts, o, path)
+	return nil, "", 0
+}
+
+// forget removes and forgets o's partial file, if one is kept (an offer that was declined, §5.7).
+func forget(parts Partials, o *wire.FileOffer) {
+	if path, _ := parts.Find(o); path != "" {
+		forgetAt(parts, o, path)
+	}
+}
+
+func forgetAt(parts Partials, o *wire.FileOffer, path string) {
+	_ = os.Remove(path)
+	parts.Drop(o)
 }
