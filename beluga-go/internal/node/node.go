@@ -1061,7 +1061,7 @@ func (n *Node) serveContact(s stream, pub []byte) error {
 	if err != nil {
 		return err
 	}
-	ok, err := n.store.Redeem(n.life, req.Secret, time.Now())
+	ok, err := n.store.Redeem(n.life, req.Secret, pub, time.Now())
 	if err != nil {
 		return err
 	}

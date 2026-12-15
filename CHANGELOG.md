@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A contact added by invite no longer ends up on one side only** (Go node: daemon, desktop, TUI, Android). When the
+  inviter's answer was lost on the way (a network change, a closed app, a broken Tor circuit), the inviter had
+  already stored the contact and used up the invite, so the retry was refused as "used or expired": the inviter saw
+  the contact, the invitee didn't, and only a new invite fixed it. The inviter now remembers who used an invite
+  until it expires and answers that same Beluga again; anyone else is still turned down.
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 

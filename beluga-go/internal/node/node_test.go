@@ -59,7 +59,7 @@ func waitEvent(t *testing.T, ch <-chan Event, kind string) Event {
 
 func TestInviteOneTime(t *testing.T) {
 	t.Parallel()
-	a, b := newNode(t), newNode(t)
+	a, b, c := newNode(t), newNode(t), newNode(t)
 	uri, err := a.CreateInvite(time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +67,12 @@ func TestInviteOneTime(t *testing.T) {
 	if _, err := b.AddContact(context.Background(), uri, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.AddContact(context.Background(), uri, ""); !errors.Is(err, ErrUser) {
+	if _, err := c.AddContact(context.Background(), uri, ""); !errors.Is(err, ErrUser) {
 		t.Fatalf("second redeem: %v", err)
+	}
+	// The Beluga that used it may redeem it again (its answer may have been lost: TestInviteAnswerLost).
+	if _, err := b.AddContact(context.Background(), uri, ""); err != nil {
+		t.Fatalf("the same Beluga again: %v", err)
 	}
 }
 

@@ -66,7 +66,7 @@ func TestReopenKeepsEverything(t *testing.T) {
 	if !s.HasLiveInvite(time.Now()) || s.HasLiveInvite(time.Now().Add(2*time.Hour)) {
 		t.Fatal("live invite not seen, or seen after it expired")
 	}
-	if ok, err := s.Redeem(ctx, inv.Secret, time.Now()); err != nil || !ok {
+	if ok, err := s.Redeem(ctx, inv.Secret, pub(2), time.Now()); err != nil || !ok {
 		t.Fatalf("invite lost: %v %v", ok, err)
 	}
 	if s.HasLiveInvite(time.Now()) {
@@ -181,7 +181,7 @@ func TestMigratesJSON(t *testing.T) {
 	if !ok || c.Name != "Old Friend" || c.AddedAt != 1700000000 || s.ProfileName() != "Me" {
 		t.Fatalf("migrated: %+v %v %q", c, ok, s.ProfileName())
 	}
-	if ok, _ := s.Redeem(ctx, inv.Secret, time.Now()); !ok {
+	if ok, _ := s.Redeem(ctx, inv.Secret, pub(2), time.Now()); !ok {
 		t.Fatal("invite not migrated")
 	}
 	for _, f := range []string{"contacts.json", "invites.json", "profile.json"} {
@@ -310,5 +310,47 @@ func TestFolderNames(t *testing.T) {
 	des, err := os.ReadDir(root)
 	if err != nil || len(des) != len(names) {
 		t.Errorf("%d entries beside %d folders (%v)", len(des), len(names), err)
+	}
+}
+
+// A redeemed invite answers its redeemer again until it expires, also after a restart, and nobody else; removing the
+// contact ends that (spec §5.1).
+func TestRedeemAgainBySameKey(t *testing.T) {
+	t.Parallel()
+	dir, k := t.TempDir(), key(t)
+	s := open(t, dir, k)
+	inv := &invite.Invite{Pub: pub(9), Hints: []string{}, Secret: bytes.Repeat([]byte{7}, 16), Exp: inAnHour()}
+	if err := s.AddInvite(ctx, inv); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Redeem(ctx, inv.Secret, pub(2), time.Now()); err != nil || !ok {
+		t.Fatalf("first redeem: %v %v", ok, err)
+	}
+	if err := s.Put(ctx, Contact{Pub: pub(2)}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s = open(t, dir, k)
+	if ok, err := s.Redeem(ctx, inv.Secret, pub(2), time.Now()); err != nil || !ok {
+		t.Fatalf("the same key again, after a restart: %v %v", ok, err)
+	}
+	if ok, _ := s.Redeem(ctx, inv.Secret, pub(3), time.Now()); ok {
+		t.Fatal("another key redeemed a used invite")
+	}
+	if ok, _ := s.Redeem(ctx, bytes.Repeat([]byte{8}, 16), pub(2), time.Now()); ok {
+		t.Fatal("a secret never made was accepted")
+	}
+	if ok, _ := s.Redeem(ctx, inv.Secret, pub(2), time.Now().Add(2*time.Hour)); ok {
+		t.Fatal("redeemed again after it expired")
+	}
+	if err := s.Remove(ctx, pub(2)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.Redeem(ctx, inv.Secret, pub(2), time.Now()); ok {
+		t.Fatal("a removed contact came back with its old invite")
+	}
+	_ = s.Close()
+	if ok, _ := open(t, dir, k).Redeem(ctx, inv.Secret, pub(2), time.Now()); ok {
+		t.Fatal("a removed contact came back with its old invite after a restart")
 	}
 }
