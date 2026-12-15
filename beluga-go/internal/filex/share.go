@@ -214,15 +214,25 @@ func page(dir string, offset uint64) (*wire.ShareEntries, error) {
 }
 
 // ServeShare answers browse requests, starting with first, until the browser closes the stream or
-// reads a file. root is "" when this peer may not browse. It returns the offer if a file was sent.
+// reads a file. root is "" when this peer may not browse. It returns the offer if a file was sent. It answers
+// SHARE_READ with the 0.2.0 offer.
 func ServeShare(rw io.ReadWriter, first *wire.Envelope, root string, progress Progress) (*wire.FileOffer, error) {
+	return ServeShareWith(rw, first, root, nil, progress)
+}
+
+// MediaFor says what the 0.3.0 offer for a file of this name says about it (§5.7).
+type MediaFor func(name string) wire.Media
+
+// ServeShareWith is ServeShare that answers SHARE_READ with the 0.3.0 offer when media is set, for a stream on
+// /beluga/filex/0.3.0 (§5.7).
+func ServeShareWith(rw io.ReadWriter, first *wire.Envelope, root string, media MediaFor, progress Progress) (*wire.FileOffer, error) {
 	env := first
 	for {
 		req, err := wire.ParseBody(env)
 		if err != nil {
 			return nil, err
 		}
-		reply, offer, err := answer(rw, req, root, progress)
+		reply, offer, err := answer(rw, req, root, media, progress)
 		if offer != nil || err != nil {
 			return offer, err
 		}
@@ -241,7 +251,7 @@ func ServeShare(rw io.ReadWriter, first *wire.Envelope, root string, progress Pr
 
 // answer handles one request. A file read returns the offer (the transfer already ran); anything else
 // returns the reply to send, which is a SHARE_ERROR when the request failed.
-func answer(rw io.ReadWriter, req wire.Body, root string, progress Progress) (wire.Body, *wire.FileOffer, error) {
+func answer(rw io.ReadWriter, req wire.Body, root string, media MediaFor, progress Progress) (wire.Body, *wire.FileOffer, error) {
 	fail := func(err error) (wire.Body, *wire.FileOffer, error) {
 		if sf, ok := errors.AsType[*ShareFailed](err); ok {
 			return &wire.ShareError{Code: sf.Code}, nil, nil
@@ -279,7 +289,7 @@ func answer(rw io.ReadWriter, req wire.Body, root string, progress Progress) (wi
 		if e.Dir {
 			return &wire.ShareError{Code: wire.ShareIsDir}, nil, nil
 		}
-		offer, err := sendShared(rw, root, r.Path, e.Name, progress)
+		offer, err := sendShared(rw, root, r.Path, e.Name, media, progress)
 		if err != nil {
 			return fail(err)
 		}
@@ -290,7 +300,7 @@ func answer(rw io.ReadWriter, req wire.Body, root string, progress Progress) (wi
 
 // sendShared opens the file through os.Root, which refuses any path that escapes root even if a
 // component was swapped for a link after Resolve checked it.
-func sendShared(rw io.ReadWriter, root, path, name string, progress Progress) (*wire.FileOffer, error) {
+func sendShared(rw io.ReadWriter, root, path, name string, media MediaFor, progress Progress) (*wire.FileOffer, error) {
 	r, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, &ShareFailed{wire.ShareNotShared}
@@ -304,7 +314,12 @@ func sendShared(rw io.ReadWriter, root, path, name string, progress Progress) (*
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return nil, &ShareFailed{wire.ShareNotFound}
 	}
-	return sendOpen(rw, f, nil, name, progress)
+	var m *wire.Media
+	if media != nil {
+		mm := media(name)
+		m = &mm
+	}
+	return sendOpen(rw, f, nil, name, m, progress)
 }
 
 func ask(rw io.ReadWriter, req wire.Body) (wire.Body, error) {
@@ -352,14 +367,31 @@ func ListRemote(rw io.ReadWriter, path string, offset uint64) (*wire.ShareEntrie
 	return es, nil
 }
 
-// GetRemote downloads one file from the owner's shared folder into dest.
+// GetRemote downloads one file from the owner's shared folder into dest, over /beluga/filex/0.2.0.
 func GetRemote(rw io.ReadWriter, path, dest string, maxSize uint64, progress Progress) (string, *wire.FileOffer, error) {
+	return GetRemoteOn(rw, false, path, dest, maxSize, progress)
+}
+
+// GetRemoteOn is GetRemote on a stream of either version: v3 for /beluga/filex/0.3.0, whose owner answers with the
+// 0.3.0 offer (spec §5.7). The other offer ends the transfer.
+func GetRemoteOn(rw io.ReadWriter, v3 bool, path, dest string, maxSize uint64, progress Progress) (string, *wire.FileOffer, error) {
 	b, err := ask(rw, &wire.ShareRead{Path: path})
 	if err != nil {
 		return "", nil, err
 	}
-	offer, ok := b.(*wire.FileOffer)
-	if !ok {
+	var offer *wire.FileOffer
+	switch o := b.(type) {
+	case *wire.FileOffer:
+		if v3 {
+			return "", nil, fmt.Errorf("%w: a 0.2.0 offer on a 0.3.0 stream", ErrProtocol)
+		}
+		offer = o
+	case *wire.FileOffer3:
+		if !v3 {
+			return "", nil, fmt.Errorf("%w: a 0.3.0 offer on a 0.2.0 stream", ErrProtocol)
+		}
+		offer, _ = o.Split()
+	default:
 		return "", nil, fmt.Errorf("%w: expected FILE_OFFER", ErrProtocol)
 	}
 	return ReceiveOffer(rw, offer, dest, maxSize, progress, nil)

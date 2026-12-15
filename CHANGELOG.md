@@ -6,8 +6,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),
+  the receiving Go node keeps what arrived for a day and asks only for the rest next time, after checking the part it
+  kept. The whole file is still checked against its BLAKE3 hash at the end; a file that fails starts over. Python
+  nodes send to it but don't resume yet. Files go over a new protocol, `/beluga/filex/0.3.0`; older nodes still get
+  files over 0.2.0 (ADR 0020).
+- **An offer says what a file is: a file, a picture, a video or a voice message**, with its media type and, for voice
+  and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
+  app records voice messages yet.
+
+### Changed
+
+- **On a Mac, Beluga is one app.** The macOS download is now Beluga.app, with the node inside it, to drag to
+  Applications, instead of a folder of four programs. The terminal app and the command line are in the separate
+  `beluga-…-darwin` download for whoever wants them.
+
+### Security
+
+- **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known
+  vulnerabilities in code the node calls. Three are in the standard library's `net/http`; six are in the DTLS library
+  that go-libp2p's WebRTC transport uses, two of them a way around client authentication. Two accepted findings are
+  left, listed with the reason in `beluga-go/vulncheck.sh`.
+
 ### Fixed
 
+- **A contact added by invite no longer ends up on one side only** (Go node: daemon, desktop, TUI, Android). When the
+  inviter's answer was lost on the way (a network change, a closed app, a broken Tor circuit), the inviter had
+  already stored the contact and used up the invite, so the retry was refused as "used or expired": the inviter saw
+  the contact, the invitee didn't, and only a new invite fixed it. The inviter now remembers who used an invite
+  until it expires and answers that same Beluga again; anyone else is still turned down.
+- **Invites made on a Mac work for friends on the same Wi-Fi again.** A Mac keeps several IPv6 addresses at once, and
+  they filled the short invite and the QR code, leaving out the local address; a friend whose router drops incoming
+  IPv6 could not connect. Short invites now keep the best address of each kind first.
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 

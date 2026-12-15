@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-var noon = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+// noon is near the real time: Open drops files older than UnheardFor by the real clock, so a fixed date would expire.
+var noon = time.Now().UTC().Truncate(time.Hour)
 
 func offer(i int) Offered {
 	return Offered{Name: "notes.txt", Size: 5, BLAKE3: bytes.Repeat([]byte{byte(i)}, 32)} //nolint:gosec // small

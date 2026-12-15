@@ -6,11 +6,7 @@ cd "$(dirname "$0")"
 
 # Accepted, with the reason (2026-11-29). Each one goes away with a module update, which is its own change.
 #   GO-2024-3218 kad-dht: no fixed version. Content censorship of a public DHT; Beluga's DHT is private, contacts only.
-#   GO-2026-6278 gorilla/websocket: through go-libp2p; the WebSocket transport is not enabled.
-#   GO-2026-6974 otel/trace: through go-libp2p-kad-dht; no exporter is configured.
-accepted="GO-2024-3218
-GO-2026-6278
-GO-2026-6974"
+accepted="GO-2024-3218"
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT

@@ -42,14 +42,15 @@ var partName = regexp.MustCompile(`^\.[0-9a-f]{16}\.part$`)
 // partAge is how long a part in a folder that others may use has to be untouched before it counts as left over.
 const partAge = time.Hour
 
-// sweepParts removes what transfers left behind when the node was killed. Best effort.
-func sweepParts(downloads string, own bool) {
+// sweepParts removes what transfers left behind when the node was killed, except the partial files in keep, which a
+// resume may finish. Best effort.
+func sweepParts(downloads string, own bool, keep map[string]bool) {
 	des, err := os.ReadDir(downloads)
 	if err != nil {
 		return
 	}
 	for _, d := range des {
-		if !d.Type().IsRegular() || !partName.MatchString(d.Name()) {
+		if !d.Type().IsRegular() || !partName.MatchString(d.Name()) || keep[filepath.Join(downloads, d.Name())] {
 			continue
 		}
 		fi, err := d.Info()

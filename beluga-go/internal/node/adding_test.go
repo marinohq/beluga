@@ -145,9 +145,10 @@ func TestAddContactKeepsTrying(t *testing.T) {
 			t.Fatalf("still kept: %v", b.Adding())
 		}
 	}
-	// A second contact.add of the same invite now is turned down by the inviter (used), and keeps nothing.
-	if _, err := b.AddContact(ctx, uri, ""); err == nil || errors.Is(err, ErrWaiting) {
-		t.Fatalf("used invite: %v", err)
+	// A second contact.add of the same invite by the same Beluga is answered again (the inviter keeps who used it),
+	// and keeps nothing.
+	if _, err := b.AddContact(ctx, uri, ""); err != nil {
+		t.Fatalf("used invite, same Beluga: %v", err)
 	}
 	if len(b.Adding()) != 0 {
 		t.Fatal("a used invite was kept")

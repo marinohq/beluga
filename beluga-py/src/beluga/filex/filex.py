@@ -1,4 +1,7 @@
-"""File exchange (spec/app-protocol.md §5.3). One file per stream; the receiver pulls chunks."""
+"""File exchange (spec/app-protocol.md §5.3, §5.7). One file per stream; the receiver pulls chunks.
+
+0.3.0 differs only in the offer, which also says what the file is (§5.7). This node keeps no
+partial files, so it doesn't resume; a Go receiver may, and asks for chunks from any index."""
 
 from __future__ import annotations
 
@@ -17,14 +20,16 @@ from typing import BinaryIO
 import blake3
 
 from beluga.session import SecureStream
-from beluga.wire import WireError
+from beluga.wire import Envelope, WireError
 from beluga.wire.bodies import (
     DEFAULT_CHUNK,
+    KIND_FILE,
     Chunk,
     ChunkReq,
     FileAccept,
     FileDone,
     FileOffer,
+    FileOffer3,
     expect,
     valid_file_name,
 )
@@ -50,6 +55,31 @@ class TransferError(Exception):
 class NotAcceptedError(TransferError):
     """The receiver ended the transfer before it answered the offer: it is busy, short of disk
     space, or gone. Nothing was sent; the file can go later."""
+
+
+@dataclass(frozen=True, slots=True)
+class Media:
+    """What a 0.3.0 offer says about a file besides its bytes (§5.7). No preview yet."""
+
+    kind: int = KIND_FILE
+    mime: str = ""
+    duration_ms: int = 0
+
+
+def read_offer(env: Envelope, v3: bool) -> FileOffer:
+    """The offer of a file stream, strictly by version: FILE_OFFER (0.3) on 0.3.0, FILE_OFFER on
+    0.2.0 (§5.7). A FileOffer3 is a FileOffer, so callers that don't care about media needn't."""
+    return expect(env, FileOffer3) if v3 else expect(env, FileOffer)
+
+
+def make_offer(
+    file_id: bytes, name: str, size: int, chunk_size: int, digest: bytes, media: Media | None
+) -> FileOffer:
+    if media is None:
+        return FileOffer(file_id, name, size, chunk_size, digest)
+    return FileOffer3(
+        file_id, name, size, chunk_size, digest, media.kind, media.mime, media.duration_ms, b""
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,16 +174,18 @@ async def send_file(
     file_id: bytes | None = None,
     chunk_size: int = DEFAULT_CHUNK,
     progress: Progress | None = None,
+    media: Media | None = None,
 ) -> FileOffer:
     """Offer `path` under `file_id`, the conversation item's ID (random if None; §5.6: both sides'
-    items share it), and serve chunk requests until the receiver reports the result."""
+    items share it), and serve chunk requests until the receiver reports the result. With `media`
+    the offer is the 0.3.0 one (§5.7), for a 0.3.0 stream."""
     if file_id is not None and len(file_id) != 16:
         raise TransferError("a file ID is 16 bytes")
     name = path.name
     if not valid_file_name(name):
         raise TransferError("file name not allowed")
     size, digest = await asyncio.to_thread(_hash_file, path)
-    offer = FileOffer(file_id or secrets.token_bytes(16), name, size, chunk_size, digest)
+    offer = make_offer(file_id or secrets.token_bytes(16), name, size, chunk_size, digest, media)
     await stream.send_message(offer.envelope())
     try:
         async with asyncio.timeout(ACCEPT_TIMEOUT):
@@ -164,11 +196,13 @@ async def send_file(
     _same_file(offer, acc.file_id)
     if not acc.accept:
         raise TransferError("peer declined the file")
-    sent = 0
+    # The receiver saves the file before it says FILE_DONE, so after the last chunk the sender
+    # waits longer. A receiver that resumes (§5.7) starts past the first chunk: what counts is
+    # that the last one was served, not how many bytes went.
+    served_last = offer.chunks == 0
     with path.open("rb") as f:
         while True:
-            # The receiver saves the file before it says FILE_DONE.
-            async with asyncio.timeout(DONE_TIMEOUT if sent >= size else STEP_TIMEOUT):
+            async with asyncio.timeout(DONE_TIMEOUT if served_last else STEP_TIMEOUT):
                 env = await stream.recv_message()
             if env.t == FileDone.TYPE:
                 done = FileDone.from_body(env.body)
@@ -185,9 +219,10 @@ async def send_file(
             if len(data) != n:
                 raise TransferError("file changed while sending")
             await stream.send_message(Chunk(offer.file_id, req.index, data).envelope())
-            sent += n
+            if req.index == offer.chunks - 1:
+                served_last = True
             if progress:
-                progress(min(sent, size), size)
+                progress(min(req.index * chunk_size + n, size), size)
 
 
 def _same_file(offer: FileOffer, file_id: bytes) -> None:
@@ -278,16 +313,18 @@ async def receive_file(
     offer: FileOffer | None = None,
     remember: Callable[[Path], None] | None = None,
     keep: Callable[[Path], None] | None = None,
+    v3: bool = False,
 ) -> Received:
     """Accept an offer within `max_size`, pull every chunk, verify BLAKE3, save under `dest` and let
     the caller `keep` (record) it. FILE_DONE goes out last: if saving or keeping fails, nothing
     stays on disk and the sender hears no FILE_DONE, so it sends the file again. `remember` is told
     the final path just before the file gets there: a crash at any point then finds it noted.
 
-    `offer` is the FILE_OFFER when the caller already read it (a browse stream, §5.4)."""
+    `offer` is the FILE_OFFER when the caller already read it (a browse stream, §5.4); otherwise
+    it is read as the stream's version says (`v3`: 0.3.0)."""
     if offer is None:
         async with asyncio.timeout(STEP_TIMEOUT):
-            offer = expect(await stream.recv_message(), FileOffer)
+            offer = read_offer(await stream.recv_message(), v3)
     if offer.size > max_size:
         await stream.send_message(FileAccept(offer.file_id, False).envelope())
         raise TransferError("offer above the local size limit")

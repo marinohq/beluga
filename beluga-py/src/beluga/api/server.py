@@ -209,7 +209,10 @@ async def _file_send(node: Node, p: dict[str, Any]) -> Any:
         path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
     except (ValueError, RuntimeError) as e:  # "~nobody": no such home
         raise RpcError(INVALID_PARAMS, "path: not a path on this device") from e
-    return await node.send_file(_str(p, "contact"), path)
+    kind, dur = _str(p, "kind", required=False), p.get("duration_ms", 0)
+    if not isinstance(dur, int) or isinstance(dur, bool) or dur < 0:
+        raise RpcError(INVALID_PARAMS, "duration_ms: expected a whole number of milliseconds")
+    return await node.send_file(_str(p, "contact"), path, kind, dur)
 
 
 async def _file_retry(node: Node, p: dict[str, Any]) -> Any:

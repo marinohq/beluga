@@ -2,7 +2,8 @@
 
 Status: **P0 frozen for identity, envelope, framing and invites.** Protocols are at **0.2.0** (2026-11-20): display
 names in the contact protocol, HINTS on chat streams, and a receiver that may ask its user before accepting a file.
-0.1.0 never shipped, so 0.2.0 replaces it without a transition period (ADR 0012).
+0.1.0 never shipped, so 0.2.0 replaces it without a transition period (ADR 0012). File exchange is also at **0.3.0**
+(2026-12-11, §5.7): resumable transfers and an offer that says what a file is (ADR 0020).
 Implemented by beluga-go (over libp2p streams) and beluga-py (over `py-transport`). Golden vectors: `vectors/`.
 
 All CBOR is **deterministic** (RFC 8949 §4.2.1: definite lengths, shortest integer forms, sorted map keys).
@@ -126,16 +127,17 @@ Expiry is checked against the caller's clock.
 | 17 | READ | `{0: lamport uint}` | `/beluga/chat/0.3.0` |
 | 18 | STICKER | `{0: pack uint, 1: index uint, 2: reply_to bytes, 3: sent_at_ms uint, 4: lamport uint}` | `/beluga/chat/0.3.0` |
 | 20 | FILE_OFFER | `{0: file_id bytes(16), 1: name text, 2: size uint, 3: chunk_size uint, 4: blake3 bytes(32)}` | `/beluga/filex/0.2.0` |
-| 21 | FILE_ACCEPT | `{0: file_id bytes(16), 1: accept bool}` | `/beluga/filex/0.2.0` |
-| 22 | CHUNK_REQ | `{0: file_id bytes(16), 1: index uint}` | `/beluga/filex/0.2.0` |
-| 23 | CHUNK | `{0: file_id bytes(16), 1: index uint, 2: data bytes}` | `/beluga/filex/0.2.0` |
-| 24 | FILE_DONE | `{0: file_id bytes(16), 1: ok bool}` | `/beluga/filex/0.2.0` |
-| 30 | SHARE_WALK | `{0: path text}` | `/beluga/filex/0.2.0` |
-| 31 | SHARE_STAT | `{0: name text, 1: dir bool, 2: size uint, 3: mtime uint}` | `/beluga/filex/0.2.0` |
-| 32 | SHARE_READDIR | `{0: path text, 1: offset uint}` | `/beluga/filex/0.2.0` |
-| 33 | SHARE_ENTRIES | `{0: entries [[name text, dir bool, size uint, mtime uint]], 1: more bool}` | `/beluga/filex/0.2.0` |
-| 34 | SHARE_READ | `{0: path text}` | `/beluga/filex/0.2.0` |
-| 35 | SHARE_ERROR | `{0: code uint}` | `/beluga/filex/0.2.0` |
+| 21 | FILE_ACCEPT | `{0: file_id bytes(16), 1: accept bool}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 22 | CHUNK_REQ | `{0: file_id bytes(16), 1: index uint}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 23 | CHUNK | `{0: file_id bytes(16), 1: index uint, 2: data bytes}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 24 | FILE_DONE | `{0: file_id bytes(16), 1: ok bool}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 25 | FILE_OFFER (0.3) | `{0: file_id bytes(16), 1: name text, 2: size uint, 3: chunk_size uint, 4: blake3 bytes(32), 5: kind uint, 6: mime text, 7: duration_ms uint, 8: thumb bytes}` | `/beluga/filex/0.3.0` |
+| 30 | SHARE_WALK | `{0: path text}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 31 | SHARE_STAT | `{0: name text, 1: dir bool, 2: size uint, 3: mtime uint}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 32 | SHARE_READDIR | `{0: path text, 1: offset uint}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 33 | SHARE_ENTRIES | `{0: entries [[name text, dir bool, size uint, mtime uint]], 1: more bool}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 34 | SHARE_READ | `{0: path text}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
+| 35 | SHARE_ERROR | `{0: code uint}` | `/beluga/filex/0.2.0`, `/beluga/filex/0.3.0` |
 | 40 | PROFILE | `{0: version uint, 1: name text, 2: portrait text, 3: picture bytes}` | `/beluga/profile/0.1.0` |
 | 41 | PICTURE_GET | `{0: picture bytes(32)}` | `/beluga/profile/0.1.0` |
 | 42 | PICTURE | `{0: data bytes}` | `/beluga/profile/0.1.0` |
@@ -157,8 +159,12 @@ Body limits, checked on decode:
 | REACT `emoji` | 0–32 UTF-8 bytes, the same characters as a display name; empty removes the sender's reaction |
 | STICKER `pack`, `index` | 0–65535 each |
 | every `lamport` | 1 to 2⁵³ − 1, so that every client can hold it exactly |
-| FILE_OFFER `name` | 1–255 UTF-8 bytes; no `/`, `\` or NUL; not `.` or `..` |
-| FILE_OFFER `chunk_size` | 1–262144 |
+| FILE_OFFER, FILE_OFFER (0.3) `name` | 1–255 UTF-8 bytes; no `/`, `\` or NUL; not `.` or `..` |
+| FILE_OFFER, FILE_OFFER (0.3) `chunk_size` | 1–262144 |
+| FILE_OFFER (0.3) `kind` | 0 file, 1 image, 2 voice, 3 video |
+| FILE_OFFER (0.3) `mime` | empty, or 3–127 bytes `type/subtype`: lowercase ASCII letters, digits and `+ - .` on both sides of one `/` |
+| FILE_OFFER (0.3) `duration_ms` | 0 (none or not known) to 86400000 |
+| FILE_OFFER (0.3) `thumb` | empty, or 1–8192 bytes, a JPEG, PNG or WebP image (checked by its first bytes) |
 | CHUNK `data` | at most 262144 bytes |
 | SHARE_* `path` | 0–1024 UTF-8 bytes; empty is the share root; otherwise components joined by `/`, each a valid FILE_OFFER `name` (so no empty component, no leading or trailing `/`, no `.` or `..`) |
 | SHARE_STAT `name` | empty for the root, otherwise a valid FILE_OFFER `name` |
@@ -178,7 +184,10 @@ already knows from the invite, so the transport handshake authenticates the invi
 2. Inviter compares the secret in constant time with its unexpired, unused invites. On a match it marks the invite
    used (one-time), stores the invitee's authenticated public key and hints as a contact, and replies
    INVITE_RESULT `{0: true, 1: <the inviter's display name>}`. Otherwise it replies `{0: false, 1: ""}`: the
-   inviter's name goes only to someone who held a valid invite.
+   inviter's name goes only to someone who held a valid invite. An inviter should remember which key used an invite
+   until it expires, and answer that same key `true` again (Go node): an invitee whose INVITE_RESULT was lost
+   tries again, and a plain `false` would leave the inviter with the contact and the invitee without it. Any other
+   key still gets `false`, and removing the contact forgets it.
 3. Either side closes. On `true` the invitee stores the inviter as a contact.
 
 Display names are suggestions, chosen by the person they name. A node uses a received name only for a **new**
@@ -329,6 +338,36 @@ target is unknown is kept aside, at most 256 per contact and for 7 days, and app
 
 The sender chooses the encoding when it sends, from the protocol the stream negotiated, so a stored message is
 never tied to a version.
+
+### 5.7 File exchange 0.3.0: resume, and what a file is (`/beluga/filex/0.3.0`, ADR 0020)
+
+Status: in both nodes' decoders and in the vectors. The Go node offers 0.3.0 next to 0.2.0, opens file streams with
+0.3.0 first, and resumes broken transfers. The Python node offers and opens 0.3.0 but keeps no partial files. Nearby
+(Bluetooth) streams stay on 0.2.0 for now.
+
+0.3.0 keeps §5.3 and §5.4 with three changes:
+
+1. **The offer is FILE_OFFER (0.3)**, type 25: the 0.2.0 fields and four more, all of them hints from the sender.
+   `kind` says how the sender means the file: 0 a file, 1 a picture, 2 a voice message, 3 a video. `mime` is the
+   sender's media type for it, or empty. `duration_ms` is the length of a voice message or video, 0 if none or not
+   known. `thumb` is an optional preview picture. A receiver decides how to show a file from its own reading of the
+   bytes, never from `kind` or `mime`; it checks `thumb`'s size before decoding it, decodes it in the platform's image
+   code and encodes it again before showing it, and may ignore it. A share owner on a 0.3.0 stream answers SHARE_READ
+   with this offer. On a 0.3.0 stream an offer is always type 25, and on a 0.2.0 stream always type 20; the other one
+   ends the stream.
+2. **Chunk requests go in ascending order and may start at any index.** The receiver requests indices
+   `k … ceil(size / chunk_size) − 1` for a `k` of its choosing, each once, at most 8 outstanding. A sender serves any
+   index in range, and waits up to 2 minutes for FILE_DONE once it has served the last index (for an empty file, at
+   once).
+3. **A receiver may resume** (local policy, not wire format). It may keep a partial file for up to **24 hours** after
+   the transfer broke, keyed by contact and `file_id`, with the number of chunks from the start that are on disk.
+   When the same contact offers the same `file_id`, `size`, `chunk_size` and `blake3` again, the receiver hashes the
+   kept chunks and requests only the ones after them. The BLAKE3 check over the whole file at the end is unchanged; if
+   it fails, the receiver deletes the partial file, and the next attempt starts from 0. A partial file is also deleted
+   when the user declines the offer, when it expires, and when the contact is removed. A sender keeps the same
+   `file_id` for a file across attempts (§5.6), so a retry resumes without any new state on the sender.
+
+A node that supports 0.3.0 and talks to a node that has only 0.2.0 sends the 0.2.0 offer: no resume, no hints.
 
 ## 6. Rendezvous (DHT, P2)
 
