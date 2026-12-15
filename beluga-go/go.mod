@@ -18,7 +18,7 @@ require (
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
-	lukechampine.com/blake3 v1.5.1
+	lukechampine.com/blake3 v1.5.3
 	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 )
