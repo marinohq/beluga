@@ -25,8 +25,8 @@ var ErrWrongKey = errors.New("store: the database does not belong to this identi
 
 // Every row is sealed with ChaCha20-Poly1305 (no custom crypto). Lookup columns are HMAC-SHA256 values, so the file
 // shows no public keys, message IDs or invite secrets. What it does show: how many contacts, invites and messages
-// there are, their order, which messages are still pending, how many were deleted, and of how many received files the sender may
-// not know (docs/threat-model.md).
+// there are, their order, which messages are still pending, how many were deleted, of how many received files the sender may
+// not know, and how many broken transfers wait to resume (docs/threat-model.md).
 const schema = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS contacts (id BLOB PRIMARY KEY, sealed BLOB NOT NULL);
@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS orphans (
 	target BLOB NOT NULL,
 	at INTEGER NOT NULL,
 	sealed BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS partials (
+	conv BLOB NOT NULL,
+	fid BLOB NOT NULL,
+	sealed BLOB NOT NULL,
+	PRIMARY KEY (conv, fid)
 );
 CREATE INDEX IF NOT EXISTS events_conv ON events (conv, seq);
 CREATE INDEX IF NOT EXISTS orphans_target ON orphans (conv, target);

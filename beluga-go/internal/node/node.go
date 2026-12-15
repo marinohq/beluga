@@ -122,7 +122,10 @@ func (m Message) Public() map[string]any {
 		"text": m.Text, "sent_at_ms": m.SentAtMS, "state": m.State,
 	}
 	if f := m.File; f != nil {
-		file := map[string]any{"name": f.Name, "size": f.Size, "mime": mimeOf(f.Name)}
+		file := map[string]any{"name": f.Name, "size": f.Size, "mime": mimeOf(f.Name), "kind": kindOf(f)}
+		if f.DurationMS > 0 {
+			file["duration_ms"] = f.DurationMS
+		}
 		if f.Path != "" {
 			file["path"] = f.Path
 		}
@@ -238,7 +241,6 @@ func New(cfg Config) (n *Node, err error) {
 	if cfg.Downloads == "" {
 		cfg.Downloads = filepath.Join(cfg.DataDir, "downloads")
 	}
-	sweepParts(cfg.Downloads, filepath.Dir(cfg.Downloads) == filepath.Clean(cfg.DataDir))
 	if cfg.MaxFileSize == 0 {
 		cfg.MaxFileSize = filex.DefaultMaxSize
 	}
@@ -302,8 +304,11 @@ func New(cfg Config) (n *Node, err error) {
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoChatLog, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoFilex, n.guard(n.serveFilex))
+	h.SetStreamHandler(p2p.ProtoFilex3, n.guard(n.serveFilex))
 	h.SetStreamHandler(p2p.ProtoProfile, n.guard(n.serveProfile))
 	n.life, n.stop = life, stop
+	// Left-over parts go; those that a resume may finish stay (spec §5.7), and those too old to resume go too.
+	sweepParts(cfg.Downloads, filepath.Dir(cfg.Downloads) == filepath.Clean(cfg.DataDir), n.sweepPartials())
 	if onionT != nil {
 		n.onion, n.onionDone, n.onionWake = onionT, make(chan struct{}), make(chan struct{}, 1)
 		n.localIPsMoved = make(chan struct{}, 1)
@@ -792,6 +797,18 @@ func (n *Node) find(ref string) (store.Contact, error) {
 // SendFile sends one file to a contact. The file becomes an item of the conversation first (state "sending"), so
 // the apps show it at once; it ends delivered, or failed when the contact can't be reached or the transfer breaks.
 func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, error) {
+	return n.SendFileAs(ctx, ref, path, "", 0)
+}
+
+// SendFileAs is SendFile with what the file is meant as (spec §5.7: "" for what its name says, or "file", "image",
+// "voice", "video") and a voice message's or video's length in milliseconds (0 if none or not known).
+func (n *Node) SendFileAs(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error) {
+	if _, ok := kindNumber(kind); !ok && kind != "" {
+		return nil, userErr(`kind: expected "file", "image", "voice" or "video"`)
+	}
+	if durationMS > wire.MaxDurationMS {
+		return nil, userErr("duration_ms: at most a day")
+	}
 	c, err := n.find(ref)
 	if err != nil {
 		return nil, err
@@ -809,7 +826,10 @@ func (n *Node) SendFile(ctx context.Context, ref, path string) (map[string]any, 
 	}
 	item := store.Message{
 		ID: id, Contact: c.Pub, Outgoing: true, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateSending, //nolint:gosec // wall clock is after 1970
-		File: &store.File{Name: filepath.Base(path), Size: uint64(fi.Size()), Path: path, Transfer: randHex(8)}, //nolint:gosec // a regular file's size is not negative
+		File: &store.File{
+			Name: filepath.Base(path), Size: uint64(fi.Size()), Path: path, Transfer: randHex(8), //nolint:gosec // a regular file's size is not negative
+			Kind: kind, DurationMS: durationMS,
+		},
 	}
 	if _, err := n.store.AddContactMessage(ctx, item); err != nil {
 		return nil, err
@@ -925,7 +945,7 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		}
 		return nil, userErr(msg)
 	}
-	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex)
+	s, err := n.open(ctx, c.Pub, c.Hints, p2p.ProtoFilex3, p2p.ProtoFilex)
 	if err != nil {
 		return fail(store.StateWaiting, who+" can't be reached right now; the file goes when they're back", false)
 	}
@@ -935,7 +955,12 @@ func (n *Node) sendClaimed(ctx context.Context, c store.Contact, item store.Mess
 		"transfer": tid, "direction": "out", "contact": c.Short(), "name": item.File.Name,
 		"size": int64(item.File.Size), "id": id, //nolint:gosec // a file size fits
 	})
-	offer, err := filex.SendFile(s, item.ID, path, func(done, total uint64) {
+	var media *wire.Media
+	if s.proto() == p2p.ProtoFilex3 {
+		m := mediaOf(item.File)
+		media = &m
+	}
+	offer, err := filex.SendFileWith(s, item.ID, path, media, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "out", "done": done, "total": total})
 	})
 	if err != nil {
@@ -1141,7 +1166,12 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if filex.IsShareRequest(env.T) {
 		return n.serveShare(s, pub, env)
 	}
-	offer, err := wire.Expect[wire.FileOffer](env)
+	v3 := s.proto() == p2p.ProtoFilex3
+	// On a 0.3.0 stream the offer is the 0.3.0 one, and on a 0.2.0 stream the 0.2.0 one (spec §5.7).
+	if want := map[bool]uint64{false: wire.TypeFileOffer, true: wire.TypeFileOffer3}[v3]; env.T != want {
+		return fmt.Errorf("%w: offer type %d on %s", filex.ErrProtocol, env.T, s.proto())
+	}
+	offer, media, err := wire.ReadOffer(env)
 	if err != nil {
 		return err
 	}
@@ -1167,6 +1197,7 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		done()
 		if !accepted {
 			n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
+			n.partials(pub).forget(offer) // a declined file isn't resumed (spec §5.7)
 			return filex.Decline(s, offer, "the user declined or did not answer")
 		}
 		wait = acceptedWait
@@ -1203,6 +1234,9 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 			ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
 			File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
 		}
+		if media != nil { // the sender's hints (spec §5.7); apps still read the bytes to show it
+			item.File.Kind, item.File.DurationMS = kindName(media.Kind), media.DurationMS
+		}
 		bye = filex.ListenForClose(s)
 		var err error
 		if got, err = n.store.AddReceivedFile(n.life, item, offered(offer), time.Now()); err != nil {
@@ -1213,9 +1247,13 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		bye.Mark()
 		return nil
 	}
-	path, offer, err := filex.ReceiveOffer(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
+	var parts filex.Partials
+	if v3 { // only a 0.3.0 sender waits for FILE_DONE after a resumed transfer
+		parts = n.partials(pub)
+	}
+	path, offer, err := filex.ReceiveOfferResume(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
 		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
-	}, keep)
+	}, keep, parts)
 	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) {
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return err

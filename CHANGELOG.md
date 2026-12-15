@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),
+  the receiving Go node keeps what arrived for a day and asks only for the rest next time, after checking the part it
+  kept. The whole file is still checked against its BLAKE3 hash at the end; a file that fails starts over. Python
+  nodes send to it but don't resume yet. Files go over a new protocol, `/beluga/filex/0.3.0`; older nodes still get
+  files over 0.2.0 (ADR 0020).
+- **An offer says what a file is: a file, a picture, a video or a voice message**, with its media type and, for voice
+  and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
+  app records voice messages yet.
+
 ### Security
 
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known

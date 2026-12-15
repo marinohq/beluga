@@ -268,6 +268,7 @@ rendered from this repository) lives in [`beluga-web/`](beluga-web/): `cd beluga
 | [0014](docs/adr/0014-account-and-device-keys.md) | One account on several devices: move first, then linked devices (not built) |
 | [0017](docs/adr/0017-encrypted-by-default.md) | New installs are encrypted by default, with the key in the system keyring |
 | [0019](docs/adr/0019-conversation-log.md) | The conversation log: replies, reactions, edits, deletes, opt-in read receipts and stickers in chat 0.3.0 |
+| [0020](docs/adr/0020-files-0.3.md) | Files 0.3.0: interrupted transfers resume, and an offer says what a file is (voice messages); one hash per file |
 
 ## Repository Layout
 

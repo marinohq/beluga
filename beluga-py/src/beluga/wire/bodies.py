@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar, Self
 
@@ -669,6 +670,72 @@ class Sticker(Body):
         return cls(pack, index, _reply_to(body[2]), _uint(body[3], "sent_at_ms"), _lamport(body[4]))
 
 
+# Files 0.3.0 (spec §5.7): what kind of file an offer says it is.
+KIND_FILE, KIND_IMAGE, KIND_VOICE, KIND_VIDEO = 0, 1, 2, 3
+MAX_MIME = 127
+MAX_THUMB = 8192
+MAX_DURATION_MS = 86_400_000
+_MIME = re.compile(r"[a-z0-9+.-]+/[a-z0-9+.-]+")
+
+
+def valid_mime(mime: str) -> bool:
+    """§5 FILE_OFFER (0.3) mime: empty, or 3-127 bytes type/subtype of lowercase ASCII letters,
+    digits and + - ."""
+    return mime == "" or (3 <= len(mime.encode()) <= MAX_MIME and _MIME.fullmatch(mime) is not None)
+
+
+@dataclass(frozen=True, slots=True)
+class FileOffer3(FileOffer):
+    """FILE_OFFER on /beluga/filex/0.3.0: the 0.2.0 offer and hints about what the file is."""
+
+    TYPE: ClassVar[MsgType] = MsgType.FILE_OFFER_3
+    kind: int = KIND_FILE
+    mime: str = ""
+    duration_ms: int = 0
+    thumb: bytes = b""
+
+    def to_body(self) -> dict[int, Any]:
+        return {
+            0: self.file_id,
+            1: self.name,
+            2: self.size,
+            3: self.chunk_size,
+            4: self.blake3,
+            5: self.kind,
+            6: self.mime,
+            7: self.duration_ms,
+            8: self.thumb,
+        }
+
+    @classmethod
+    def from_body(cls, body: dict[int, Any]) -> Self:
+        _keys(body, 9, "FILE_OFFER (0.3)")
+        base = FileOffer.from_body({k: body[k] for k in range(5)})
+        kind = _uint(body[5], "kind")
+        if kind > KIND_VIDEO:
+            raise WireError("kind: outside 0..3")
+        mime = _text(body[6], "mime", 0, MAX_MIME)
+        if not valid_mime(mime):
+            raise WireError("mime: expected empty or type/subtype")
+        duration = _uint(body[7], "duration_ms")
+        if duration > MAX_DURATION_MS:
+            raise WireError(f"duration_ms: above {MAX_DURATION_MS}")
+        thumb = _bytes(body[8], "thumb", max_len=MAX_THUMB)
+        if thumb and not picture_format(thumb):
+            raise WireError("thumb: expected a JPEG, PNG or WebP image")
+        return cls(
+            base.file_id,
+            base.name,
+            base.size,
+            base.chunk_size,
+            base.blake3,
+            kind,
+            mime,
+            duration,
+            thumb,
+        )
+
+
 BODIES: dict[int, type[Body]] = {
     c.TYPE: c
     for c in (
@@ -686,6 +753,7 @@ BODIES: dict[int, type[Body]] = {
         Read,
         Sticker,
         FileOffer,
+        FileOffer3,
         FileAccept,
         ChunkReq,
         Chunk,

@@ -46,7 +46,7 @@ from beluga.node.limits import (
     SeenIds,
     TransferSlots,
 )
-from beluga.node.mime import mime_of
+from beluga.node.mime import KIND_NAMES, kind_of, media_for_name, media_of, mime_of
 from beluga.node.outbox import Outbox
 from beluga.node.presence import Presence
 from beluga.node.relaying import Attachments, RelayService, connect_via
@@ -55,6 +55,7 @@ from beluga.session import (
     PROTO_CHAT_LOG,
     PROTO_CONTACT,
     PROTO_FILEX,
+    PROTO_FILEX3,
     PROTO_PROFILE,
     PROTO_PUNCH,
     PROTO_RELAY,
@@ -77,6 +78,7 @@ from beluga.transport.tcp import (
 )
 from beluga.wire import WireError
 from beluga.wire.bodies import (
+    MAX_DURATION_MS,
     MAX_EMOJI,
     MAX_LAMPORT,
     MAX_TEXT,
@@ -86,6 +88,7 @@ from beluga.wire.bodies import (
     Edit,
     Entry,
     FileOffer,
+    FileOffer3,
     InviteRedeem,
     InviteResult,
     Profile,
@@ -164,7 +167,11 @@ class Message:
             "state": self.state,
         }
         if self.file is not None:
-            out["file"] = {**self.file, "mime": mime_of(self.file["name"])}
+            out["file"] = {
+                **self.file,
+                "mime": mime_of(self.file["name"]),
+                "kind": kind_of(self.file),
+            }
         if self.reply_to:
             out["reply_to"] = self.reply_to.hex()
         if self.sticker is not None:
@@ -259,6 +266,7 @@ class Node:
     _events: dict[bytes, list[clog.Event]] = field(default_factory=dict, init=False)
     _orphans: dict[bytes, list[tuple[clog.Event, float]]] = field(default_factory=dict, init=False)
     _chat_proto: dict[bytes, str] = field(default_factory=dict, init=False)
+    _filex_proto: dict[bytes, str] = field(default_factory=dict, init=False)
     _port: int = field(default=0, init=False)
     _lan: LanBeacon | None = field(default=None, init=False)
     _lan_hints: dict[bytes, tuple[str, float]] = field(default_factory=dict, init=False)
@@ -471,7 +479,10 @@ class Node:
             self.presence.seen(pub)
         used = self._last_good.get(pub, "")
         if not (
-            self.cfg.holepunch and known and proto == PROTO_FILEX and used.startswith("relay:")
+            self.cfg.holepunch
+            and known
+            and proto in (PROTO_FILEX, PROTO_FILEX3)
+            and used.startswith("relay:")
         ):
             return stream
         direct = await self._punch(pub, RelayHint.parse(used), proto)
@@ -780,6 +791,20 @@ class Node:
         self._chat_proto[c.pub] = PROTO_CHAT
         return await self._open(c.hints, PROTO_CHAT, c.pub, known=True)
 
+    async def _open_filex(self, c: Contact) -> SecureStream:
+        """A file stream with the newest version the contact speaks, as _open_chat does for chat:
+        0.3.0 first, 0.2.0 after a refused handshake, remembered until the contact opens a 0.3.0
+        stream itself (app-protocol §5.7, ADR 0012)."""
+        proto = self._filex_proto.get(c.pub, PROTO_FILEX3)
+        try:
+            return await self._open(c.hints, proto, c.pub, known=True)
+        except NodeError as e:
+            refused = (asyncio.IncompleteReadError, ConnectionResetError)
+            if proto != PROTO_FILEX3 or not isinstance(e.__cause__, refused):
+                raise
+        self._filex_proto[c.pub] = PROTO_FILEX
+        return await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
+
     async def _deliver(self, c: Contact, ms: list[Message]) -> None:
         """Send messages on one chat stream, oldest first, marking each delivered on its ACK, then
         the user's waiting events (after the messages they may point at)."""
@@ -1062,10 +1087,17 @@ class Node:
                 self.emit("chat.state", message=new.public())
                 return
 
-    async def send_file(self, ref: str, path: Path) -> dict[str, Any]:
+    async def send_file(
+        self, ref: str, path: Path, kind: str = "", duration_ms: int = 0
+    ) -> dict[str, Any]:
         """The file becomes an item of the conversation first ("sending"), then ends "delivered";
         "waiting" when the contact can't be reached (the outbox sends it when they show up); or
-        "failed" when retrying can't help (local-api.md)."""
+        "failed" when retrying can't help (local-api.md). `kind` and `duration_ms` go in a 0.3.0
+        offer (app-protocol §5.7): "voice" makes it a voice message."""
+        if kind and kind not in KIND_NAMES:
+            raise NodeError('kind: expected "file", "image", "voice" or "video"')
+        if not 0 <= duration_ms <= MAX_DURATION_MS:
+            raise NodeError("duration_ms: at most a day")
         c = self._contact(ref)
         if not await asyncio.to_thread(path.is_file):
             raise NodeError("not a regular file")
@@ -1076,6 +1108,11 @@ class Node:
             raise NodeError("the file's name is not valid UTF-8; rename it to send it") from e
         size = (await asyncio.to_thread(path.stat)).st_size
         tid = secrets.token_hex(8)
+        file: dict[str, Any] = {"name": path.name, "size": size, "path": str(path), "transfer": tid}
+        if kind:
+            file["kind"] = kind
+        if duration_ms:
+            file["duration_ms"] = duration_ms
         item = Message(
             id=secrets.token_bytes(16),
             contact=c.pub,
@@ -1083,7 +1120,7 @@ class Node:
             text="",
             sent_at_ms=int(time.time() * 1000),
             state="sending",
-            file={"name": path.name, "size": size, "path": str(path), "transfer": tid},
+            file=file,
         )
         self._record(item)
         self.emit("chat.sent", message=item.public())
@@ -1169,7 +1206,7 @@ class Node:
         }
 
         try:
-            stream = await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
+            stream = await self._open_filex(c)
         except Exception:  # any way of not reaching the contact: wait for it
             end("waiting")
             return waiting
@@ -1193,7 +1230,10 @@ class Node:
 
         sent = False
         try:
-            offer = await filex.send_file(stream, path, file_id=item.id, progress=progress)
+            media = media_of(item.file) if stream.proto == PROTO_FILEX3 else None
+            offer = await filex.send_file(
+                stream, path, file_id=item.id, progress=progress, media=media
+            )
             sent = True
         except filex.NotAcceptedError:
             end("waiting")  # busy, or short of disk space: not a broken transfer
@@ -1275,7 +1315,14 @@ class Node:
         c = self.store.remove_contact(self._contact(ref).pub)
         self._history.pop(c.pub, None)
         self._unread.pop(c.pub, None)
-        for d in (self._lamport, self._read_l, self._events, self._orphans, self._chat_proto):
+        for d in (
+            self._lamport,
+            self._read_l,
+            self._events,
+            self._orphans,
+            self._chat_proto,
+            self._filex_proto,
+        ):
             d.pop(c.pub, None)
         self._outbox.done(c.pub)
         self.presence.forget(c.pub)
@@ -1313,7 +1360,7 @@ class Node:
         if not valid_share_path(path):
             raise NodeError("path must be relative, /-separated, without . or ..")
         c = self._contact(ref)
-        return c, await self._open(c.hints, PROTO_FILEX, c.pub, known=True)
+        return c, await self._open_filex(c)
 
     async def share_stat(self, ref: str, path: str) -> dict[str, Any]:
         _, stream = await self._browse(ref, path)
@@ -1348,7 +1395,12 @@ class Node:
 
         try:
             got = await share.get_remote(
-                stream, path, dest, max_size=self.cfg.max_file_size, progress=progress
+                stream,
+                path,
+                dest,
+                max_size=self.cfg.max_file_size,
+                progress=progress,
+                v3=stream.proto == PROTO_FILEX3,
             )
         except share.ShareFailed as e:
             raise NodeError(str(e)) from e
@@ -1592,7 +1644,9 @@ class Node:
                     lambda mid, b: self._on_log(peer, mid, b),
                     lambda hints: self._on_hints(peer, hints),
                 )
-            elif stream.proto == PROTO_FILEX:
+            elif stream.proto in (PROTO_FILEX, PROTO_FILEX3):
+                if stream.proto == PROTO_FILEX3:
+                    self._filex_proto.pop(stream.peer_pub, None)  # it speaks 0.3.0 (again)
                 await self._serve_filex(stream)
             elif stream.proto == PROTO_PROFILE:
                 await self._serve_profile(stream)
@@ -1654,7 +1708,7 @@ class Node:
         if first.t in share.SHARE_TYPES:
             await self._serve_share(stream, first)
             return
-        offer = expect(first, FileOffer)
+        offer = filex.read_offer(first, stream.proto == PROTO_FILEX3)
         dest = self._downloads()
         if await self._already_here(stream, offer, dest):
             return
@@ -1788,13 +1842,23 @@ class Node:
             # The file takes the offer's file_id, as the sender's item does, so reactions and
             # replies can name it (app-protocol §5.6); an ID already taken here gets a fresh one.
             taken = self._find_message(stream.peer_pub, offer.file_id) is not None
+            file: dict[str, Any] = {
+                "name": path.name,
+                "size": offer.size,
+                "path": str(path),
+                "transfer": tid,
+            }
+            if isinstance(offer, FileOffer3):  # what the sender says the file is (§5.7)
+                file["kind"] = KIND_NAMES[offer.kind]
+                if offer.duration_ms:
+                    file["duration_ms"] = offer.duration_ms
             item = Message(
                 id=secrets.token_bytes(16) if taken else offer.file_id,
                 contact=stream.peer_pub,
                 outgoing=False,
                 text="",
                 sent_at_ms=int(time.time() * 1000),
-                file={"name": path.name, "size": offer.size, "path": str(path), "transfer": tid},
+                file=file,
             )
             self._record(item)
             self._unread.setdefault(item.contact, []).append(item.id)
@@ -1841,7 +1905,10 @@ class Node:
         def progress(done: int, total: int) -> None:
             self.emit("file.progress", transfer=tid, direction="out", done=done, total=total)
 
-        offer = await share.serve(stream, first, self.share.root_for(stream.peer_pub), progress)
+        media_for = media_for_name if stream.proto == PROTO_FILEX3 else None
+        offer = await share.serve(
+            stream, first, self.share.root_for(stream.peer_pub), progress, media_for
+        )
         if offer is not None:
             self.emit(
                 "file.done",

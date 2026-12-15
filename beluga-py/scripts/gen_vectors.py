@@ -34,6 +34,7 @@ from beluga.wire.bodies import (
     FileAccept,
     FileDone,
     FileOffer,
+    FileOffer3,
     Hints,
     InviteRedeem,
     InviteResult,
@@ -356,6 +357,16 @@ def message_vectors() -> None:
         ("read", Read(7)),
         ("sticker", Sticker(0, 2, b"", 1763078402000, 8)),
         ("sticker_reply", Sticker(0, 5, fid, 1763078403000, 2**53 - 1)),
+        # files 0.3.0 (§5.7); appended, so the ids above stay the same
+        (
+            "file_offer_3_voice",
+            FileOffer3(fid, "voice.ogg", 18000, 61440, digest, 2, "audio/ogg", 4200, b""),
+        ),
+        (
+            "file_offer_3_image",
+            FileOffer3(fid, "belu.png", 100000, 61440, digest, 1, "image/png", 0, PICTURE_PNG),
+        ),
+        ("file_offer_3_file", FileOffer3(fid, "notes", 0, 61440, digest, 0, "", 0, b"")),
     ]
     out = []
     for i, (name, body) in enumerate(cases):
@@ -373,6 +384,7 @@ def message_vectors() -> None:
             }
         )
     good_offer = {0: fid, 1: "a.txt", 2: 1, 3: 61440, 4: digest}
+    good_offer3 = good_offer | {5: 0, 6: "", 7: 0, 8: b""}
     invalid: list[tuple[str, int, dict[int, object]]] = [
         ("ping_negative", 1, {0: -1}),
         ("ping_extra_key", 1, {0: 1, 1: 0}),
@@ -455,6 +467,19 @@ def message_vectors() -> None:
         ("sticker_lamport_zero", 18, {0: 0, 1: 0, 2: b"", 3: 0, 4: 0}),
         ("unknown_type", 99, {0: 0}),
         ("unused_type_19", 19, {0: 0}),
+        ("offer_0_3_body_on_0_2_type", 20, good_offer3),
+        ("offer3_as_0_2_body", 25, good_offer),
+        ("offer3_name_slash", 25, good_offer3 | {1: "../a"}),
+        ("offer3_kind_4", 25, good_offer3 | {5: 4}),
+        ("offer3_mime_uppercase", 25, good_offer3 | {6: "Audio/Ogg"}),
+        ("offer3_mime_no_slash", 25, good_offer3 | {6: "audio"}),
+        ("offer3_mime_two_slashes", 25, good_offer3 | {6: "a/b/c"}),
+        ("offer3_mime_128_bytes", 25, good_offer3 | {6: "a/" + "b" * 126}),
+        ("offer3_duration_above_a_day", 25, good_offer3 | {7: 86400001}),
+        ("offer3_thumb_too_big", 25, good_offer3 | {8: PICTURE_PNG + b"\x00" * 8192}),
+        ("offer3_thumb_svg", 25, good_offer3 | {8: b"<svg xmlns='http://www.w3.org/2000/svg'/>"}),
+        ("offer3_thumb_not_bytes", 25, good_offer3 | {8: ""}),
+        ("unused_type_26", 26, {0: 0}),
     ]
     bad = []
     for name, t, body in invalid:

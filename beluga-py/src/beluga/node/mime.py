@@ -4,7 +4,10 @@ spec."""
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Any, Final
+
+from beluga.filex.filex import Media
+from beluga.wire.bodies import valid_mime
 
 _TYPES: Final[dict[str, str]] = {
     "jpg": "image/jpeg",
@@ -70,3 +73,35 @@ def mime_of(name: str) -> str:
     if i <= 0 or not name[i:].isascii():  # Unicode case rules differ between languages
         return ""
     return _TYPES.get(name[i + 1 :].lower(), "")
+
+
+KIND_NAMES: Final[tuple[str, ...]] = ("file", "image", "voice", "video")  # app-protocol §5.7
+
+
+def kind_of(file: dict[str, Any]) -> str:
+    """What a file item is: the kind it was sent or received as, else image or video by its media
+    type, else file. Mirrors kindOf in beluga-go/node."""
+    k = file.get("kind")
+    if k in KIND_NAMES:
+        return str(k)
+    m = mime_of(file["name"])
+    if m.startswith("image/"):
+        return "image"
+    if m.startswith("video/"):
+        return "video"
+    return "file"
+
+
+def media_of(file: dict[str, Any]) -> Media:
+    """What a 0.3.0 offer says about a file item (§5.7). No preview yet."""
+    m = mime_of(file["name"])
+    return Media(
+        KIND_NAMES.index(kind_of(file)),
+        m if valid_mime(m) else "",
+        int(file.get("duration_ms", 0)),
+    )
+
+
+def media_for_name(name: str) -> Media:
+    """What a shared folder's 0.3.0 offer says about a file of this name."""
+    return media_of({"name": name})

@@ -483,7 +483,7 @@ func PictureFormat(data []byte) bool {
 
 var keyCount = map[uint64]int{
 	TypePing: 1, TypePong: 1, TypeInviteRedeem: 3, TypeInviteResult: 2, TypeHints: 1, TypeChatMsg: 2, TypeChatAck: 1,
-	TypeFileOffer: 5, TypeFileAccept: 2, TypeChunkReq: 2, TypeChunk: 3, TypeFileDone: 2,
+	TypeFileOffer: 5, TypeFileOffer3: 9, TypeFileAccept: 2, TypeChunkReq: 2, TypeChunk: 3, TypeFileDone: 2,
 	TypeText: 4, TypeReact: 3, TypeEdit: 3, TypeDelete: 2, TypeRead: 1, TypeSticker: 5,
 	TypeShareWalk: 1, TypeShareStat: 4, TypeShareReaddir: 2, TypeShareEntries: 2, TypeShareRead: 1, TypeShareError: 1,
 	TypeProfile: 4, TypePictureGet: 1, TypePicture: 1,
@@ -519,6 +519,8 @@ func newBody(t uint64) Body {
 		return &Sticker{}
 	case TypeFileOffer:
 		return &FileOffer{}
+	case TypeFileOffer3:
+		return &FileOffer3{}
 	case TypeFileAccept:
 		return &FileAccept{}
 	case TypeChunkReq:

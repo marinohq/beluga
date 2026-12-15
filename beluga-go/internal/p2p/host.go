@@ -32,6 +32,7 @@ const (
 	ProtoChat    protocol.ID = "/beluga/chat/0.2.0"
 	ProtoChatLog protocol.ID = "/beluga/chat/0.3.0" // the conversation log (spec §5.6)
 	ProtoFilex   protocol.ID = "/beluga/filex/0.2.0"
+	ProtoFilex3  protocol.ID = "/beluga/filex/0.3.0" // resume, and what a file is (spec §5.7)
 	ProtoProfile protocol.ID = "/beluga/profile/0.1.0"
 )
 
