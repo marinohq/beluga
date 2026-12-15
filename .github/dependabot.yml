@@ -7,7 +7,7 @@ updates:
     groups: { actions: { patterns: ["*"] } }
     labels: ["area: deps", "area: ci"]
   - package-ecosystem: gomod
-    directories: ["/beluga-go", "/beluga-go/desktop"]
+    directories: ["/beluga-go", "/beluga-go/desktop", "/beluga-go/mobile"]
     schedule: { interval: weekly }
     groups: { go: { patterns: ["*"] } }
     labels: ["area: deps", "area: go"]
