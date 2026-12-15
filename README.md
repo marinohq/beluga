@@ -124,7 +124,7 @@ system asks before the first start.
 
 ### Prerequisites
 
-- [Go](https://go.dev/dl/) 1.26.11+ and `make`
+- [Go](https://go.dev/dl/) 1.26.12+ and `make`
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 for you
 - Optional: [Podman](https://podman.io/) or Docker for the multi-node testbed
 
