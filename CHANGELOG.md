@@ -31,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   already stored the contact and used up the invite, so the retry was refused as "used or expired": the inviter saw
   the contact, the invitee didn't, and only a new invite fixed it. The inviter now remembers who used an invite
   until it expires and answers that same Beluga again; anyone else is still turned down.
+- **Invites made on a Mac work for friends on the same Wi-Fi again.** A Mac keeps several IPv6 addresses at once, and
+  they filled the short invite and the QR code, leaving out the local address; a friend whose router drops incoming
+  IPv6 could not connect. Short invites now keep the best address of each kind first.
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 
