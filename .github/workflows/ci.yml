@@ -26,6 +26,8 @@ jobs:
         with:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
+      - name: Every Go module's go.mod and go.sum are tidy (a bump in one must reach the others)
+        run: for d in . desktop mobile; do (cd "$d" && go mod tidy -diff) || exit 1; done
       - run: make vet
       - run: make lint
       - run: make vulncheck
