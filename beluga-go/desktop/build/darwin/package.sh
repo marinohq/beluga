@@ -15,7 +15,7 @@ cd "$(dirname "$0")"
 # The icon is made from the app icon at build time, like on the other systems (never committed). From the .icon file
 # macOS also gets Assets.car, the icon in its newer form.
 if [ ! -f icons.icns ]; then
-	(cd .. && wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -iconcomposerinput appicon.icon -macassetdir darwin)
+	(cd .. && wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -iconcomposerinput appicon.icon -macassetdir darwin)
 fi
 app=$out/Beluga.app
 rm -rf "$app"
