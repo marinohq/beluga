@@ -26,3 +26,9 @@ func tryLock(f *os.File) error {
 		return fmt.Errorf("node: lock: %w", err)
 	}
 }
+
+// unlock releases the lock for every copy of the file, a forked child's included. Best effort: closing follows.
+func unlock(f *os.File) {
+	for errors.Is(unix.Flock(int(f.Fd()), unix.LOCK_UN), unix.EINTR) {
+	}
+}

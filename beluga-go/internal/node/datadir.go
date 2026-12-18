@@ -33,7 +33,17 @@ func LockDataDir(dir string) (io.Closer, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	return f, nil
+	return dataLock{f}, nil
+}
+
+// dataLock releases the lock before it closes the file. Closing alone is not enough: the lock belongs to the open file,
+// and a child process forked at that moment (tor, a browser, any os/exec in the same process) holds a copy of it until
+// it execs, so the next node on this folder would be told one is still running.
+type dataLock struct{ f *os.File }
+
+func (l dataLock) Close() error {
+	unlock(l.f)
+	return l.f.Close()
 }
 
 // partName is what filex names a transfer that is running.
