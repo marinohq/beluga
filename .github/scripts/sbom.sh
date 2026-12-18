@@ -29,6 +29,9 @@ for f in "$dist"/*; do
   mkdir -p "$u"
   case $name in
     *.pkg.tar.zst) tar --zstd -xf "$f" -C "$u" ;;
+    beluga_p2p-*.tar.gz) # the Python sdist: its metadata is a top-level PKG-INFO, which syft reads only in an .egg-info
+      tar -xzf "$f" -C "$u"
+      for m in "$u"/*/PKG-INFO; do mkdir -p "${m%/PKG-INFO}/sdist.egg-info" && command cp -f "$m" "${m%/PKG-INFO}/sdist.egg-info/"; done ;;
     *.tar.gz) tar -xzf "$f" -C "$u" ;;
     *.zip | *.apk | *.whl) unzip -q "$f" -d "$u" ;;
     *.deb) dpkg-deb -x "$f" "$u" ;;
