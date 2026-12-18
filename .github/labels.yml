@@ -23,6 +23,7 @@
 - { name: "priority: high", color: "b60205", description: "Next, before other work" }
 - { name: "priority: low", color: "c2e0c6", description: "When there is time" }
 - { name: "no changelog", color: "ededed", description: "A feat/fix/perf PR that users won't notice (skips the CHANGELOG check)" }
+- { name: "flaky", color: "e4e669", description: "A test that passes and fails on the same code (docs/development.md)" }
 - { name: "status: triage", color: "fbca04", description: "Needs a first look" }
 - { name: "status: needs discussion", color: "fbca04", description: "Agree the direction before a PR" }
 - { name: "status: accepted", color: "0e8a16", description: "Direction agreed; a PR is welcome" }
