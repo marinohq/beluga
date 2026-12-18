@@ -59,4 +59,5 @@ def main(title, paths):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # the summary page is UTF-8; Windows Python defaults to cp1252
     main(sys.argv[1], sys.argv[2:])
