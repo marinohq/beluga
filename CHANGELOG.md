@@ -38,6 +38,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   that go-libp2p's WebRTC transport uses, two of them a way around client authentication. Two accepted findings are
   left, listed with the reason in `beluga-go/vulncheck.sh`.
 
+- **Every release file can be checked, and says what it is made of.** `SHA256SUMS` is signed with cosign
+  (`SHA256SUMS.sigstore.json`), and each file has an SPDX SBOM beside it, plus one for the source's locked
+  dependencies. How to check a download: `SECURITY.md`.
+
 ### Fixed
 
 - **A node that stopped frees its data folder at once.** Its lock could stay taken for a moment when the same
