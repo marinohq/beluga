@@ -1,0 +1,51 @@
+name: images
+
+# Builds every container image when a pull request changes what goes into one, without pushing anything. CI's other
+# jobs never build them, so before this a green Dependabot PR for a Containerfile tested nothing it changed.
+#   release images: beluga-go and beluga-py (what release.yml publishes, amd64 here)
+#   dev container:  .devcontainer/Containerfile, the image make container-check runs in
+on:
+  pull_request:
+    paths:
+      - "**/Containerfile"
+      - "**/*.Containerfile"
+      - "**/.containerignore"
+      - .dockerignore
+      - beluga-go/go.mod
+      - beluga-py/pyproject.toml
+      - beluga-py/uv.lock
+      - .github/workflows/images.yml
+  push:
+    branches: [main]
+    paths:
+      - "**/Containerfile"
+      - "**/*.Containerfile"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: beluga-go, context: beluga-go, file: beluga-go/deploy/Containerfile }
+          - { name: beluga-py, context: beluga-py, file: beluga-py/deploy/Containerfile }
+          - { name: dev container, context: .devcontainer, file: .devcontainer/Containerfile }
+    name: build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, no push
+        env:
+          CONTEXT: ${{ matrix.context }}
+          FILE: ${{ matrix.file }}
+        run: docker build --pull -f "$FILE" "$CONTEXT"
