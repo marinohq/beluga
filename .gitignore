@@ -4,6 +4,8 @@
 .env.*
 node_modules/
 /test-results/
+# vitest --coverage run locally (CI writes its coverage under /test-results/)
+beluga-go/desktop/frontend/coverage/
 .pnpm-store/
 
 # Caches and tool leftovers anywhere in the tree (per-project ones live in beluga-*/.gitignore)
