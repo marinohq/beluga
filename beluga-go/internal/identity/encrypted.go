@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"runtime/debug"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -75,9 +76,19 @@ func (h fileV2Header) aead(passphrase []byte) (aad []byte, c cipher.AEAD, err er
 	if aad, err = cborx.Marshal(h); err != nil {
 		return nil, nil, err
 	}
-	key := argon2.IDKey(passphrase, h.KDF.Salt, h.KDF.Passes, h.KDF.MemoryKiB, h.KDF.Lanes, chacha20poly1305.KeySize)
+	key := deriveKey(passphrase, h.KDF)
 	c, err = chacha20poly1305.New(key)
 	return aad, c, err
+}
+
+// deriveKey is Argon2id with p, then gives its memory back. Argon2id needs p.MemoryKiB (64 MiB by default) for a
+// moment, and the Go runtime keeps freed memory for minutes before returning it to the system: a node unlocked with
+// a passphrase stayed about 130 MiB bigger than one without (testbed/mem.sh: 162 MiB against 31 MiB). Returning it
+// at once costs one garbage collection, a few milliseconds, once per unlock or protect.
+func deriveKey(passphrase []byte, p KDFParams) []byte {
+	key := argon2.IDKey(passphrase, p.Salt, p.Passes, p.MemoryKiB, p.Lanes, chacha20poly1305.KeySize)
+	debug.FreeOSMemory()
+	return key
 }
 
 // MarshalEncrypted encodes file version 2 with a fresh random salt and nonce.

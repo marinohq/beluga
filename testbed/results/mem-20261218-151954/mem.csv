@@ -1,0 +1,11 @@
+impl,stage,role,rss_kib,hwm_kib
+go,idle,receiver,32412,88704
+go,contact,receiver,33120,88704
+go,chat,receiver,36380,88704
+go,file,receiver,40312,88704
+go,file,sender,40768,88136
+py,idle,receiver,38528,103308
+py,contact,receiver,39132,103308
+py,chat,receiver,39736,103308
+py,file,receiver,40140,103308
+py,file,sender,42140,103244

@@ -1,0 +1,6 @@
+impl,stage,role,rss_kib,hwm_kib
+go,idle,receiver,162596,162596
+go,contact,receiver,163440,163440
+go,chat,receiver,165720,165720
+go,file,receiver,41192,165520
+go,file,sender,42988,164816
