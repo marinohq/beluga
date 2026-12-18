@@ -6,6 +6,9 @@ contact_links:
   - name: Contributing guide
     url: https://github.com/marinohq/beluga/blob/main/CONTRIBUTING.md
     about: How changes get in (issue first for features and big changes).
+  - name: Discussions
+    url: https://github.com/marinohq/beluga/discussions
+    about: Questions, ideas and show-and-tell, before anything becomes an issue.
   - name: Getting help
     url: https://github.com/marinohq/beluga/blob/main/SUPPORT.md
     about: Where to look first, and where questions go.
