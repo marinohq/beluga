@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/marinohq/beluga/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marinohq/beluga/ci.yml?branch=main&style=flat-square" alt="CI Status"></a>
-  <a href="beluga-go/"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg?style=flat-square&logo=go&logoColor=white" alt="Go 1.26"></a>
+  <a href="beluga-go/"><img src="https://img.shields.io/badge/go-1.27-00ADD8.svg?style=flat-square&logo=go&logoColor=white" alt="Go 1.27"></a>
   <a href="beluga-py/"><img src="https://img.shields.io/badge/python-3.14+-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14+"></a>
   <a href="docs/adr/0004-go-libp2p-python-raw-sockets.md"><img src="https://img.shields.io/badge/transport-libp2p-469EA2.svg?style=flat-square" alt="libp2p"></a>
   <a href="docs/adr/0003-noise-handshake.md"><img src="https://img.shields.io/badge/crypto-Noise-3982F5.svg?style=flat-square" alt="Noise"></a>
@@ -124,7 +124,7 @@ system asks before the first start.
 
 ### Prerequisites
 
-- [Go](https://go.dev/dl/) 1.26.12+ and `make`
+- [Go](https://go.dev/dl/) 1.27.5+ and `make`
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 for you
 - Optional: [Podman](https://podman.io/) or Docker for the multi-node testbed
 
