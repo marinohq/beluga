@@ -21,8 +21,10 @@ jobs:
       run:
         working-directory: beluga-go
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
@@ -46,7 +48,7 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Go on Linux (unit + integration)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: test-results-go-linux
@@ -66,8 +68,10 @@ jobs:
         shell: bash
         working-directory: beluga-go
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
@@ -79,7 +83,7 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Go on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: test-results-go-${{ runner.os }}
@@ -99,18 +103,20 @@ jobs:
         shell: bash
         working-directory: beluga-go/desktop
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: GTK 4 and WebKitGTK 6.0 (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/desktop/go.mod
           cache-dependency-path: beluga-go/desktop/go.sum
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: beluga-go/desktop/frontend/package.json
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -150,20 +156,22 @@ jobs:
     env:
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/desktop/go.mod
           cache-dependency-path: beluga-go/desktop/go.sum
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: beluga-go/desktop/frontend/package.json
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
       - run: wails3 generate bindings -f '-tags server' -clean=true -ts
       - run: pnpm install --frozen-lockfile
@@ -187,7 +195,7 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Desktop (unit + end-to-end)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: test-results-desktop
@@ -201,13 +209,15 @@ jobs:
     # also checks that gomobile still builds beluga-go/mobile, which until now only a release found out (#77).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/mobile/go.mod
           cache-dependency-path: beluga-go/mobile/go.sum
@@ -226,7 +236,7 @@ jobs:
           shopt -s nullglob
           mkdir -p test-results && cp beluga-android/app/build/test-results/testDebugUnitTest/*.xml test-results/ 2>/dev/null || true
           python3 .github/scripts/junit-summary.py "Android" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: test-results-android
@@ -237,15 +247,19 @@ jobs:
           retention-days: 14
 
   repo:
-    # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the
+    # Workflows (actionlint, zizmor) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the
     # testbed, Bash in it, and only `#!/usr/bin/env bash` or `#!/bin/sh` shebangs (Makefile lint-repo).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/go.mod
           cache: false
+      - name: uv, for zizmor (make lint-repo)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: make lint-repo
 
   python:
@@ -259,8 +273,10 @@ jobs:
       run:
         working-directory: beluga-py
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -272,7 +288,7 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Python on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: test-results-python-${{ runner.os }}
@@ -286,11 +302,13 @@ jobs:
       run:
         working-directory: beluga-web
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: beluga-web/package.json
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
