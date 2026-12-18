@@ -111,10 +111,12 @@ func Start(ctx context.Context, bin, dir string) (*Tor, error) {
 
 func (t *Tor) attach(ctx context.Context, portFile, cookie string) error {
 	var addr string
-	for addr == "" {
+	for {
+		// The file can exist before tor has written the address into it: only an address ends the wait.
 		if b, err := os.ReadFile(portFile); err == nil { //nolint:gosec // in our own data directory
-			addr = strings.TrimPrefix(strings.TrimSpace(string(b)), "PORT=")
-			break
+			if addr = strings.TrimPrefix(strings.TrimSpace(string(b)), "PORT="); addr != "" {
+				break
+			}
 		}
 		select {
 		case <-ctx.Done():

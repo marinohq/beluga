@@ -16,7 +16,6 @@ import os
 import secrets
 import shutil
 import time
-from asyncio import FIRST_COMPLETED
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -980,7 +979,8 @@ class Node:
         if not self.store.is_contact(peer):
             raise ConnectionAbortedError("removed meanwhile")
         if isinstance(b, ChatMsg):
-            return await self._on_chat(peer, mid, b)
+            await self._on_chat(peer, mid, b)
+            return
         lamport = getattr(b, "lamport", 0)
         self._observe(peer, lamport)
         if isinstance(b, (Text, Sticker)):
@@ -1518,7 +1518,7 @@ class Node:
         waiting: list[asyncio.Future[Any]] = [dialing, *exp.futs]
         try:
             done, _ = await asyncio.wait(
-                waiting, timeout=punch.PUNCH_TIMEOUT + 1, return_when=FIRST_COMPLETED
+                waiting, timeout=punch.PUNCH_TIMEOUT + 1, return_when=asyncio.FIRST_COMPLETED
             )
             for fut in exp.futs:
                 if fut in done:
