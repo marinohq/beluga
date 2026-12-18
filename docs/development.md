@@ -91,4 +91,14 @@ The notes users see come from `CHANGELOG.md`, so they stay hand-written under `[
 - **CI is mandatory:** a PR merges only when every job in `.github/workflows/ci.yml` is green. Never skip, disable or
   weaken a check (`--no-verify`, `t.Skip`, `xfail`, lowering lint rules) to get green; fix the cause. Never force-push
   `main`.
+- **Flaky tests:** a test that passes and fails on the same code is a bug, in the test or in the code, and is fixed
+  at the cause. Never retry in CI, never skip or delete it, never just raise a timeout until it passes.
+  - Wait for the outcome, not for the clock: poll for the state with a generous ceiling (`patience` in the node
+    tests), or wait for the event. A ceiling ends a broken test; it never delays a working one.
+  - Assert the property, not a speed: "the small file arrives while the offers are still unanswered", not "within
+    2 s". A real speed requirement belongs in a benchmark.
+  - Timers, backoff and retries: `testing/synctest` (fake clock) where no real network is involved.
+  - CI keeps every run's JUnit results (job summary + artifacts). `nightly.yml` repeats every suite on all three
+    systems and fuzzes the parsers; a failure there opens an issue labelled `flaky`. Fix it within a week; until
+    then it stays in the issue, not in a skip.
 - Check `git status` before each commit: no secrets, no build output or caches (add them to `.gitignore` instead).

@@ -1,0 +1,145 @@
+name: nightly
+
+# The flake hunt and the fuzzers. Never a merge gate: it runs on main at night and on demand, repeats every suite
+# under different loads, and fuzzes the parsers that read what other nodes send. Any failure opens (or adds to) one
+# issue labelled "flaky", with a link to the run; the results are in each job's summary and artifacts.
+# Policy: docs/development.md "Flaky tests".
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BELUGA_KEYRING: "off"
+
+jobs:
+  go:
+    # Every Go test, repeated, at one and at four processors (-cpu changes the scheduling a race needs).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+        working-directory: beluga-go
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: beluga-go/go.mod
+          cache-dependency-path: beluga-go/go.sum
+      - name: Unit tests, 3 times at -cpu 1 and 4
+        run: go run gotest.tools/gotestsum@v1.13.0 --format pkgname-and-test-fails --junitfile ../test-results/go-unit.xml -- -race -count=3 -cpu=1,4 -timeout=90m ./...
+      - name: Integration tests, 3 times
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: go run gotest.tools/gotestsum@v1.13.0 --format pkgname-and-test-fails --junitfile ../test-results/go-integration.xml -- -race -count=3 -tags integration ./test/integration/...
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob; py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/junit-summary.py "Go on ${{ runner.os }}, repeated" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-go-${{ runner.os }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: beluga-py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - name: Every test, 5 times (each round reported, all rounds run)
+        run: |
+          status=0
+          for i in 1 2 3 4 5; do uv run pytest -q -p no:cacheprovider --junitxml="../test-results/python-$i.xml" || status=1; done
+          exit "$status"
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob
+          python3 .github/scripts/junit-summary.py "Python on ${{ runner.os }}, 5 rounds" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-python-${{ runner.os }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  fuzz:
+    # The parsers that read what other nodes and files send. A crash leaves its input in testdata/fuzz/, uploaded
+    # here: commit it with the fix, so it stays a regular test case. The corpus found so far is kept in the cache.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { pkg: ./internal/wire, fuzz: FuzzDecodeMessage }
+          - { pkg: ./internal/wire, fuzz: FuzzParseBody }
+          - { pkg: ./internal/theme, fuzz: FuzzParse }
+          - { pkg: ./internal/scrub, fuzz: FuzzClean }
+    defaults:
+      run:
+        working-directory: beluga-go
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: beluga-go/go.mod
+          cache-dependency-path: beluga-go/go.sum
+      - name: The corpus from earlier nights
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-${{ matrix.target.fuzz }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target.fuzz }}-
+      - run: go test -run='^$' -fuzz="^$FUZZ\$" -fuzztime=10m "$PKG"
+        env:
+          FUZZ: ${{ matrix.target.fuzz }}
+          PKG: ${{ matrix.target.pkg }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: fuzz-crash-${{ matrix.target.fuzz }}
+          path: beluga-go/**/testdata/fuzz/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    needs: [go, python, fuzz]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly flake hunt found failures"
+          body="The nightly run failed: $RUN. Each job's summary names the tests; the artifacts hold the JUnit files and any fuzz crash. Policy: docs/development.md \"Flaky tests\"."
+          n=$(gh issue list --label flaky --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --label flaky --body "$body"; fi
