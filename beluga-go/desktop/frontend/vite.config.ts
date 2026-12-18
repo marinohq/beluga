@@ -22,5 +22,9 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     css: true, // app.css is checked against the themes
     environment: "jsdom",
+    // A ceiling for a stuck test, not a speed check: the slowest test takes about 0.5 s here, but a busy CI runner ran
+    // one 50 times slower than that and vitest's default 5 s failed it (docs/development.md: no flaky tests).
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });
