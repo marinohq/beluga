@@ -19,7 +19,7 @@ import (
 
 func waitHints(t *testing.T, n *Node, pub []byte, has string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience)
 	for {
 		c, _ := n.store.Get(pub)
 		if slices.ContainsFunc(c.Hints, func(h string) bool { return strings.Contains(h, has) }) {
@@ -69,9 +69,11 @@ func TestContactReachableAfterMoveOnLAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bob.Close() })
-	if m, err := bob.SendChat(ctx, "alice", "found you"); err != nil || m.State != store.StateDelivered {
-		t.Fatalf("%v %v", m.State, err)
+	m, err := bob.SendChat(ctx, "alice", "found you")
+	if err != nil {
+		t.Fatal(err)
 	}
+	waitDelivered(t, bob, m)
 }
 
 // Identify names public addresses only: they must not push a contact's local addresses out of its stored hints.

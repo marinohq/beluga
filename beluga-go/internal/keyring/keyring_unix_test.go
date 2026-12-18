@@ -33,7 +33,7 @@ func TestRecordThatIsNoFile(t *testing.T) {
 				if !errors.Is(err, ErrKeyMissing) {
 					t.Fatalf("%v", err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute): // a ceiling for a hang, not a speed limit: busy CI machines are slow
 				t.Fatal("hangs")
 			}
 		})

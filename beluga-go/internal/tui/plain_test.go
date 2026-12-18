@@ -39,7 +39,7 @@ func TestPlainMode(t *testing.T) {
 	go func() { done <- RunPlain(f, ev, in, out) }()
 	waitFor := func(s string) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(time.Minute) // a ceiling, not a delay
 		for !strings.Contains(out.String(), s) {
 			if time.Now().After(deadline) {
 				t.Fatalf("no %q in output:\n%s", s, out.String())

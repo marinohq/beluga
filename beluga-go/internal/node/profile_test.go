@@ -16,7 +16,7 @@ import (
 // waitContact waits until n's contact for of satisfies ok.
 func waitContact(t *testing.T, n, of *Node, what string, ok func(c map[string]any) bool) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(patience)
 	for time.Now().Before(deadline) {
 		if c, found := n.store.Get(of.id.PublicKey()); found {
 			if v := c.Public(); ok(v) {

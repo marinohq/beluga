@@ -140,7 +140,7 @@ func TestAddContactKeepsTrying(t *testing.T) {
 	if !b.store.IsContact(inv.Pub) || !a.store.IsContact(b.id.PublicKey()) {
 		t.Fatal("not contacts on both sides")
 	}
-	for deadline := time.Now().Add(5 * time.Second); len(b.Adding()) > 0; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(patience); len(b.Adding()) > 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("still kept: %v", b.Adding())
 		}

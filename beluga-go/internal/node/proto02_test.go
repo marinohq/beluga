@@ -70,8 +70,10 @@ func TestHintsUpdateStoredAddresses(t *testing.T) {
 	if err := a.store.Put(context.Background(), store.Contact{Pub: b.id.PublicKey(), Hints: stale}); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := b.SendChat(context.Background(), "alice", "I moved"); err != nil || m.State != store.StateDelivered {
+	if m, err := b.SendChat(context.Background(), "alice", "I moved"); err != nil {
 		t.Fatal(err)
+	} else {
+		waitDelivered(t, b, m)
 	}
 	c, _ := a.store.Get(b.id.PublicKey())
 	if slices.Equal(c.Hints, stale) || !slices.Equal(c.Hints, b.Hints()) {

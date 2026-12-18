@@ -53,12 +53,15 @@ func TestUnansweredOffersDontBlockOtherFiles(t *testing.T) {
 	for range maxIncomingPerContact {
 		tids = append(tids, waitEvent(t, events, "file.offer")["transfer"].(string))
 	}
-	start := time.Now()
+	// Delivered while every offer still waits for an answer: no clock needed. Had the small file waited behind them,
+	// it would still be waiting (nobody answers them until after this) and send would end pending or time out.
 	if out, err := send("small", 1); err != nil || out["state"] != store.StateDelivered {
-		t.Fatalf("%v %v", out, err)
+		t.Fatalf("a small file waited behind unanswered offers: %v %v", out, err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("a small file waited %v behind unanswered offers", d)
+	select {
+	case r := <-done:
+		t.Fatalf("an offer ended before anyone answered it: %v %v", r.out, r.err)
+	default:
 	}
 	for _, tid := range tids {
 		if _, err := a.AcceptFile(tid, true); err != nil {

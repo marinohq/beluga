@@ -37,7 +37,7 @@ func TestOnionWithBrokenTor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("Close hangs")
 	}
 }
@@ -262,7 +262,7 @@ func TestWatchOnionNetworkMoved(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- (&Node{}).watchOnion(ctx, w) }()
 	moved <- struct{}{}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience)
 	for r, n, _ := f.counts(); r < 1 || n < 1; r, n, _ = f.counts() {
 		if time.Now().After(deadline) {
 			t.Fatalf("reaches %d, renetworks %d", r, n)

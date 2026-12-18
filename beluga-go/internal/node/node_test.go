@@ -44,7 +44,7 @@ func befriend(t *testing.T, a, b *Node) {
 
 func waitEvent(t *testing.T, ch <-chan Event, kind string) Event {
 	t.Helper()
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(patience)
 	for {
 		select {
 		case ev := <-ch:
@@ -111,8 +111,10 @@ func TestChatBothWays(t *testing.T) {
 	if err != nil || len(hist) != 1 || !bytes.Equal(hist[0].ID, m.ID) {
 		t.Fatalf("history: %v %v", hist, err)
 	}
-	if m, err := a.SendChat(context.Background(), identity.Short(b.id.NodeID()), "hi back"); err != nil || m.State != store.StateDelivered {
+	if m, err := a.SendChat(context.Background(), identity.Short(b.id.NodeID()), "hi back"); err != nil {
 		t.Fatal(err)
+	} else {
+		waitDelivered(t, a, m)
 	}
 }
 

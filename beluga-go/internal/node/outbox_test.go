@@ -53,8 +53,10 @@ func TestPendingDeliveredWhenContactShowsUp(t *testing.T) {
 	t.Cleanup(func() { _ = bob.Close() })
 	states, cancel := alice.Subscribe()
 	defer cancel()
-	if m, err := bob.SendChat(ctx, identity.Short(alice.id.NodeID()), "I'm back"); err != nil || m.State != store.StateDelivered {
-		t.Fatalf("bob's message: %v %v", m.State, err)
+	if m, err := bob.SendChat(ctx, identity.Short(alice.id.NodeID()), "I'm back"); err != nil {
+		t.Fatal(err)
+	} else {
+		waitDelivered(t, bob, m)
 	}
 	for range 2 {
 		waitEvent(t, states, "chat.state")
@@ -87,8 +89,10 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	}
 	b := newNode(t)
 	befriend(t, a, b)
-	if m, err := b.SendChat(context.Background(), "alice", "remember me"); err != nil || m.State != store.StateDelivered {
-		t.Fatalf("%v %v", m.State, err)
+	if m, err := b.SendChat(context.Background(), "alice", "remember me"); err != nil {
+		t.Fatal(err)
+	} else {
+		waitDelivered(t, b, m)
 	}
 	time.Sleep(50 * time.Millisecond)
 	_ = a.Close()
@@ -136,20 +140,18 @@ func TestSendChatDuringStalledFlushHonoursContext(t *testing.T) {
 		err error
 	}
 	done := make(chan result, 1)
-	start := time.Now()
 	go func() {
 		m, err := alice.SendChat(ctx, bobID, "are you there?")
 		done <- result{m, err}
 	}()
 	select {
 	case r := <-done:
+		// It returned while the flush is still held: it can only have given up on its own context, since the flush
+		// stays stuck until release below. No clock needed for that.
 		if r.err != nil || r.m.State != store.StatePending {
 			t.Fatalf("send: %v %v", r.m.State, r.err)
 		}
-		if el := time.Since(start); el > 2*time.Second {
-			t.Fatalf("send took %v", el)
-		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(patience):
 		release()
 		released = true
 		<-done

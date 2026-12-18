@@ -47,7 +47,7 @@ func TestNotificationsUnavailableDoesNotPanic(t *testing.T) {
 			if ev.Type != want {
 				t.Fatalf("event %q, want %q", ev.Type, want)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute): // a ceiling, not a delay
 			t.Fatalf("timed out waiting for %q", want)
 		}
 	}

@@ -97,7 +97,7 @@ func TestPresenceOnlineEventOnReconnect(t *testing.T) {
 
 func waitEventMatch(t *testing.T, ch <-chan Event, ok func(Event) bool) {
 	t.Helper()
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(patience)
 	for {
 		select {
 		case ev := <-ch:

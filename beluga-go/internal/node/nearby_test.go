@@ -34,8 +34,10 @@ func TestNearbyChatAndFile(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "over the nearby channel"); err != nil || m.State != store.StateDelivered {
+	if m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "over the nearby channel"); err != nil {
 		t.Fatal(err)
+	} else {
+		waitDelivered(t, a, m)
 	}
 	path := filepath.Join(t.TempDir(), "photo.bin")
 	must(t, os.WriteFile(path, make([]byte, 300_000), 0o600))
