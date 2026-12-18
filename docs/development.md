@@ -42,6 +42,16 @@ uv run --script assets/tools/draw_portraits.py assets    # redraw the app icon a
 - Never log keys, plaintext, invites or peer IPs.
 - Don't hand-edit generated `assets/` files: change the tool in `assets/tools/` and run it again. Ask before adding dependencies.
 
+## Releasing
+
+The notes users see come from `CHANGELOG.md`, so they stay hand-written under `[Unreleased]` as changes land.
+
+1. On an up-to-date `main`: `make release VERSION=0.1.0-alpha.8 PR=1`. `scripts/release.sh` gives the notes their
+   version heading, sets the version in `beluga-py`, checks the notes that `release.yml` will publish, and opens the
+   release PR (`release: <version>`). Leave out `PR=1` to look at the commit first.
+2. Once that PR is merged, tag `main`: `git tag -a v<version> -m "Beluga <version>" && git push origin v<version>`.
+   `release.yml` builds, signs and publishes everything; approve its `pypi` job under Review deployments.
+
 ## Repo hygiene
 
 - **Branch for every change.** `main` gets no direct commits. Branch from an

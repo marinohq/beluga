@@ -2,6 +2,7 @@
 #   make setup            install the project's dependencies (uv, pnpm) and generate the desktop bindings
 #   make lint | test | e2e | check (= all three)
 #   make container-check  the same in the test container (.devcontainer/), with nothing installed but Docker/Podman
+#   make release VERSION=0.1.0-alpha.8 [PR=1]  the release commit on release/<version> (scripts/release.sh)
 ENGINE  ?= $(shell command -v podman 2>/dev/null || command -v docker)
 GOLANGCI := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
@@ -12,7 +13,7 @@ FRONT   := $(DESKTOP)/frontend
 export BELUGA_KEYRING := off
 
 .PHONY: setup bindings lint test e2e check container-check dev-image \
-	lint-go lint-desktop lint-py lint-web lint-repo test-go test-desktop test-py
+	lint-go lint-desktop lint-py lint-web lint-repo test-go test-desktop test-py release
 
 setup: bindings
 	cd beluga-py && uv sync --locked
@@ -58,6 +59,9 @@ e2e:
 	bash $(FRONT)/e2e/run.sh
 
 check: lint test e2e
+
+release:
+	PR="$(PR)" bash scripts/release.sh "$(VERSION)"
 
 dev-image:
 	$(ENGINE) build -t beluga-dev -f .devcontainer/Containerfile .devcontainer
