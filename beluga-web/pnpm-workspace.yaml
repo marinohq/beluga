@@ -1,0 +1,5 @@
+# css-what 7 has three advisories fixed only in 8.1.0 (GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff, GHSA-4x64-245j-54h4),
+# and svgo 4.1.0 (through astro) still asks for ^7. 8.0's one breaking change is ESM-only, which svgo's import
+# handles. Remove this once svgo depends on css-what ^8.
+overrides:
+  css-what: ^8.1.0
