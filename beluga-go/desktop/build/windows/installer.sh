@@ -23,7 +23,7 @@ fi
 cd nsis
 mkdir -p ../../../bin # where project.nsi writes the installer; the release builds the app elsewhere
 if ! command -v makensis >/dev/null 2>&1; then
-	choco install nsis -y --no-progress >/dev/null
+	choco install nsis --version=3.13.0 -y --no-progress >/dev/null # pinned: a release builds with a known NSIS
 	PATH="$PATH:/c/Program Files (x86)/NSIS"
 fi
 wails3 generate webview2bootstrapper -dir .
