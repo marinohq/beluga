@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run (saves the macOS and Windows queues). Runs on main and the run a
+# release calls are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # macOS jobs run on Intel: the Apple silicon runners are often short (jobs queued half an hour, then cancelled with
 # "not acquired by Runner", December 2026). The release still builds the Apple silicon app on macos-latest.
 env:
