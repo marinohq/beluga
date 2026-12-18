@@ -83,7 +83,7 @@ jobs:
           if [ "$GOOS" = windows ]; then (cd dist && zip -qr "$name.zip" "$name"); else tar -C dist -czf "dist/$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v7
         with:
-          name: go-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: release-go-${{ matrix.goos }}-${{ matrix.goarch }}
           path: |
             beluga-go/dist/*.tar.gz
             beluga-go/dist/*.zip
@@ -159,7 +159,7 @@ jobs:
           mv beluga-go/desktop/dist/* dist/
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.platform }}
+          name: release-desktop-${{ matrix.platform }}
           path: |
             dist/*.tar.gz
             dist/*.exe
@@ -229,7 +229,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: android
+          name: release-android
           path: dist/*.apk
           if-no-files-found: error
 
@@ -245,7 +245,7 @@ jobs:
       - run: uv build
       - uses: actions/upload-artifact@v7
         with:
-          name: python
+          name: release-python
           path: beluga-py/dist/*
           if-no-files-found: error
 
@@ -262,6 +262,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          pattern: release-* # not the test results of the ci run inside this one
           path: dist
           merge-multiple: true
       - name: What changed (NOTES.md, which the apps' update check shows), from CHANGELOG.md
@@ -303,7 +304,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: python
+          name: release-python
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
