@@ -10,6 +10,8 @@ name: release
 #   Python: the beluga-p2p wheel and sdist (attached to the release; PyPI when the variable PUBLISH_PYPI is "true")
 #   Containers: ghcr.io/marinohq/beluga-go and ghcr.io/marinohq/beluga-py, multi-arch, with provenance and SBOM
 # Every artifact gets a GitHub build-provenance attestation (`gh attestation verify <file> -R marinohq/beluga`).
+# Every file also gets an SPDX SBOM (<file>.spdx.json, plus beluga-<version>-source.spdx.json), and SHA256SUMS,
+# which covers them all, is signed with cosign (SHA256SUMS.sigstore.json). How to check: SECURITY.md.
 on:
   push:
     tags: ["v*.*.*"]
@@ -260,8 +262,39 @@ jobs:
           path: beluga-py/dist/*
           if-no-files-found: error
 
-  github-release:
+  sbom:
     needs: [version, go, desktop, android, python]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-* # not the test results of the ci run inside this one
+          path: dist
+          merge-multiple: true
+      - name: Tools to unpack the .rpm and the Windows installer
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rpm2cpio cpio p7zip-full
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        id: syft
+        with:
+          syft-version: v1.57.2
+      - name: An SPDX SBOM for every release file, and one for the source
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: .github/scripts/sbom.sh "$SYFT" "$VERSION" dist sbom
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sbom
+          path: sbom/*.spdx.json
+          if-no-files-found: error
+
+  github-release:
+    needs: [version, go, desktop, android, python, sbom]
     if: github.event_name == 'push' # publishes: never on a dry run
     runs-on: ubuntu-latest
     permissions:
@@ -289,6 +322,11 @@ jobs:
           fi
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign the checksums (keyless, with this workflow's identity; SHA256SUMS.sigstore.json)
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "dist/*"

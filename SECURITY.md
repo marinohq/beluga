@@ -38,6 +38,24 @@ Beluga hasn't had a 1.0 release. Fixes go into `main` and the latest release onl
 | `main` and the latest release | yes |
 | anything older | no |
 
+## Checking a download
+
+Every release lists its files' SHA-256 in `SHA256SUMS`, which the release workflow signs with
+[cosign](https://docs.sigstore.dev/cosign/) (no key of ours to trust or lose: the signature names the workflow and the
+tag, and is recorded in Sigstore's public log). In the folder with the files:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/marinohq/beluga/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Or, with the GitHub CLI, one file's build provenance: `gh attestation verify <file> -R marinohq/beluga`. Each file
+also has an SPDX SBOM beside it (`<file>.spdx.json`: what it is built from), and `beluga-<version>-source.spdx.json`
+lists every locked dependency of what ships. Android apps are signed with our release key too (`apksigner verify
+--print-certs`).
+
 ## Scope
 
 In scope: the app protocol (`spec/`), both nodes (`beluga-go/`, `beluga-py/`), the local API, the CLI, the terminal
