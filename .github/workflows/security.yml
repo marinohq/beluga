@@ -3,7 +3,8 @@ name: security
 # Static analysis (CodeQL) of the Go, Python, TypeScript and workflow code, on every pull request, on main and weekly
 # (new queries find old bugs). Findings go to the Security tab and show on the PR's changed lines; which severity
 # fails the check is a repository setting (Code security -> Code scanning -> Check run failure threshold).
-# Kotlin is not analysed yet: CodeQL needs a full Gradle build for it (decision in the maintainers' notes).
+# Kotlin is analysed from a real Gradle build of the Android app (with the Go core built for arm64), so that job
+# takes a few minutes longer than the others.
 on:
   push:
     branches: [main]
@@ -29,6 +30,7 @@ jobs:
           - { language: python, build-mode: none }
           - { language: javascript-typescript, build-mode: none }
           - { language: actions, build-mode: none }
+          - { language: java-kotlin, build-mode: manual }
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,7 +39,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.language == 'go'
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: matrix.language == 'go' || matrix.language == 'java-kotlin'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: beluga-go/go.mod
@@ -52,6 +59,16 @@ jobs:
         run: |
           cd beluga-go && go build ./... && go test -run '^$' -tags integration ./... >/dev/null
           cd mobile && go build ./...
+      - name: The Go core (gomobile, arm64) for the Android app to compile against
+        if: matrix.language == 'java-kotlin'
+        run: |
+          v=$(sed -n 's/^\tgolang.org\/x\/mobile \(v[^ ]*\).*/\1/p' beluga-go/mobile/go.mod)
+          go install "golang.org/x/mobile/cmd/gomobile@$v" "golang.org/x/mobile/cmd/gobind@$v"
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash beluga-android/build-core.sh android/arm64
+      - name: Build the Android app (CodeQL traces the Kotlin compiler)
+        if: matrix.language == 'java-kotlin'
+        working-directory: beluga-android
+        run: ./gradlew --no-daemon --no-build-cache assembleDebug
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
