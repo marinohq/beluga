@@ -12,6 +12,7 @@ addresses in full.
 | `partition.sh` | default | E15: both pairs cut apart while each sends 50 messages, then joined again: every message arrives once, in its sender's order |
 | `nearby.sh` | `nearby` | Go and Python on the Bluetooth profile, carried over TCP (`--nearby-tcp`): the one Go↔Python path |
 | `bench.sh` | `bench`, `nat2` | the Chapter 4 measurements (below) |
+| `mem.sh` | none (host) | memory of a Go and a Python node (resident and peak) idle, with a contact, after 1000 messages and a 256 MiB file; Linux |
 | `bluetooth/` | none | the two-laptop Bluetooth test: `preflight.sh`, `run.sh` and a runbook |
 
 ## Networks

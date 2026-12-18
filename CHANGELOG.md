@@ -19,6 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
+  (Argon2id), and the Go node kept it for minutes afterwards: 158 MiB at rest instead of 31 MiB. It now gives it back
+  right after unlocking. `testbed/mem.sh` measures a Go and a Python node at rest, with a contact, after 1000
+  messages and after a 256 MiB file.
+
 - **Built with Go 1.27.5** everywhere: the node, the apps, the phone core, the release images and the dev container
   (was 1.26.12). Building from source now needs Go 1.27.5 or newer.
 
