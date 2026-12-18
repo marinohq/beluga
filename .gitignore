@@ -3,6 +3,7 @@
 .env
 .env.*
 node_modules/
+/test-results/
 .pnpm-store/
 
 # Caches and tool leftovers anywhere in the tree (per-project ones live in beluga-*/.gitignore)

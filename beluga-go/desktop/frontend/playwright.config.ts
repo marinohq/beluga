@@ -7,6 +7,7 @@ export default defineConfig({
   timeout: 60_000,
   retries: 0,
   workers: 1,
-  reporter: "list",
+  // e2e/run.sh names a JUnit file per run when CI asks for results (E2E_JUNIT_DIR).
+  reporter: process.env.PLAYWRIGHT_JUNIT_OUTPUT_FILE ? [["list"], ["junit"]] : "list",
   use: { baseURL: process.env.APP_URL ?? "http://localhost:34115", headless: true },
 });

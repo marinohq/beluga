@@ -1,5 +1,8 @@
 GOLANGCI_VERSION := v2.15.0
 PKG := ./...
+# JUNIT=dir also writes JUnit XML there (CI uploads it and shows a summary). Same tests, same flags, same exit code.
+GOTESTSUM := go run gotest.tools/gotestsum@v1.13.0
+gotest = $(if $(JUNIT),mkdir -p $(abspath $(JUNIT)) && $(GOTESTSUM) --format pkgname-and-test-fails --junitfile $(abspath $(JUNIT))/$(1).xml --,go test)
 
 # A belugad that a test starts never touches the developer's keyring.
 export BELUGA_KEYRING := off
@@ -8,7 +11,7 @@ export BELUGA_KEYRING := off
 build:            ## build belugad + beluga into ./bin
 	go build -o bin/ ./cmd/...
 test:             ## unit tests with the race detector (mandatory)
-	go test -race -count=1 $(PKG)
+	$(call gotest,go-unit) -race -count=1 $(PKG)
 vet:
 	go vet $(PKG)
 lint:
@@ -20,6 +23,6 @@ fmt:
 tailcat:          ## build the tailcat benchmark baseline (eval only; its own module, Go >= 1.27.1)
 	cd internal/bench/tailcat && go build -tags tailcat -o ../../../bin/tcbench .
 integration:
-	go test -race -tags integration ./test/integration/...
+	$(call gotest,go-integration) -race -tags integration ./test/integration/...
 clean:
 	rm -rf bin/
