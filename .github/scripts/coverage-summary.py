@@ -33,7 +33,8 @@ def cobertura(path):
 
 
 def istanbul(path):
-    t = json.load(open(path))["total"]["lines"]
+    with open(path) as f:
+        t = json.load(f)["total"]["lines"]
     return int(t["covered"]), int(t["total"])
 
 
