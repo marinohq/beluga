@@ -39,7 +39,7 @@ jobs:
       - run: make vet
       - run: make lint
       - run: make vulncheck
-      - run: make test JUNIT=../test-results
+      - run: make test JUNIT=../test-results COVER=../test-results/coverage
       - run: make integration JUNIT=../test-results
       - name: Cross-compile for every release target
         run: |
@@ -54,6 +54,8 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Go on Linux (unit + integration)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+          cov=(test-results/coverage/*.cov test-results/coverage/*.xml test-results/coverage/*/coverage-summary.json)
+          [ ${#cov[@]} -eq 0 ] || "$py" .github/scripts/coverage-summary.py "Go on Linux (unit + integration)" "${cov[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -89,6 +91,8 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Go on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+          cov=(test-results/coverage/*.cov test-results/coverage/*.xml test-results/coverage/*/coverage-summary.json)
+          [ ${#cov[@]} -eq 0 ] || "$py" .github/scripts/coverage-summary.py "Go on ${{ runner.os }}" "${cov[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -184,7 +188,10 @@ jobs:
         working-directory: beluga-go/desktop/frontend
       - run: pnpm run check
         working-directory: beluga-go/desktop/frontend
-      - run: pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/test-results/desktop-unit.xml"
+      - run: >-
+          pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/test-results/desktop-unit.xml"
+          --coverage.enabled --coverage.provider=v8 --coverage.reporter=text-summary --coverage.reporter=json-summary
+          --coverage.reportsDirectory="$GITHUB_WORKSPACE/test-results/coverage/desktop"
         working-directory: beluga-go/desktop/frontend
       - run: pnpm run build
         working-directory: beluga-go/desktop/frontend
@@ -201,6 +208,8 @@ jobs:
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Desktop (unit + end-to-end)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+          cov=(test-results/coverage/*.cov test-results/coverage/*.xml test-results/coverage/*/coverage-summary.json)
+          [ ${#cov[@]} -eq 0 ] || "$py" .github/scripts/coverage-summary.py "Desktop (unit + end-to-end)" "${cov[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -287,13 +296,15 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest --junitxml=../test-results/python.xml
+      - run: uv run pytest --junitxml=../test-results/python.xml --cov=beluga --cov-report=term --cov-report=xml:../test-results/coverage/python-coverage.xml
       - name: Test results
         if: ${{ !cancelled() }}
         working-directory: .
         run: |
           shopt -s nullglob; py=$(command -v python3 || command -v python)
           "$py" .github/scripts/junit-summary.py "Python on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+          cov=(test-results/coverage/*.cov test-results/coverage/*.xml test-results/coverage/*/coverage-summary.json)
+          [ ${#cov[@]} -eq 0 ] || "$py" .github/scripts/coverage-summary.py "Python on ${{ runner.os }}" "${cov[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

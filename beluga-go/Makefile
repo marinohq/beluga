@@ -1,5 +1,7 @@
 GOLANGCI_VERSION := v2.15.0
 PKG := ./...
+# COVER=dir writes a coverprofile there (go-unit.cov): a report, never a gate.
+cover = $(if $(COVER),-coverprofile=$(abspath $(COVER))/$(1).cov -covermode=atomic)
 # JUNIT=dir also writes JUnit XML there (CI uploads it and shows a summary). Same tests, same flags, same exit code.
 GOTESTSUM := go run gotest.tools/gotestsum@v1.13.0
 gotest = $(if $(JUNIT),mkdir -p $(abspath $(JUNIT)) && $(GOTESTSUM) --format pkgname-and-test-fails --junitfile $(abspath $(JUNIT))/$(1).xml --,go test)
@@ -11,7 +13,8 @@ export BELUGA_KEYRING := off
 build:            ## build belugad + beluga into ./bin
 	go build -o bin/ ./cmd/...
 test:             ## unit tests with the race detector (mandatory)
-	$(call gotest,go-unit) -race -count=1 $(PKG)
+	$(if $(COVER),mkdir -p $(abspath $(COVER)))
+	$(call gotest,go-unit) -race -count=1 $(call cover,go-unit) $(PKG)
 vet:
 	go vet $(PKG)
 lint:

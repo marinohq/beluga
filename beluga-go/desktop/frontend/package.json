@@ -20,6 +20,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.2.0",
     "svelte": "^5.60.2",
     "svelte-check": "^4.8.0",
