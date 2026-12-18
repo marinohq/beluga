@@ -72,8 +72,10 @@ func TestContactRelayCarriesChatAndFile(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "via R"); err != nil || m.State != store.StateDelivered {
-		t.Fatalf("chat through the relay: %v", err)
+	if m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "via R"); err != nil {
+		t.Fatal(err)
+	} else {
+		waitDelivered(t, a, m)
 	}
 	path := filepath.Join(t.TempDir(), "big.bin")
 	if err := os.WriteFile(path, make([]byte, 512<<10), 0o600); err != nil { // above the default 128 KiB relay limit
@@ -117,7 +119,7 @@ func TestRelayRefusesNonContacts(t *testing.T) {
 // asked waits until c has asked its contact s for a relay slot and been turned down.
 func asked(t *testing.T, c, s *Node) {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		c.mu.Lock()
 		_, done := c.relays.retryAt[s.host.ID()]
 		c.mu.Unlock()

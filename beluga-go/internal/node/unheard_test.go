@@ -222,7 +222,7 @@ func TestLostDoneIsPerContact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); len(b.host.Network().ConnsToPeer(pid)) > 0; {
+	for deadline := time.Now().Add(patience); len(b.host.Network().ConnsToPeer(pid)) > 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("b still has a connection to a")
 		}

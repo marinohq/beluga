@@ -25,7 +25,7 @@ func pair(t *testing.T) (alice, bob *Node, toBob, toAlice string) {
 // eventually waits until ok holds for the conversation as who sees it.
 func eventually(t *testing.T, who *Node, ref string, ok func([]Message) bool) []Message {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(patience)
 	for {
 		ms, err := who.History(ref)
 		if err != nil {
@@ -47,14 +47,16 @@ func TestConversationLog(t *testing.T) {
 	alice, bob, toBob, toAlice := pair(t)
 
 	hi, err := alice.SendChat(ctx, toBob, "hi bob")
-	if err != nil || hi.State != store.StateDelivered || hi.Lamport != 1 {
+	if err != nil || hi.Lamport != 1 {
 		t.Fatalf("hi: %+v %v", hi, err)
 	}
+	waitDelivered(t, alice, hi)
 	id := hex.EncodeToString(hi.ID)
 	reply, err := bob.Send(ctx, toAlice, Draft{Text: "hi alice", ReplyTo: hi.ID})
-	if err != nil || reply.State != store.StateDelivered || reply.Lamport != 2 {
+	if err != nil || reply.Lamport != 2 {
 		t.Fatalf("reply: %+v %v", reply, err)
 	}
+	waitDelivered(t, bob, reply)
 	if _, err := bob.Send(ctx, toAlice, Draft{Sticker: &store.Sticker{Pack: 0, Index: 3}}); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +134,7 @@ func TestReadReceiptsNeedBothSides(t *testing.T) {
 	if _, err := bob.ReadChat(ctx, toAlice, hex.EncodeToString(m.ID)); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(patience)
 	for !read() {
 		if time.Now().After(deadline) {
 			t.Fatal("the receipt never showed")
@@ -214,9 +216,10 @@ func TestTalkingToAnOlderNode(t *testing.T) {
 	defer cancel()
 
 	m, err := alice.SendChat(ctx, toBob, "hello old friend")
-	if err != nil || m.State != store.StateDelivered {
-		t.Fatalf("%+v %v", m, err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	waitDelivered(t, alice, m)
 	if _, err := alice.Send(ctx, toBob, Draft{Sticker: &store.Sticker{Index: 1}, ReplyTo: m.ID}); err != nil {
 		t.Fatal(err)
 	}

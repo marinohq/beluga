@@ -19,3 +19,8 @@ func tryLock(f *os.File) error {
 	}
 	return fmt.Errorf("node: lock: %w", err)
 }
+
+// unlock releases the lock before the handle closes. Best effort: closing follows.
+func unlock(f *os.File) {
+	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, new(windows.Overlapped))
+}

@@ -30,7 +30,7 @@ func loseAnswer(t *testing.T, invitee, inviter *Node, uri string) {
 		t.Fatal(err)
 	}
 	pub := invitee.id.PublicKey()
-	for deadline := time.Now().Add(10 * time.Second); !inviter.store.IsContact(pub); {
+	for deadline := time.Now().Add(patience); !inviter.store.IsContact(pub); {
 		if time.Now().After(deadline) {
 			t.Fatal("the inviter never took the redeem")
 		}

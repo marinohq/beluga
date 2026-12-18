@@ -44,6 +44,24 @@ func staleAddress(t *testing.T, a, c *Node) peer.ID {
 	return cpid
 }
 
+// cutOff leaves a and c with stale addresses for each other and no connection. One side alone is not enough for a
+// control: c may come to a by itself (a relay reservation once AutoNAT thinks it is private, which happens under load),
+// and a's message then goes over that connection, as it should. A connection made in between can teach a side the
+// other's real address again (identify), so it repeats until both sides hold only the dead one.
+func cutOff(t *testing.T, a, c *Node) {
+	t.Helper()
+	for deadline := time.Now().Add(patience); ; {
+		cpid, apid := staleAddress(t, a, c), staleAddress(t, c, a)
+		if len(a.host.Peerstore().Addrs(cpid)) == 0 && len(c.host.Peerstore().Addrs(apid)) == 0 &&
+			len(a.host.Network().ConnsToPeer(cpid)) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a and c keep finding each other")
+		}
+	}
+}
+
 // A has a stale address for C; B (a contact of both) can still reach C. Only the DHT can get A's message through.
 func TestDHTFindsContactWithStaleAddress(t *testing.T) {
 	t.Parallel()
@@ -111,11 +129,15 @@ func TestStaleAddressWithoutDHT(t *testing.T) {
 	t.Parallel()
 	a, c := newDiscoveryNode(t, false), newDiscoveryNode(t, false)
 	befriend(t, a, c)
-	staleAddress(t, a, c)
+	cutOff(t, a, c)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "hello?"); err != nil || m.State != store.StatePending {
-		t.Fatal("reached C with a stale address and no DHT")
+	m, err := a.SendChat(ctx, identity.Short(c.id.NodeID()), "hello?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.State != store.StatePending {
+		t.Fatalf("reached C with a stale address and no DHT (connections: %v)", a.host.Network().ConnsToPeer(c.host.ID()))
 	}
 }
 

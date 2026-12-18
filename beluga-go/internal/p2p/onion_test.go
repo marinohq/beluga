@@ -155,9 +155,14 @@ func TestOnionWarm(t *testing.T) {
 	tor.mu.Lock()
 	before := tor.dials
 	tor.mu.Unlock()
-	// Time enough for the Noise and yamux upgrade on a busy machine; that tor isn't asked again shows the kept stream
-	// was used (a new one would take 600 ms and count a dial).
-	if err := connect(3 * time.Second); err != nil {
+	// The swarm holds an onion address back for onionDelay (onionLast), even when it is the only one, so the dial
+	// starts only then: the context has to outlast that plus the Noise and yamux upgrade on a busy machine. A longer
+	// context proves nothing away: that tor isn't asked again shows the kept stream was used (a new one would count a
+	// dial). The kept stream outlives the wait (WarmFor > onionDelay).
+	if WarmFor <= onionDelay {
+		t.Fatalf("a kept stream (%v) would be gone before the swarm dials an onion address (%v)", WarmFor, onionDelay)
+	}
+	if err := connect(onionDelay + 30*time.Second); err != nil {
 		t.Fatalf("connect after Warm: %v", err)
 	}
 	tor.mu.Lock()
@@ -250,7 +255,7 @@ func TestOnionListensAgain(t *testing.T) {
 	tor.addrs[rb.ID] = l.Addr().String()
 	tor.mu.Unlock()
 	ob.SetRoute(&OnionRoute{ID: rb.ID, Listener: l, Dial: rb.Dial})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute) // a ceiling, not a delay: the loop ends as soon as it listens
 	for {
 		err := b.Network().Listen(addr)
 		if err == nil {

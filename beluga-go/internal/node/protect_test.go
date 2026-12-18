@@ -230,7 +230,7 @@ func TestInfoDuringProtect(t *testing.T) {
 		if p != "none" {
 			t.Fatalf("%v before it is", p)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience): // the keyring answers only after release below: info returning at all is the proof
 		t.Fatal("node.info waits for the keyring")
 	}
 	close(slow.release)

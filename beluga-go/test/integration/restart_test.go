@@ -43,10 +43,12 @@ func TestContactReachableAfterAddressChange(t *testing.T) {
 	_ = bob.Close()
 	bob = start(t, bobDir)
 	defer func() { _ = bob.Close() }()
-	if m, err := bob.SendChat(ctx, "alice", "new address"); err != nil || m.State != store.StateDelivered {
+	m, err := bob.SendChat(ctx, "alice", "new address")
+	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	delivered(t, bob, m)
+	deadline := time.Now().Add(patience)
 	for {
 		c, _ := alice.Store().Get(bobKey)
 		if len(c.Hints) > 0 && c.Hints[0] != stale.Hints[0] {
@@ -63,7 +65,29 @@ func TestContactReachableAfterAddressChange(t *testing.T) {
 	alice = start(t, aliceDir)
 	defer func() { _ = alice.Close() }()
 	short := bob.Info()["short"].(string)
-	if m, err := alice.SendChat(ctx, short, "found you"); err != nil || m.State != store.StateDelivered {
-		t.Fatalf("alice could not reach bob after both moved: %v %v", m.State, err)
+	m, err = alice.SendChat(ctx, short, "found you")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered(t, alice, m)
+}
+
+// patience is how long a step may take on a loaded CI machine. A step that works returns as soon as it is done; only
+// a broken one waits this long.
+const patience = time.Minute
+
+// delivered waits until m, sent by n, is delivered. Sending returns "pending" when delivery takes longer than its own
+// timeout (a slow machine), and the outbox goes on trying: that is working as designed (waiting is normal), so the
+// test waits for the outcome instead of betting on the first try.
+func delivered(t *testing.T, n *node.Node, m node.Message) {
+	t.Helper()
+	for deadline := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+		got, err := n.Store().GetMessage(context.Background(), m.Contact, m.ID)
+		if err == nil && got.State == store.StateDelivered {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not delivered after %v: %v %v", patience, got.State, err)
+		}
 	}
 }
