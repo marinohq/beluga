@@ -195,6 +195,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  android:
+    # The Android app on every pull request: its unit tests and Android lint (errors fail; warnings are in the
+    # report). The Go core is built for one processor only: the classes are the same for every one, and building it
+    # also checks that gomobile still builds beluga-go/mobile, which until now only a release found out (#77).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: beluga-go/mobile/go.mod
+          cache-dependency-path: beluga-go/mobile/go.sum
+      - name: gomobile, the version beluga-go/mobile builds with
+        run: |
+          v=$(sed -n 's/^\tgolang.org\/x\/mobile \(v[^ ]*\).*/\1/p' beluga-go/mobile/go.mod)
+          go install "golang.org/x/mobile/cmd/gomobile@$v" "golang.org/x/mobile/cmd/gobind@$v"
+      - name: The Go core (arm64 only)
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash beluga-android/build-core.sh android/arm64
+      - name: Unit tests and lint
+        working-directory: beluga-android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+      - name: Test results
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          mkdir -p test-results && cp beluga-android/app/build/test-results/testDebugUnitTest/*.xml test-results/ 2>/dev/null || true
+          python3 .github/scripts/junit-summary.py "Android" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-android
+          path: |
+            test-results/
+            beluga-android/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+          retention-days: 14
+
   repo:
     # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the
     # testbed, Bash in it, and only `#!/usr/bin/env bash` or `#!/bin/sh` shebangs (Makefile lint-repo).
@@ -264,7 +305,7 @@ jobs:
   # job fails it: a skipped required check would otherwise count as passed.
   ci-ok:
     if: always()
-    needs: [go, go-platforms, desktop-build, desktop, repo, python, web]
+    needs: [go, go-platforms, desktop-build, desktop, android, repo, python, web]
     runs-on: ubuntu-latest
     steps:
       - run: |
