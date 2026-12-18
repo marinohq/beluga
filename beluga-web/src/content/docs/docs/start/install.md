@@ -10,7 +10,7 @@ from source. How to use the app: [Use the desktop app](../../guides/desktop-app/
 
 ## Go node
 
-Needs [Go](https://go.dev/dl/) 1.26.12 or newer and `make`.
+Needs [Go](https://go.dev/dl/) 1.27.5 or newer and `make`.
 
 ```sh
 git clone https://github.com/marinohq/beluga.git

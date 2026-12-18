@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Built with Go 1.27.5** everywhere: the node, the apps, the phone core, the release images and the dev container
+  (was 1.26.12). Building from source now needs Go 1.27.5 or newer.
+
 - **On a Mac, Beluga is one app.** The macOS download is now Beluga.app, with the node inside it, to drag to
   Applications, instead of a folder of four programs. The terminal app and the command line are in the separate
   `beluga-…-darwin` download for whoever wants them.

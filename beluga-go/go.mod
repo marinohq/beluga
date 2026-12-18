@@ -1,6 +1,6 @@
 module github.com/marinohq/beluga/beluga-go
 
-go 1.26.12
+go 1.27.5
 
 require (
 	charm.land/bubbles/v2 v2.2.2
