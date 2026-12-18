@@ -1,24 +1,30 @@
 # Weekly dependency updates, grouped per ecosystem so they arrive as a few PRs, not dozens. CI must pass as usual.
+# A new version is proposed only once it is 7 days old (cooldown): a hijacked release is usually caught and pulled
+# by then. Security updates don't wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { actions: { patterns: ["*"] } }
     labels: ["area: deps", "area: ci"]
   - package-ecosystem: gomod
     directories: ["/beluga-go", "/beluga-go/desktop", "/beluga-go/mobile"]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { go: { patterns: ["*"] } }
     labels: ["area: deps", "area: go"]
   - package-ecosystem: uv
     directory: /beluga-py
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { python: { patterns: ["*"] } }
     labels: ["area: deps", "area: python"]
   - package-ecosystem: npm
     directories: ["/beluga-web", "/beluga-go/desktop/frontend"]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { js: { patterns: ["*"] } }
     # TypeScript 7 (the native compiler) breaks svelte-check and astro check; take it when both support it.
     ignore: [{ dependency-name: typescript, update-types: ["version-update:semver-major"] }]
@@ -26,4 +32,5 @@ updates:
   - package-ecosystem: docker
     directories: ["/beluga-go/deploy", "/beluga-py/deploy", "/.devcontainer"]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     labels: ["area: deps", "area: ci"]

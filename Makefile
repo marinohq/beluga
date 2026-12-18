@@ -6,6 +6,7 @@
 ENGINE  ?= $(shell command -v podman 2>/dev/null || command -v docker)
 GOLANGCI := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+ZIZMOR := uvx zizmor@1.33.1
 DESKTOP := beluga-go/desktop
 FRONT   := $(DESKTOP)/frontend
 
@@ -34,6 +35,8 @@ lint-py:
 	cd beluga-py && uv run ruff check . && uv run ruff format --check . && uv run mypy
 lint-web:
 	cd beluga-web && pnpm check
+# Workflows: actionlint (syntax, types, shell) and zizmor (security: injection, credentials, permissions, caches,
+# unpinned actions, Dependabot cooldown); offline, so it needs no token.
 # Shell scripts: POSIX sh code everywhere except the testbed (checked as sh whatever the shebang says); the testbed
 # evaluation scripts are Bash. Shebangs: #!/usr/bin/env bash, or #!/bin/sh where bash may be missing (package hooks,
 # minimal containers). docs/development.md "Repo hygiene".
@@ -41,6 +44,7 @@ SH_POSIX = $$(git ls-files '*.sh' ':!:testbed/**')
 SH_BASH  = $$(git ls-files 'testbed/*.sh' 'testbed/**/*.sh')
 lint-repo:
 	$(ACTIONLINT)
+	$(ZIZMOR) --offline -q .github
 	shellcheck --shell=sh -S style $(SH_POSIX)
 	shellcheck -S warning $(SH_BASH)
 	@bad=0; for f in $$(git ls-files '*.sh'); do \
