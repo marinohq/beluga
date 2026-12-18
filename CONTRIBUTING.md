@@ -22,8 +22,9 @@ Open an issue: there are forms for bugs, feature ideas, questions, accessibility
 - **Lint and tests pass**, locally and in CI. CI is mandatory: a pull request is merged only when every job is green,
   and checks are never skipped or weakened to get there. `make check` at the repository root runs everything; the
   [test container](#dev-and-test-containers) does the same with all the tools installed.
-- **A review.** One approving review from a maintainer before merge (branch protection enforces it; who the
-  maintainers are: [GOVERNANCE.md](GOVERNANCE.md)). Everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+- **A review.** A maintainer reviews every pull request and merges it once CI is green (branch protection enforces
+  the CI; who the maintainers are: [GOVERNANCE.md](GOVERNANCE.md)). Everyone here follows the
+  [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Good repo hygiene** (the full rules are in [the development guide](docs/development.md#repo-hygiene)):
   - one branch per change, named `<type>/<topic>` (`feat/desktop-files`, `fix/py-slot-wait`, `docs/nat-guide`);
   - a pull request title that is a Conventional Commit subject (it becomes the squash commit; the `pr` check
