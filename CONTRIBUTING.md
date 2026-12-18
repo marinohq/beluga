@@ -22,6 +22,9 @@ Open an issue: there are forms for bugs, feature ideas, questions, accessibility
 - **Lint and tests pass**, locally and in CI. CI is mandatory: a pull request is merged only when every job is green,
   and checks are never skipped or weakened to get there. `make check` at the repository root runs everything; the
   [test container](#dev-and-test-containers) does the same with all the tools installed.
+- **New behaviour comes with tests.** A feature adds tests for what it does, and a bug fix adds a test that fails
+  without the fix, in the same pull request. Tests wait for outcomes, not the clock: no test may pass or fail by luck
+  ([the development guide](docs/development.md)).
 - **A review.** A maintainer reviews every pull request and merges it once CI is green (branch protection enforces
   the CI; who the maintainers are: [GOVERNANCE.md](GOVERNANCE.md)). Everyone here follows the
   [Code of Conduct](CODE_OF_CONDUCT.md).
