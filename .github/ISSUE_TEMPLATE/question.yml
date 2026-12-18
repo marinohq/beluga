@@ -1,0 +1,20 @@
+name: Question
+description: Something the docs don't answer.
+title: "question: "
+labels: ["type: question", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The docs site may already answer it: https://marinohq.github.io/beluga/ (SUPPORT.md lists where else to look).
+        Never paste invites, keys, message text or IP addresses here.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you looked at or tried

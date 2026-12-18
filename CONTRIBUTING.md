@@ -5,7 +5,8 @@ says how to get a change into this repository.
 
 ## Ideas, questions, bugs
 
-Open an issue (there are templates for bugs and feature ideas). For a security problem, **don't** open an issue: see
+Open an issue: there are forms for bugs, feature ideas, questions, accessibility problems and flaky tests
+([SUPPORT.md](SUPPORT.md) says where to look first). For a security problem, **don't** open an issue: see
 [SECURITY.md](SECURITY.md).
 
 ## Changes: issue first, then a pull request
@@ -21,9 +22,12 @@ Open an issue (there are templates for bugs and feature ideas). For a security p
 - **Lint and tests pass**, locally and in CI. CI is mandatory: a pull request is merged only when every job is green,
   and checks are never skipped or weakened to get there. `make check` at the repository root runs everything; the
   [test container](#dev-and-test-containers) does the same with all the tools installed.
-- **A review.** At least one approving review before merge.
+- **A review.** One approving review from a maintainer before merge (branch protection enforces it; who the
+  maintainers are: [GOVERNANCE.md](GOVERNANCE.md)). Everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Good repo hygiene** (the full rules are in [the development guide](docs/development.md#repo-hygiene)):
   - one branch per change, named `<type>/<topic>` (`feat/desktop-files`, `fix/py-slot-wait`, `docs/nat-guide`);
+  - a pull request title that is a Conventional Commit subject (it becomes the squash commit; the `pr` check
+    tells you if it isn't, and asks for a CHANGELOG line on a `feat`, `fix` or `perf` change);
   - [Conventional Commits](https://www.conventionalcommits.org/) with the area as scope (`feat(desktop): …`,
     `fix(py): …`), one logical change per commit, and a body that says why;
   - app-protocol changes are atomic: `spec/app-protocol.md`, `spec/vectors/`, the Go node and the Python node change

@@ -1,0 +1,41 @@
+name: pr
+
+# Checks on the pull request itself, not the code. The title becomes the squash commit's subject, so it follows
+# Conventional Commits (docs/development.md "Repo hygiene"); a feat, fix or perf change has a CHANGELOG line under
+# [Unreleased], or the "no changelog" label when users won't notice it. Dependabot's PRs are exempt from both.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  title-and-changelog:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    env:
+      TITLE: ${{ github.event.pull_request.title }}
+      LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+      PR: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Title is a Conventional Commit subject
+        run: |
+          re='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert|release)(\([a-z0-9 ,./_-]+\))?!?: [^ ]'
+          if ! printf '%s' "$TITLE" | grep -Eq "$re"; then
+            echo "::error::The title must look like 'type(scope): what changes', e.g. 'fix(desktop): keep the draft when switching chats'. Types: feat fix perf refactor docs test build ci chore style revert release."
+            exit 1
+          fi
+          n=${#TITLE}
+          if [ "$n" -gt 100 ]; then echo "::error::The title is $n characters; keep it under 100 (72 is best)."; exit 1; fi
+          if [ "$n" -gt 72 ]; then echo "::warning::The title is $n characters; 72 or fewer reads best in git log."; fi
+      - name: A user-visible change has a CHANGELOG line
+        run: |
+          case "$TITLE" in feat*|fix*|perf*) ;; *) echo "not a feat/fix/perf change"; exit 0 ;; esac
+          case ",$LABELS," in *",no changelog,"*) echo "labelled 'no changelog'"; exit 0 ;; esac
+          if gh pr diff "$PR" --name-only | grep -qx 'CHANGELOG.md'; then echo "CHANGELOG.md changed"; exit 0; fi
+          echo "::error::A feat, fix or perf change needs a line in CHANGELOG.md under [Unreleased], or the 'no changelog' label if users won't notice it."
+          exit 1
