@@ -1,0 +1,37 @@
+name: Flaky test
+description: A test that passed and failed on the same code (CI or your machine).
+title: "flaky: "
+labels: ["flaky", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Flaky tests are bugs and are fixed at the cause, never skipped or retried (docs/development.md "Flaky tests").
+  - type: input
+    id: test
+    attributes:
+      label: Test
+      placeholder: "TestName (package), or spec file and line"
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Failing run
+      description: A link to the CI run, or how you ran it locally (command, -count, -cpu).
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      multiple: true
+      options: [Linux, macOS, Windows, Android]
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Failure output
+      description: The failure message and a few lines around it. The job summary has it; the JUnit artifact has all.
+      render: text

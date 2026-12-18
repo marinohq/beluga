@@ -15,6 +15,14 @@
 - { name: "type: bug", color: "d73a4a", description: "Something doesn't work" }
 - { name: "type: feature", color: "a2eeef", description: "New feature or big change" }
 - { name: "type: chore", color: "fef2c0", description: "Maintenance" }
+- { name: "type: docs", color: "0075ca", description: "Docs, guides, the website's words" }
+- { name: "type: question", color: "d876e3", description: "A question, not a change" }
+- { name: "type: perf", color: "fbca04", description: "Size, speed, memory or battery" }
+- { name: "type: a11y", color: "5319e7", description: "Accessibility: screen readers, keyboard, contrast, text size" }
+- { name: "ux", color: "bfdadc", description: "How it looks, reads or feels to use" }
+- { name: "priority: high", color: "b60205", description: "Next, before other work" }
+- { name: "priority: low", color: "c2e0c6", description: "When there is time" }
+- { name: "no changelog", color: "ededed", description: "A feat/fix/perf PR that users won't notice (skips the CHANGELOG check)" }
 - { name: "status: triage", color: "fbca04", description: "Needs a first look" }
 - { name: "status: needs discussion", color: "fbca04", description: "Agree the direction before a PR" }
 - { name: "status: accepted", color: "0e8a16", description: "Direction agreed; a PR is welcome" }
