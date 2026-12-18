@@ -54,8 +54,11 @@ func fakeControl(t *testing.T, cookie []byte) string {
 				reply = "250-ServiceID=" + id56 + "\r\n250-PrivateKey=ED25519-V3:c2VjcmV0\r\n250 OK\r\n"
 			case strings.HasPrefix(cmd, "ADD_ONION ED25519-V3:c2VjcmV0 "):
 				reply = "250-ServiceID=" + id56 + "\r\n250 OK\r\n"
-			case cmd == "DEL_ONION "+id56, cmd == "SETCONF DisableNetwork=1", cmd == "SETCONF DisableNetwork=0":
+			case cmd == "DEL_ONION "+id56, cmd == "SETCONF DisableNetwork=1", cmd == "SETCONF DisableNetwork=0",
+				cmd == "TAKEOWNERSHIP", cmd == "RESETCONF __OwningControllerProcess":
 				reply = "250 OK\r\n"
+			case cmd == "GETINFO status/bootstrap-phase":
+				reply = "250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY=\"Done\"\r\n250 OK\r\n"
 			}
 			if _, err := io.WriteString(c, reply); err != nil {
 				return
@@ -117,6 +120,43 @@ func TestControl(t *testing.T) {
 	}
 	if _, err := c.Do(ctx, "NOPE"); !errors.Is(err, ErrControl) {
 		t.Fatalf("error reply: %v", err)
+	}
+}
+
+// Tor can create its control-port file before it writes the address into it: attach keeps waiting until there is
+// an address, instead of dialling "" and giving up on the onion route.
+func TestAttachWaitsForTheAddress(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cookie := []byte("0123456789abcdef0123456789abcdef")
+	dir := t.TempDir()
+	cf := filepath.Join(dir, "cookie")
+	pf := filepath.Join(dir, "control-port")
+	for _, f := range []struct{ path, data string }{{cf, string(cookie)}, {pf, ""}} {
+		if err := os.WriteFile(f.path, []byte(f.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tor := &Tor{done: make(chan struct{})}
+	errc := make(chan error, 1)
+	go func() { errc <- tor.attach(ctx, pf, cf) }()
+
+	// Still waiting on the empty file (a slow machine can only make this pass, never fail).
+	select {
+	case err := <-errc:
+		t.Fatalf("attach ended on an empty port file: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := os.WriteFile(pf, []byte("PORT="+fakeControl(t, cookie)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatalf("attach once the address is there: %v", err)
+	}
+	_ = tor.ctrl.Close()
+	if got := tor.Socks(); got != "127.0.0.1:9150" {
+		t.Fatalf("SOCKS port %q, want the one tor reported", got)
 	}
 }
 
