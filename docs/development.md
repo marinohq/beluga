@@ -24,6 +24,7 @@ Beluga is one repository: a shared app protocol, two nodes that speak it (Go on 
 ```sh
 make setup && make check         # everything: every linter, every test, the desktop e2e
 make container-check             # the same inside the test container (.devcontainer/), nothing else installed
+make test e2e JUNIT=test-results # also write JUnit XML per test run (what CI uploads and sums up)
 cd beluga-go && make test        # go test -race ./...
 cd beluga-py && uv run pytest    # never bare pytest, python or pip
 cd beluga-py && uv run scripts/gen_vectors.py   # regenerate spec/vectors after an app-protocol change

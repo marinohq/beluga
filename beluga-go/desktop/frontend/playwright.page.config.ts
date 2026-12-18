@@ -11,7 +11,8 @@ export default defineConfig({
   retries: 0,
   workers: Number(process.env.PAGE_WORKERS) || undefined,
   fullyParallel: true,
-  reporter: "list",
+  // e2e/run.sh names a JUnit file per run when CI asks for results (E2E_JUNIT_DIR).
+  reporter: process.env.PLAYWRIGHT_JUNIT_OUTPUT_FILE ? [["list"], ["junit"]] : "list",
   webServer: {
     command: `${vite} build ${config} && ${vite} preview ${config} --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}/`,

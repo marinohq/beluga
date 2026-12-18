@@ -11,7 +11,7 @@
 #   history, history-py: unread counts across reloads and more than one page of messages, on real nodes.
 #   keyring: a Go node whose key is in a system keyring that is locked at first. Needs dbus-run-session and
 #     gnome-keyring-daemon, run here on a bus and in a home of their own: never the user's.
-#   beluga-go/desktop/frontend/e2e/run.sh [page|go|py|lock|history|history-py|keyring ...]
+#   [E2E_JUNIT_DIR=dir] beluga-go/desktop/frontend/e2e/run.sh [page|go|py|lock|history|history-py|keyring ...]
 #     (default: all but keyring)
 # POSIX sh code run by bash; CI checks it with shellcheck --shell=sh.
 set -eu
@@ -125,6 +125,8 @@ stop_app() {
 
 status=0
 for impl in "$@"; do
+  # E2E_JUNIT_DIR set (make e2e JUNIT=dir, CI): Playwright's JUnit results of this run go to e2e-<run>.xml there.
+  if [ -n "${E2E_JUNIT_DIR:-}" ]; then mkdir -p "$E2E_JUNIT_DIR"; export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$E2E_JUNIT_DIR/e2e-$impl.xml"; fi
   if [ "$impl" = page ]; then
     echo "== the page alone"
     if (cd "$front" && PAGE_PORT=$(pick_port) pnpm exec playwright test --config playwright.page.config.ts); then r=ok; else

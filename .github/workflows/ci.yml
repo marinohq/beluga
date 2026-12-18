@@ -31,8 +31,8 @@ jobs:
       - run: make vet
       - run: make lint
       - run: make vulncheck
-      - run: make test
-      - run: make integration
+      - run: make test JUNIT=../test-results
+      - run: make integration JUNIT=../test-results
       - name: Cross-compile for every release target
         run: |
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 android/arm64 freebsd/amd64; do
@@ -40,6 +40,19 @@ jobs:
             ld=""; if [ "${t%/*}" = android ]; then ld="-checklinkname=0"; fi
             echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -ldflags="$ld" -o /dev/null ./cmd/...
           done
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob; py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/junit-summary.py "Go on Linux (unit + integration)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-go-linux
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   go-platforms:
     # The Go node, CLI and terminal app on macOS and Windows (unit tests with the race detector).
@@ -59,7 +72,20 @@ jobs:
           go-version-file: beluga-go/go.mod
           cache-dependency-path: beluga-go/go.sum
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      - run: go run gotest.tools/gotestsum@v1.13.0 --format pkgname-and-test-fails --junitfile ../test-results/go-unit.xml -- -race -count=1 ./...
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob; py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/junit-summary.py "Go on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-go-${{ runner.os }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   desktop-build:
     # The real desktop app (not server mode) builds natively on each desktop OS.
@@ -144,7 +170,7 @@ jobs:
         working-directory: beluga-go/desktop/frontend
       - run: pnpm run check
         working-directory: beluga-go/desktop/frontend
-      - run: pnpm test
+      - run: pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/test-results/desktop-unit.xml"
         working-directory: beluga-go/desktop/frontend
       - run: pnpm run build
         working-directory: beluga-go/desktop/frontend
@@ -154,7 +180,20 @@ jobs:
         working-directory: beluga-py
       - run: pnpm exec playwright install --with-deps chromium-headless-shell
         working-directory: beluga-go/desktop/frontend
-      - run: bash frontend/e2e/run.sh
+      - run: E2E_JUNIT_DIR="$GITHUB_WORKSPACE/test-results" bash frontend/e2e/run.sh
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob; py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/junit-summary.py "Desktop (unit + end-to-end)" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-desktop
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   repo:
     # Workflows (actionlint) and shell scripts (shellcheck, preinstalled on the runner): POSIX sh outside the
@@ -185,7 +224,20 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest
+      - run: uv run pytest --junitxml=../test-results/python.xml
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob; py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/junit-summary.py "Python on ${{ runner.os }}" test-results/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-python-${{ runner.os }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   web:
     runs-on: ubuntu-latest

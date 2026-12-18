@@ -1,6 +1,6 @@
 # Beluga: one entry point for every check. CI runs the same targets per job (.github/workflows/ci.yml).
 #   make setup            install the project's dependencies (uv, pnpm) and generate the desktop bindings
-#   make lint | test | e2e | check (= all three)
+#   make lint | test | e2e | check (= all three); JUNIT=dir also writes JUnit XML results there
 #   make container-check  the same in the test container (.devcontainer/), with nothing installed but Docker/Podman
 #   make release VERSION=0.1.0-alpha.8 [PR=1]  the release commit on release/<version> (scripts/release.sh)
 ENGINE  ?= $(shell command -v podman 2>/dev/null || command -v docker)
@@ -51,12 +51,12 @@ test: test-go test-desktop test-py
 test-go:
 	$(MAKE) -C beluga-go test integration
 test-desktop:
-	cd $(FRONT) && pnpm test
+	cd $(FRONT) && $(if $(JUNIT),pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit=$(abspath $(JUNIT))/desktop-unit.xml,pnpm test)
 test-py:
-	cd beluga-py && uv run pytest
+	cd beluga-py && uv run pytest $(if $(JUNIT),--junitxml=$(abspath $(JUNIT))/python.xml)
 
 e2e:
-	bash $(FRONT)/e2e/run.sh
+	$(if $(JUNIT),E2E_JUNIT_DIR=$(abspath $(JUNIT))) bash $(FRONT)/e2e/run.sh
 
 check: lint test e2e
 
