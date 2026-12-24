@@ -14,6 +14,9 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { go: { patterns: ["*"] } }
+    # Tags from 2018, before Go modules: the proxy lists v6.0.23+incompatible as the newest go-libp2p, and trying it
+    # fails the whole update.
+    ignore: [{ dependency-name: github.com/libp2p/go-libp2p, versions: [">= 6.0.0, < 7.0.0"] }]
     labels: ["area: deps", "area: go"]
   - package-ecosystem: uv
     directory: /beluga-py
