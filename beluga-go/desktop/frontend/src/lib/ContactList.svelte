@@ -36,7 +36,9 @@
       {@const n = unread[c.short] ?? 0}
       <li>
         <button
+          type="button"
           class="contact"
+          data-short={c.short}
           class:active={c.short === selected}
           aria-current={c.short === selected ? "true" : undefined}
           onclick={() => onselect(c.short)}

@@ -103,6 +103,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .icon-mask { background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 .conv-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
 .conv-title { flex: 1; min-width: 0; }
+.conv-head .back-btn { display: none; position: relative; } /* only where the contacts have no room beside the conversation */
 .conv-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status { color: var(--muted); font-size: var(--belu-text-sm); white-space: nowrap; display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .status > span { overflow: hidden; text-overflow: ellipsis; }
@@ -185,6 +186,8 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 @keyframes nudge { from { transform: scale(0.95); } }
 @keyframes fly { from { opacity: 1; transform: none; } 55% { opacity: 0; transform: translate(0.7rem, -0.7rem) scale(0.8); } 56% { opacity: 0; transform: translate(-0.5rem, 0.5rem) scale(0.8); } to { opacity: 1; transform: none; } }
 @keyframes hello { from { opacity: 0; transform: translateY(1.5rem) scale(0.6) rotate(-12deg); } 60% { opacity: 1; transform: translateY(-0.4rem) scale(1.06) rotate(4deg); } to { transform: none; } }
+@keyframes push-in { from { opacity: 0; transform: translateX(2rem); } }
+@keyframes push-back { from { opacity: 0; transform: translateX(-2rem); } }
 .msg.arrive { animation: arrive-in var(--belu-motion-slow) var(--belu-ease-spring); transform-origin: 0 100%; }
 .msg.out.arrive { animation-name: arrive-out; transform-origin: 100% 100%; }
 .plane { display: block; }
@@ -529,55 +532,59 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 .viewer-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; padding: 0 1rem 1rem; }
 @keyframes viewer-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 
-/* Narrow windows and large text: the size is measured in the page's own rem, so 200 % text counts. First the sidebar
-   becomes a rail (names stay for screen readers), then paddings give way. No sideways scroll down to 320 px. */
-#app { container-type: size; }
+/* Narrow windows and large text: the size is measured in the page's own rem, so 200 % text counts. The window shows the
+   contacts or one conversation, never a squeezed half of both; then paddings give way. No sideways scroll down to 320 px. */
+#app:has(> .shell, > .split) { container-type: size; } /* not while it loads: Chromium would keep the text size of before the settings */
 @container (max-width: 40rem) {
   .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(9rem, 1fr) auto; }
   .split .scene { min-height: 9rem; }
   .split-main { width: 100%; max-width: 34rem; margin-inline: auto; padding: var(--belu-space-5); }
 }
 @container (max-width: 34rem) {
-  .shell { grid-template-columns: 4.2rem minmax(0, 1fr); }
-  .me { justify-content: center; padding: var(--belu-space-2); }
-  .me-text { display: none; }
-  .side-actions { flex-direction: column; padding: var(--belu-space-2) var(--belu-space-1); }
-  .side-actions button { padding: 0.35rem 0.1rem; font-size: var(--belu-text-xs); overflow-wrap: anywhere; }
-  .contacts { padding: var(--belu-space-1); }
-  .contact { flex-direction: column; padding: var(--belu-space-2) 0; gap: 0.1rem; }
-  .contact .cname { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .conv-head { padding: 0.5rem 0.75rem; gap: 0.4rem; }
+  .shell { grid-template-columns: minmax(0, 1fr); overflow: clip; }
+  .sidebar { border-right: 0; }
+  .shell.open .sidebar { display: none; }
+  .shell.open .main { animation: push-in var(--belu-motion-slow) var(--belu-ease-out); }
+  .shell.open .log-scroll { animation: none; } /* one movement at a time */
+  .shell:not(.open) { grid-template-rows: auto minmax(0, 1fr); }
+  .shell:not(.open, .alone) .main { grid-row: 1; max-height: 45cqh; overflow-y: auto; } /* what it has to say, above the contacts */
+  .shell:not(.open, .alone) .sidebar { grid-row: 2; }
+  .shell:not(.open, .alone) .empty { display: none; }
+  .shell.came-back:not(.open) .sidebar { animation: push-back var(--belu-motion-slow) var(--belu-ease-out); }
+  .shell.alone .contacts, .shell.alone .side-actions { display: none; } /* the same two buttons are in the middle */
+  .contact { padding-block: 0.6rem; }
+  .conv-head .back-btn { display: grid; margin-inline-start: -0.4rem; }
+  .back-btn .badge { position: absolute; top: 0; right: -0.35rem; padding: 0 0.3rem; min-width: 1.2rem; }
+  .conv-head { padding: 0.5rem 0.6rem; gap: 0.5rem; }
   .head-actions > button { padding: 0.35rem 0.6rem; }
   .log { padding-inline: var(--belu-space-3); }
   .composer { padding: 0.5rem; }
   .msg { max-width: 90%; }
+  .empty { padding: var(--belu-space-5) var(--belu-space-4); }
 }
 @container (max-width: 24rem) {
-  .conv-head { flex-wrap: wrap; row-gap: 0.1rem; }
-  .conv-head .presence { display: none; }
-  .conv-title { flex-basis: 100%; }
-  .head-actions > button { padding: 0.15rem 0.6rem; font-size: var(--belu-text-sm); }
+  .head-actions .v-word, .status-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .head-actions { gap: 0; }
   .split h1 { font-size: var(--belu-text-3xl); }
   .split-main { padding: var(--belu-space-4); gap: var(--belu-space-3); }
   .empty-actions button { flex: 1 1 100%; }
   .welcome-form .empty-actions button { flex: 1 1 auto; }
 }
-/* Very narrow (320 px with large text): the rail lies on top, and the conversation has the whole width. */
+@container (max-width: 19rem) { .conv-head .presence { display: none; } } /* the name comes first; the words below it say who is online */
+/* Very narrow (320 px with large text). */
 @container (max-width: 17rem) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .sidebar { flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .me, .side-actions { border-bottom: 0; flex: none; }
-  .side-actions { flex-direction: row; }
-  .side-actions button { flex: none; padding: 0.35rem 0.6rem; }
-  .contacts { display: flex; flex: none; overflow: visible; }
-  .contact { width: 3.4rem; align-items: center; }
   .protect { flex-direction: column; }
   .protect-main { align-self: stretch; }
-  .conv-head { gap: 0.1rem 0.4rem; }
+  .conv-head { gap: 0.2rem; }
   .composer { gap: 0.2rem; padding: 0.4rem; }
   .split-main { padding: var(--belu-space-3); }
   .locked section { padding: var(--belu-space-3); }
   .empty { padding: var(--belu-space-3); }
+}
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  .icon-btn, .slot { width: 2.75rem; height: 2.75rem; }
+  .menu button, .side-actions button, .head-actions > button { min-height: 2.75rem; }
 }
 /* Little height (the smallest window with large text): the parts scroll as a whole instead of squeezing the log away. */
 @container (max-width: 40rem) and (max-height: 38rem) {

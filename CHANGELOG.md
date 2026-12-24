@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   never inside Beluga. Nothing is loaded before that: no previews. When an address is written so that it looks like
   another site, the real one is shown beside it.
 
+- **Beluga fits narrow windows and large text** (desktop). The window shows your contacts, with their names, or one
+  conversation with a way back that counts what is unread elsewhere. What you were writing is kept. Buttons are larger
+  on touch screens.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
