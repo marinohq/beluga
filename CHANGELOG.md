@@ -69,6 +69,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 
+- **The menu of a message is no longer cut off** in a narrow window or under the last message (desktop).
+
 ## [0.1.0-alpha.7] - 2026-12-05
 
 ### Added

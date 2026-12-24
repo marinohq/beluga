@@ -220,11 +220,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .head-actions { margin-left: auto; display: flex; gap: 0.25rem; align-items: center; flex: none; }
 .menu-root { position: relative; display: inline-flex; }
 .menu {
-  position: absolute; right: 0; top: calc(100% + 0.3rem); z-index: 3; min-width: 10rem; padding: var(--belu-space-1); display: flex; flex-direction: column;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-md); box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
-  transform-origin: top right; animation: pop var(--belu-motion-fast) var(--belu-ease-out);
+  position: fixed; inset: auto; z-index: 3; min-width: 10rem; max-width: calc(100vw - 10px); max-height: calc(100vh - 10px); overflow-y: auto;
+  margin: 0; padding: var(--belu-space-1); display: flex; flex-direction: column; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-md); box-shadow: 0 0.4rem 1.4rem rgb(0 0 0 / 0.18);
+  animation: pop var(--belu-motion-fast) var(--belu-ease-out);
 }
-.menu button { border: 0; background: none; text-align: left; padding: 0.45rem 0.7rem; border-radius: var(--belu-radius-sm); cursor: pointer; }
+.menu button { flex: none; border: 0; background: none; text-align: left; padding: 0.5rem 0.75rem; border-radius: var(--belu-radius-sm); cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { background: var(--hover); }
 .menu .danger-item { color: var(--danger); }
 .head-actions button.verified { color: var(--ok); border-color: var(--ok); }
