@@ -299,10 +299,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .status-line { display: flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; }
 .emote { width: 2.5rem; height: 2.5rem; flex: none; }
 .safety {
-  list-style: none; margin: 1rem 0; padding: 0.8rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem 1rem;
+  list-style: none; margin: 1rem 0; padding: 0.8rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5ch, 1fr)); gap: 0.5rem 0.8rem;
   font: var(--belu-text-lg)/1.4 var(--belu-font-mono); letter-spacing: 0.05em; text-align: center;
   background: var(--bg); border-radius: var(--belu-radius-md);
 }
+.safety li { white-space: nowrap; } /* a group is read aloud as one */
 .safety-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .safety-row .safety { flex: 1; min-width: min(18rem, 100%); }
 .small-qr { width: 8rem; }
@@ -566,7 +567,6 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .contact { width: 3.4rem; align-items: center; }
   .protect { flex-direction: column; }
   .protect-main { align-self: stretch; }
-  .safety { grid-template-columns: repeat(2, 1fr); padding: var(--belu-space-2); }
   .conv-head { gap: 0.1rem 0.4rem; }
   .composer { gap: 0.2rem; padding: 0.4rem; }
   .welcome, .locked-main { padding: var(--belu-space-3); }
