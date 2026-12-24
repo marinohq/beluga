@@ -44,6 +44,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A received file isn't treated as unconfirmed when the machine is busy** (Go node). If the sender's goodbye arrived
+  just as the wait for it ended, the node could miss it.
+
 - **The onion route no longer gives up when Tor is slow to start** (Go node). If Tor's control-port file existed
   before Tor had written its address into it, Beluga tried to connect to an empty address and went without the onion
   route; it now waits for the address.

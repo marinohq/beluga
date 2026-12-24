@@ -291,7 +291,13 @@ func (g *Goodbye) Heard(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 	case <-ctx.Done():
 	}
-	return false
+	// On a busy machine the stream may have ended by now too, and select picks any case that is ready.
+	select {
+	case clean := <-g.ended:
+		return clean
+	default:
+		return false
+	}
 }
 
 // syncEvery bounds how much is left to write to the disk at the end, while the sender waits for FILE_DONE.

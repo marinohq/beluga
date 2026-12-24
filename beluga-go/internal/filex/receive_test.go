@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"lukechampine.com/blake3"
@@ -160,22 +161,43 @@ func TestGoodbye(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			pr, pw := io.Pipe()
-			defer func() { _ = pr.Close() }()
-			g := ListenForClose(pr)
-			if c.before != nil {
-				c.before(pw)
-				time.Sleep(50 * time.Millisecond) // the file is recorded meanwhile
-			}
-			g.Mark()
-			if c.after != nil {
-				go c.after(pw)
-			}
-			if got := g.Heard(context.Background(), 200*time.Millisecond); got != c.want {
-				t.Fatalf("heard: %v", got)
-			}
+			synctest.Test(t, func(t *testing.T) { // a fake clock: how busy the machine is changes nothing
+				pr, pw := io.Pipe()
+				defer func() { _ = pr.Close() }()
+				g := ListenForClose(pr)
+				if c.before != nil {
+					c.before(pw)
+					synctest.Wait() // the file is recorded meanwhile
+				}
+				g.Mark()
+				if c.after != nil {
+					go c.after(pw)
+				}
+				if got := g.Heard(context.Background(), 200*time.Millisecond); got != c.want {
+					t.Fatalf("heard: %v", got)
+				}
+			})
 		})
 	}
+}
+
+// A close that has arrived counts, even when the wait is over at the same moment.
+func TestGoodbyeAtTheLastMoment(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		over, cancel := context.WithCancel(context.Background())
+		cancel()
+		for range 100 {
+			pr, pw := io.Pipe()
+			g := ListenForClose(pr)
+			g.Mark()
+			_ = pw.Close()
+			synctest.Wait()
+			if !g.Heard(over, time.Minute) {
+				t.Fatal("the close was there and wasn't heard")
+			}
+		}
+	})
 }
 
 // A file is recognised by its content, not by its name and size.
