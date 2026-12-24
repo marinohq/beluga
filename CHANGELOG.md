@@ -22,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   message field. What you were writing also stays there when you leave a conversation and come back, until Beluga
   closes.
 
+- **Web links in messages open on Android.** Tap an `http://` or `https://` address: Beluga first names the site it really
+  leads to, also when the address pretends to be another one, and then your browser opens it. Beluga itself never
+  contacts the site, so there are no previews.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
