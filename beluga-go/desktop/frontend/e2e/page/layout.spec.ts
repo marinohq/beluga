@@ -1,5 +1,6 @@
 // Narrow windows and large text: every control can be reached, and nothing scrolls sideways (WCAG 1.4.10, 1.4.4).
 import { expect, test, type Page } from "@playwright/test";
+import { home } from "../css";
 import { allKinds, bob, emit, people, start } from "./people";
 
 const sizes = [[560, 400, "200%"], [480, 640, "100%"], [360, 640, "100%"], [360, 640, "200%"], [320, 640, "100%"], [320, 640, "125%"]] as const;
@@ -84,6 +85,8 @@ for (const [width, height, text] of sizes) {
       if (r) soft(r.x >= log.x - 1 && r.x + r.width <= log.x + log.width + 1, (await m.textContent())!.slice(0, 40)).toBe(true);
     }
     soft(await lost(page, "#app"), "a chat").toEqual([]);
+    await home(page);
+    soft(await lost(page, "#app"), "the contacts").toEqual([]);
   });
 
   test(`dialogs: ${at}`, async ({ page }) => {
@@ -94,6 +97,11 @@ for (const [width, height, text] of sizes) {
       await page.getByRole("button", { name: "More" }).click();
       await page.getByRole("menuitem", { name: item }).click();
     };
+    // In a narrow window the contacts and the conversation take turns.
+    const chat = async () => {
+      const bobs = page.getByRole("navigation", { name: "Contacts" }).getByRole("button", { name: /Bob/ });
+      if (await bobs.isVisible()) await bobs.click();
+    };
     const all: [string, () => Promise<void>][] = [
       ["Invite", () => page.getByRole("button", { name: "Invite", exact: true }).click()],
       ["Add", () => page.getByRole("button", { name: "Add contact" }).click()],
@@ -103,6 +111,7 @@ for (const [width, height, text] of sizes) {
       ["Settings", () => page.getByRole("button", { name: "Settings" }).click()],
     ];
     for (const [name, show] of all) {
+      await (["Invite", "Add", "Settings"].includes(name) ? home(page) : chat());
       await show();
       await page.waitForTimeout(250);
       soft(await lost(page, "dialog[open]"), name).toEqual([]);

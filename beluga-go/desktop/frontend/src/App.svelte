@@ -32,6 +32,7 @@
     type Contact,
     type Message,
   } from "./lib/chat";
+  import { Composing } from "./lib/composing.svelte";
   import { keepFocus } from "./lib/focus";
   import * as node from "./lib/node";
   import { applyAppearance, defaults, needsWelcome, type Change, type Settings } from "./lib/settings";
@@ -116,6 +117,7 @@
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
+  const composing = new Composing(); // outlives the conversation on screen
 
   // The tray tooltip follows the unread count.
   $effect(() => {
@@ -217,11 +219,11 @@
     const scheme = (e: MediaQueryListEvent) => (systemDark = e.matches);
     darkQuery.addEventListener("change", scheme);
     // Back in front: what arrived in the open conversation meanwhile is seen now.
-    const back = () => {
+    const front = () => {
       if (st.selected && st.unread[st.selected] && st.loaded[st.selected] && looking()) seen(st.selected);
     };
-    window.addEventListener("focus", back);
-    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", front);
+    document.addEventListener("visibilitychange", front);
     load().finally(() => {
       ready = true;
       void checkUpdate();
@@ -231,8 +233,8 @@
       clearInterval(daily);
       off();
       darkQuery.removeEventListener("change", scheme);
-      window.removeEventListener("focus", back);
-      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", front);
+      document.removeEventListener("visibilitychange", front);
     };
   });
 
@@ -277,6 +279,16 @@
     wanted = "";
     untrack(() => known(short) && void open(short));
   });
+
+  /** Narrow windows show the contacts or one conversation: back to the contacts, and to the one that was open. */
+  let cameBack = $state(false);
+  async function back() {
+    const short = st.selected;
+    st = { ...st, selected: null };
+    cameBack = true;
+    await tick();
+    document.querySelector<HTMLElement>(`.contact[data-short="${CSS.escape(short ?? "")}"]`)?.focus();
+  }
 
   async function older(short: string) {
     const first = st.history[short]?.[0];
@@ -385,7 +397,7 @@
     ondone={welcomed}
   />
 {:else}
-<div class="shell">
+<div class="shell" class:open={!!current} class:came-back={cameBack} class:alone={!st.contacts.length && !st.pending.length}>
   <ContactList
     contacts={st.contacts}
     pending={st.pending}
@@ -435,6 +447,9 @@
         contact={current}
         messages={st.history[current.short] ?? []}
         hello={hello === current.short}
+        {composing}
+        onback={back}
+        elsewhere={unread}
         onlink={(url) => node.openLink(url).catch((e) => (error = node.errorText(e)))}
         loaded={!!st.loaded[current.short]}
         older={st.older[current.short] ?? "end"}

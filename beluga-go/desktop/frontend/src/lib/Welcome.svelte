@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import singing from "../../../../../assets/emotes/belu-singing.svg";
   import signal from "../../../../../assets/emotes/belu-signal.svg";
+  import SeaScene from "./SeaScene.svelte";
   import * as node from "./node";
 
   interface Props {
@@ -44,9 +45,10 @@
   }
 </script>
 
-<main class="welcome" aria-labelledby="welcome-title">
+<main class="split welcome" aria-labelledby="welcome-title">
+  <SeaScene balu={step === 1 ? singing : signal} />
+  <div class="split-main">
   {#if step === 1}
-    <img class="welcome-emote moment" src={singing} alt="" />
     <h1 id="welcome-title">Welcome to Beluga</h1>
     <p>Chat and share files with people you know, straight from your computer to theirs. No account, no phone number, no company in the middle.</p>
     <form class="welcome-form" onsubmit={saveName}>
@@ -63,7 +65,6 @@
       </div>
     </form>
   {:else}
-    <img class="welcome-emote moment" src={signal} alt="" />
     <h1 id="welcome-title" tabindex="-1" bind:this={heading2}>Add your first friend</h1>
     <p>Beluga has no directory to search. You connect with an invite link: send yours, or use one a friend sent you. Each link works once.</p>
     <div class="empty-actions">
@@ -72,4 +73,5 @@
       <button type="button" onclick={() => ondone("later")}>Later</button>
     </div>
   {/if}
+  </div>
 </main>

@@ -63,6 +63,22 @@ test("the locked screen: a big Balu, who brings the key while it opens", async (
   }
 });
 
+test("first run: Balu beside the words, above them in a narrow window, and one step is one screen", async ({ page }) => {
+  for (const [width, height] of [[1000, 700], [360, 640]]) {
+    await page.setViewportSize({ width, height });
+    await start(page, { contacts: [], settings: { onboarded: false } });
+    for (const [title, action, balu] of [["Welcome to Beluga", "Continue", /belu-singing/], ["Add your first friend", "Invite a friend", /belu-signal/]] as const) {
+      const words = (await page.getByRole("heading", { name: title }).boundingBox())!;
+      const scene = (await page.locator(".scene").boundingBox())!;
+      if (width > 700) expect(scene.x + scene.width, title).toBeLessThanOrEqual(words.x);
+      else expect(scene.y + scene.height, title).toBeLessThanOrEqual(words.y);
+      await expect(page.locator(".scene img")).toHaveAttribute("src", balu);
+      await expect(page.getByRole("button", { name: action })).toBeInViewport({ ratio: 1 }); // no scrolling to go on
+      if (action === "Continue") await page.getByRole("button", { name: action }).click();
+    }
+  }
+});
+
 test("you choose a Balu and a colour; a contact's new Balu shows at once", async ({ page }) => {
   await start(page, { contacts: [bob, carol] });
   await page.getByRole("button", { name: "Settings" }).click();

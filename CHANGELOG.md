@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   never inside Beluga. Nothing is loaded before that: no previews. When an address is written so that it looks like
   another site, the real one is shown beside it.
 
+- **Beluga fits narrow windows and large text** (desktop). The window shows your contacts, with their names, or one
+  conversation with a way back that counts what is unread elsewhere. What you were writing is kept. Buttons are larger
+  on touch screens.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
@@ -36,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **On a Mac, Beluga is one app.** The macOS download is now Beluga.app, with the node inside it, to drag to
   Applications, instead of a folder of four programs. The terminal app and the command line are in the separate
   `beluga-…-darwin` download for whoever wants them.
+
+- **New first-run screens** (desktop): Balu in his sea beside your first two steps, from phone-sized windows up.
 
 ### Security
 

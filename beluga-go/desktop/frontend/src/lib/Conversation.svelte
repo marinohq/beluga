@@ -9,6 +9,7 @@
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
+  import { Composing } from "./composing.svelte";
   import { linkify } from "./links";
   import { arrivals, atBottom, rows, stamp } from "./log";
   import {
@@ -46,6 +47,10 @@
     readUpTo?: number;
     /** The contact's Beluga can't take reactions, edits and deletes. */
     tooOld?: boolean;
+    /** Back to the contacts, in a window too narrow for both. [elsewhere]: unread messages of other contacts. */
+    onback?: () => void;
+    elsewhere?: number;
+    composing?: Composing;
     /** Opens a link of a message in the browser. */
     onlink?: (url: string) => unknown;
     onverify?: () => void;
@@ -74,6 +79,9 @@
     ondelete = () => {},
     readUpTo = 0,
     tooOld = false,
+    onback,
+    elsewhere = 0,
+    composing = new Composing(),
     onlink = () => {},
     onverify,
     onremove,
@@ -97,12 +105,10 @@
     return e.length > 0 && e.length <= 4 ? e.toUpperCase() : "FILE";
   }
   // One draft per contact: text written to one person must never be sent to another.
-  let drafts: Record<string, string> = $state({});
+  const { drafts, replying, editing } = $derived(composing);
   const draft = $derived(drafts[contact.short] ?? "");
   let busy = $state(false);
   // What the composer is answering or changing, per contact like the drafts.
-  let replying: Record<string, string> = $state({});
-  let editing: Record<string, string> = $state({});
   let picking = $state(""); // the message whose reaction picker is open
   const replyTo = $derived(replying[contact.short] ?? "");
   const editId = $derived(editing[contact.short] ?? "");
@@ -327,16 +333,21 @@
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
   <header class="conv-head">
+    {#if onback}
+      <button type="button" class="icon-btn back-btn" onclick={onback} aria-label="Back to contacts{elsewhere ? `, ${elsewhere} unread` : ''}" title="Back to contacts">
+        <Icon name="back" />{#if elsewhere}<span class="badge" aria-hidden="true">{elsewhere > 99 ? "99+" : elsewhere}</span>{/if}
+      </button>
+    {/if}
     <Portrait short={contact.short} online={contact.online} portrait={contact.portrait} picture={contact.picture} />
     <div class="conv-title">
       <h1 class="name-heading" dir="auto" title={name}>{name}</h1>
       <span class="status">
-        <span>{contact.online ? "Online" : "Offline · messages will wait"}</span>
+        <span>{contact.online ? "Online" : "Offline"}{#if !contact.online}<span class="status-more">{" · messages will wait"}</span>{/if}</span>
       </span>
     </div>
     <span class="head-actions">
       <button type="button" class:verified={contact.verified} onclick={onverify}>
-        {contact.verified ? "✓ Verified" : "Verify"}
+        {#if contact.verified}✓ <span class="v-word">Verified</span>{:else}Verify{/if}
       </button>
       <Menu
         label="More"

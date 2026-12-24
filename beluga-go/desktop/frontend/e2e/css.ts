@@ -3,6 +3,19 @@
 import { expect, type Page } from "@playwright/test";
 
 const soft = expect.soft;
+/** Waits until what moves has arrived, however long this computer takes. */
+export const still = (p: Page) =>
+  p.evaluate(async () => {
+    for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) await a.finished.catch(() => {});
+  });
+
+/** A narrow window shows one conversation or the contacts with Settings and Invite: go to the contacts. */
+export async function home(p: Page) {
+  const back = p.getByRole("button", { name: /^Back to contacts/ });
+  if (!(await back.isVisible())) return;
+  await back.click();
+  await still(p);
+}
 const log = (p: Page) => p.locator(".log-scroll");
 const short = (p: Page) => log(p).evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
 
@@ -164,6 +177,7 @@ export async function narrow(me: Page, rename: (name: string) => Promise<void>) 
     await me.setViewportSize({ width: w, height: 640 });
     await me.evaluate((t) => (document.documentElement.style.fontSize = t), text);
     await me.waitForTimeout(150);
+    await still(me); // the page may just have become one pane, which slides in
     const m = await measure();
     const at = `${w}px ${text}`;
     soft(m.name, `${at}: the name has room`).toBeGreaterThanOrEqual(96);
@@ -173,6 +187,7 @@ export async function narrow(me: Page, rename: (name: string) => Promise<void>) 
   }
   await me.evaluate(() => (document.documentElement.style.fontSize = ""));
   await me.setViewportSize({ width: 360, height: 640 });
+  await home(me);
   await me.getByRole("button", { name: "Settings" }).click();
   const cut = await me.evaluate(() => {
     const box = document.querySelector(".tab-list")!.getBoundingClientRect();
@@ -181,6 +196,7 @@ export async function narrow(me: Page, rename: (name: string) => Promise<void>) 
   soft(cut, "no tab is cut off at 360 px").toEqual([]);
   await me.keyboard.press("Escape");
   await me.setViewportSize({ width: 1000, height: 680 });
+  await me.locator(".contact").filter({ hasText: long }).click();
   // Text goes the way it is written.
   soft(await me.locator(".msg .bubble").first().getAttribute("dir")).toBe("auto");
   soft(await me.locator(".conv-head .name-heading").getAttribute("dir")).toBe("auto");
