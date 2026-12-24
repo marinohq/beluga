@@ -117,20 +117,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-sealed interface Screen {
-    data object Home : Screen
-    data class Chat(val short: String) : Screen
-    data object Invite : Screen
-    data class Add(val link: String = "") : Screen
-    data class Verify(val short: String) : Screen
-    data object Settings : Screen
-}
-
 @Composable
 fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deepLink: String?) {
     val st by beluga.state.collectAsStateWithLifecycle()
     val openReq by beluga.openRequest.collectAsStateWithLifecycle()
-    var screen: Screen by remember { mutableStateOf(if (deepLink != null) Screen.Add(deepLink) else Screen.Home) }
+    var screen: Screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(if (deepLink != null) Screen.Add(deepLink) else Screen.Home) }
     var welcome by remember { mutableStateOf(!onboarded) }
     val r = LocalRoles.current
     val reduced = LocalReduceMotion.current
@@ -216,8 +207,8 @@ private fun Notice(text: String, modifier: Modifier, dismiss: () -> Unit) {
 @Composable
 private fun Welcome(beluga: Beluga, st: AppState, done: (Screen) -> Unit) {
     val r = LocalRoles.current
-    var step by remember { mutableStateOf(1) }
-    var name by remember { mutableStateOf(st.me) }
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    var name by rememberSaveable { mutableStateOf(st.me) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(
@@ -752,13 +743,13 @@ private fun Bubble(
 private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
     val r = LocalRoles.current
     val context = LocalContext.current
-    var uri by remember { mutableStateOf<String?>(null) }
+    var uri by rememberSaveable { mutableStateOf<String?>(null) } // turning the phone makes no second invite
     var qr by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
-            val u = beluga.call("invite.create", JSONObject().put("ttl_s", 86400).put("max_hints", 4)).getString("uri")
+            val u = uri ?: beluga.call("invite.create", JSONObject().put("ttl_s", 86400).put("max_hints", 4)).getString("uri")
             uri = u
             val png = beluga.QR(u)
             qr = BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()
@@ -797,8 +788,8 @@ private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
 @Composable
 private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (String) -> Unit) {
     val r = LocalRoles.current
-    var uri by remember { mutableStateOf(link) }
-    var name by remember { mutableStateOf("") }
+    var uri by rememberSaveable { mutableStateOf(link) }
+    var name by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var waiting by remember { mutableStateOf(false) }
@@ -900,7 +891,7 @@ private fun VerifyScreen(beluga: Beluga, short: String, back: () -> Unit) {
 @Composable
 private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
     val r = LocalRoles.current
-    var name by remember { mutableStateOf(st.me) }
+    var name by rememberSaveable { mutableStateOf(st.me) }
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
