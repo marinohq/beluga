@@ -434,6 +434,7 @@ func (s *Store) Put(ctx context.Context, c Contact) error {
 			c.NameSuggested = c.NameSuggested || old.NameSuggested
 		}
 		c.Portrait, c.Picture, c.ProfileVersion = old.Portrait, old.Picture, old.ProfileVersion
+		c.Lamport, c.ReadL = old.Lamport, old.ReadL
 	} else {
 		c.ReadSeq = new(int64)
 	}

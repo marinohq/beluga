@@ -61,6 +61,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   before Tor had written its address into it, Beluga tried to connect to an empty address and went without the onion
   route; it now waits for the address.
 
+- **Edits and reactions still count after a contact adds you again** (Go node). Redeeming a new invite with someone you
+  already had set the conversation's order back to zero, so your next edits lost to older ones.
 - **On Windows, Beluga has its icon** in the taskbar, the Start menu, on the desktop shortcut and in the Apps list, and
   looks sharp on high-resolution screens. The released program was built without them.
 
