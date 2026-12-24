@@ -77,3 +77,4 @@ theme**. **Reduce motion** turns every animation off.
 ## Notifications
 
 While the window is in the background, a notification says who wrote, never what. Each contact has one, which counts.
+Click it to open that conversation.

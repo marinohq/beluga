@@ -27,10 +27,12 @@ const MaxText = 16 * 1024
 // MaxEmoji is the most bytes of one reaction (wire.MaxEmoji).
 const MaxEmoji = 32
 
-// EventName is the Wails event the frontend listens to; Stopped is emitted once when the node goes away.
+// EventName is the Wails event the frontend listens to; Stopped is emitted once when the node goes away. NoteOpened
+// (with Short) asks the page to open that contact's conversation: the user clicked its notification.
 const (
-	EventName = "beluga:event"
-	Stopped   = "node.stopped"
+	EventName  = "beluga:event"
+	Stopped    = "node.stopped"
+	NoteOpened = "notification.open"
 )
 
 // goNode is node.info "impl" of the Go node.
@@ -55,7 +57,7 @@ type Info struct {
 type Event struct {
 	Type    string           `json:"type"`
 	Contact *client.Contact  `json:"contact,omitempty"` // contact.added, contact.removed, contact.updated
-	Short   string           `json:"short,omitempty"`   // contact.presence; the contact of file.* events
+	Short   string           `json:"short,omitempty"`   // contact.presence, notification.open; the contact of file.* events
 	Online  bool             `json:"online,omitempty"`
 	Message *client.Message  `json:"message,omitempty"` // chat.message, chat.sent, chat.state
 	ID      string           `json:"id,omitempty"`      // chat.deleted
@@ -320,7 +322,18 @@ func (s *Service) notify(e Event) {
 	case "chat.message":
 		s.notes.add(s.Notify, e)
 	case "file.offer":
-		s.Notify("offer-"+e.Transfer, cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
+		s.Notify("offer-"+e.Short+"-"+e.Transfer, cmp.Or(e.From, "A contact")+" wants to send you a file", "Open Beluga to accept or decline.")
+	}
+}
+
+// noteRe is a notification's id (notify): a contact's messages, or a contact's file offer.
+var noteRe = regexp.MustCompile(`^(?:chat-([0-9a-f]{16})|offer-([0-9a-f]{16})-[0-9a-f]+)$`)
+
+// OpenNote answers a click on the notification with that id: the page opens the contact's conversation. An id that
+// names no contact opens nothing; the window comes to the front either way (the app does that).
+func (s *Service) OpenNote(id string) {
+	if m := noteRe.FindStringSubmatch(id); m != nil {
+		s.Emit(EventName, Event{Type: NoteOpened, Short: m[1] + m[2]})
 	}
 }
 

@@ -196,6 +196,34 @@ func TestFileEventsAndNotifications(t *testing.T) {
 	}
 }
 
+// A click on any notification the app shows leads to the conversation it is about, and nothing else does.
+func TestClickedNotificationOpensItsConversation(t *testing.T) {
+	r := &recorder{}
+	var ids []string
+	s := &Service{Emit: r.emit, Notify: func(id, _, _ string) { ids = append(ids, id) }}
+	s.Forward(&fakeEvents{evs: []map[string]any{
+		{"type": "file.offer", "transfer": tid, "contact": alice, "name": "a.iso", "size": 3e7, "from": "Bob"},
+		{"type": "chat.message", "name": "Bob", "message": map[string]any{"id": "m", "contact": alice, "text": "hi"}},
+	}})
+	if len(ids) != 2 {
+		t.Fatalf("notifications %q", ids)
+	}
+	for _, id := range ids {
+		r.evs = nil
+		s.OpenNote(id)
+		if len(r.evs) != 1 || r.evs[0].Type != NoteOpened || r.evs[0].Short != alice {
+			t.Errorf("%s: events %+v", id, r.evs)
+		}
+	}
+	r.evs = nil
+	for _, id := range []string{"", "chat-", "chat-../x", "chat-" + alice + "0", "offer-" + tid, "other-" + alice, "chat-" + alice + "\n"} {
+		s.OpenNote(id)
+	}
+	if len(r.evs) != 0 {
+		t.Errorf("opened %+v", r.evs)
+	}
+}
+
 // A photo goes out as a copy without its location (package scrub), under its own name, in SentDir/<contact>/; a
 // damaged one isn't sent; removing the contact removes the copies.
 func TestSendFilesCleansPhotos(t *testing.T) {
