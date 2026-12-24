@@ -15,6 +15,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/p2p/host/observedaddrs"
+	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
 	"github.com/libp2p/go-libp2p/p2p/security/noise"
@@ -70,6 +71,8 @@ type Config struct {
 	BehindNAT bool
 	// Onion, if set, adds the Tor onion transport (ADR 0018); it carries nothing until it gets a route.
 	Onion *Onion
+	// SmallDevice keeps what connections may claim at libp2p's smallest limits (smallLimits).
+	SmallDevice bool
 }
 
 func init() {
@@ -87,6 +90,15 @@ type contactsACL struct{ isContact func(peer.ID) bool }
 func (a contactsACL) AllowReserve(p peer.ID, _ ma.Multiaddr) bool { return a.isContact(p) }
 func (a contactsACL) AllowConnect(src peer.ID, _ ma.Multiaddr, dest peer.ID) bool {
 	return a.isContact(src) && a.isContact(dest)
+}
+
+// smallLimits are libp2p's base limits: 64 incoming connections and 128 MiB for all connections together. By default
+// they grow with the machine's memory, to over 1 GiB on a phone with 8 GB, where the system ends an app long before
+// that. Contacts are far below either; strangers who know the address are who this stops.
+func smallLimits() rcmgr.ConcreteLimitConfig {
+	limits := rcmgr.DefaultLimits
+	libp2p.SetDefaultServiceLimits(&limits)
+	return limits.Scale(0, 0)
 }
 
 // NewHost builds the libp2p host for id: Noise security, TCP and QUIC, yamux (the default muxer),
@@ -118,6 +130,13 @@ func NewHost(id *identity.Identity, cfg Config) (host.Host, error) {
 	}
 	if cfg.Onion != nil {
 		opts = append(opts, libp2p.Transport(cfg.Onion.constructor), libp2p.SwarmOpts(swarm.WithDialRanker(onionLast)))
+	}
+	if cfg.SmallDevice {
+		mgr, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(smallLimits()))
+		if err != nil {
+			return nil, fmt.Errorf("p2p: connection limits: %w", err)
+		}
+		opts = append(opts, libp2p.ResourceManager(mgr))
 	}
 	if cfg.PortMap {
 		opts = append(opts, libp2p.NATPortMap())

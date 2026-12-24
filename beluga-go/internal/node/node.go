@@ -107,6 +107,8 @@ type Config struct {
 	// OnionWhenNeeded runs tor only while an invite is live or nothing else reaches the node (phones: battery).
 	// Otherwise it runs all the time.
 	OnionWhenNeeded bool
+	// SmallDevice limits what connections may claim to what a phone can spare (p2p.Config).
+	SmallDevice bool
 	// addRetry is the first pause between two background tries of a kept invite (addRetryFirst); tests shorten it.
 	addRetry time.Duration
 }
@@ -285,7 +287,7 @@ func New(cfg Config) (n *Node, err error) {
 	}
 	h, err := p2p.NewHost(id, p2p.Config{
 		Listen: cfg.Listen, PortMap: cfg.PortMap, RelayService: cfg.RelayService, BehindNAT: cfg.BehindNAT,
-		NoHolePunch: cfg.NoHolePunch, Onion: onionT,
+		NoHolePunch: cfg.NoHolePunch, Onion: onionT, SmallDevice: cfg.SmallDevice,
 		IsContact: func(pid peer.ID) bool { return isContact(st, pid) },
 	})
 	if err != nil {
