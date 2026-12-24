@@ -4,7 +4,7 @@ import java.net.IDN
 
 /**
  * A web address in a message: where it is in the text, the site it really leads to, and the address to open. [url] is
- * built from [host], so what the user is shown is what opens.
+ * built from [host] and has no known trackers, so what the user is shown is what opens.
  */
 data class Link(val start: Int, val end: Int, val host: String, val url: String)
 
@@ -27,11 +27,8 @@ object LinkRules {
 
     fun find(text: String): List<Link> = address.findAll(text).take(MAX_LINKS).mapNotNull { m ->
         val raw = trimmed(m.value)
-        parse(withoutTrackers(raw))?.let { (host, url) -> Link(m.range.first, m.range.first + raw.length, host, url) }
+        parse(raw)?.let { (host, url) -> Link(m.range.first, m.range.first + raw.length, host, Trackers.clean(host, url)) }
     }.toList()
-
-    /** The address without its tracking parameters. The one place for it: links are found, shown and opened after it. */
-    fun withoutTrackers(url: String): String = url
 
     /** The real site and the address with exactly that site in it, or null for what isn't a plain web address. */
     private fun parse(raw: String): Pair<String, String>? {

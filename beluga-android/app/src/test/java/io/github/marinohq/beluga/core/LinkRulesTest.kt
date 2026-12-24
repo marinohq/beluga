@@ -40,9 +40,9 @@ class LinkRulesTest {
         }
     }
 
-    /** What strips trackers later must keep the address an address; until then nothing changes. */
-    @Test fun trackersAreStrippedInOnePlace() {
-        assertEquals(LinkRules.withoutTrackers("https://a.example/x?id=1"), one("https://a.example/x?id=1").url)
+    /** Trackers are covered by TrackersTest; an address without any opens as it is. */
+    @Test fun anAddressWithoutTrackersOpensAsItIs() {
+        assertEquals("https://a.example/x?id=1", one("https://a.example/x?id=1").url)
     }
 
     @Test fun staysQuickOnHostileText() {
