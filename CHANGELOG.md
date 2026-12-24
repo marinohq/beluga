@@ -48,6 +48,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- **Android: the keyboard is asked not to learn from what you type in Beluga**, so messages, names and invites stay out of
+  its suggestions. It is a request: most keyboards follow it, but one can ignore it.
+
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known
   vulnerabilities in code the node calls. Three are in the standard library's `net/http`; six are in the DTLS library
   that go-libp2p's WebRTC transport uses, two of them a way around client authentication. Two accepted findings are

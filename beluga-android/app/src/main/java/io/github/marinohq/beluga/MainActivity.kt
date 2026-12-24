@@ -15,6 +15,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.marinohq.beluga.service.Notifications
 import io.github.marinohq.beluga.ui.BelugaApp
 import io.github.marinohq.beluga.ui.BelugaTheme
+import io.github.marinohq.beluga.ui.PrivateTyping
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -39,15 +40,17 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             BelugaTheme {
-                BelugaApp(
-                    beluga = beluga,
-                    onboarded = prefs.getBoolean("onboarded", false),
-                    setOnboarded = {
-                        prefs.edit().putBoolean("onboarded", true).apply()
-                        beluga.syncService()
-                    },
-                    deepLink = link,
-                )
+                PrivateTyping {
+                    BelugaApp(
+                        beluga = beluga,
+                        onboarded = prefs.getBoolean("onboarded", false),
+                        setOnboarded = {
+                            prefs.edit().putBoolean("onboarded", true).apply()
+                            beluga.syncService()
+                        },
+                        deepLink = link,
+                    )
+                }
             }
         }
     }
