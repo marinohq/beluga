@@ -35,7 +35,8 @@ passphrase is random and sealed by the Android Keystore; the app has no cloud ba
 
 It keeps running when the window is closed (a foreground service, on by default, Settings can turn it off), so messages
 arrive and are announced: "New message from Ana", never the text (on a locked screen not the name either, if the
-phone hides sensitive notifications there). Unread counts are the node's, so they survive a restart. Starting with the phone
+phone hides sensitive notifications there). A message's notification has Reply and Mark as read (`NoticeReceiver`, not
+exported; only the reply's intent is mutable, and it names its receiver); a reply that can't go joins the draft. Unread counts are the node's, so they survive a restart. Starting with the phone
 is opt-in (the receiver is disabled until then, and again when running in the background is turned off). Settings says when
 the phone blocks notifications.
 

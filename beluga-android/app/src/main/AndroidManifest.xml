@@ -57,6 +57,10 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- Reply and Mark as read on a message's notification: only our own notifications reach it. -->
+        <receiver
+            android:name=".service.NoticeReceiver"
+            android:exported="false" />
         <!-- Open and Share on a file item: content:// links with a one-time read grant (res/xml/file_paths.xml). -->
         <provider
             android:name="androidx.core.content.FileProvider"

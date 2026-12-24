@@ -72,4 +72,38 @@ class NoticeRulesTest {
         assertNull(NoticeRules.openRequest(null, known))
         assertNull(NoticeRules.openRequest("$ana/../x", known))
     }
+
+    @Test fun onlyMessagesCanBeAnswered() {
+        assertTrue(message()!!.answerable)
+        assertTrue(message(file = true)!!.answerable)
+        assertFalse("an offer waits for a yes or no", NoticeRules.offer(on, false, ana, "Ana")!!.answerable)
+        assertFalse(message()!!.brief)
+    }
+
+    @Test fun repliesAreTrimmed() {
+        assertEquals("on my way", NoticeRules.reply("  on my way\n"))
+        assertNull(NoticeRules.reply(" \n"))
+        assertNull(NoticeRules.reply(null))
+    }
+
+    @Test fun afterAReply() {
+        val sent = NoticeRules.replied(ana, "Ana", "delivered")
+        assertEquals("Reply sent to Ana", sent.title)
+        assertEquals("Your reply waits until Ana is online", NoticeRules.replied(ana, "Ana", "pending").title)
+        val failed = NoticeRules.notReplied(ana, "Ana")
+        assertEquals("Your reply to Ana wasn't sent", failed.title)
+        assertFalse("stays until the user saw it", failed.brief)
+        assertTrue(sent.brief)
+        for (n in listOf(sent, failed)) {
+            assertEquals("a locked screen that hides names doesn't get one", "Beluga", n.publicTitle)
+            assertFalse(n.answerable)
+            assertEquals(ana, n.contact)
+        }
+    }
+
+    @Test fun aReplyThatCouldNotGoIsKept() {
+        assertEquals("yes", NoticeRules.joinDraft(null, "yes"))
+        assertEquals("yes", NoticeRules.joinDraft("  ", "yes"))
+        assertEquals("half a thought\nyes", NoticeRules.joinDraft("half a thought ", "yes"))
+    }
 }

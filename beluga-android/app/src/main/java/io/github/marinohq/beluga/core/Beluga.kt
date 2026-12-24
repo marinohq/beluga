@@ -20,13 +20,18 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+/** How long a notification's button waits for the node: the system gives a receiver about ten seconds. */
+private const val NOTICE_WAIT_MS = 7000L
 
 /** Everything the screens show. One immutable value, replaced on every change. */
 data class AppState(
@@ -85,8 +90,12 @@ class Beluga(private val context: Context) {
     /** Received files, in the app's own storage: before Android 11 other apps can read the external one. */
     val downloads: File get() = File(context.filesDir, "received")
 
+    /** What is written and not sent yet, by contact. In memory only: a draft is as private as a message. */
+    val drafts = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun start() {
         if (!starting.compareAndSet(false, true)) return // one node, however often the app and the service ask
+        _state.update { it.copy(failed = null) } // another try
         scope.launch(Dispatchers.IO) {
             try {
                 val dir = File(context.filesDir, "node").apply { mkdirs() }
@@ -200,10 +209,10 @@ class Beluga(private val context: Context) {
     }
 
     /** Sends a text; [replyTo] is the ID of the message it answers, or "". */
-    suspend fun send(short: String, text: String, replyTo: String = "") {
+    suspend fun send(short: String, text: String, replyTo: String = ""): Message {
         val p = JSONObject().put("contact", short).put("text", text)
         if (replyTo.isNotEmpty()) p.put("reply_to", replyTo)
-        upsert(Message.from(call("chat.send", p)))
+        return Message.from(call("chat.send", p)).also { upsert(it) }
     }
 
     /** Puts the user's reaction on a message, or takes it off with "". */
@@ -300,6 +309,55 @@ class Beluga(private val context: Context) {
         scope.launch { runCatching { call("chat.read", JSONObject().put("contact", short)) } }
     }
 
+    /** Sends what the user typed into a contact's notification; [done] is called when that is over. */
+    fun replyFromNotice(contact: String, typed: CharSequence?, done: () -> Unit) = fromNotice(contact, done) { c ->
+        val text = NoticeRules.reply(typed)
+        val answer = when {
+            text == null -> null
+            c == null -> NoticeRules.notReplied(contact, "")
+            else -> try {
+                seen(contact) // first: its event clears the notification
+                NoticeRules.replied(contact, c.name, send(contact, text).state)
+            } catch (e: BelugaError) {
+                NoticeRules.notReplied(contact, c.name)
+            }
+        }
+        if (text != null && answer?.brief == false) drafts.compute(contact) { _, have -> NoticeRules.joinDraft(have, text) }
+        // Shown even if it is the same again: that ends the field's "sending".
+        if (answer != null) notifications.show(answer) else notifications.clear(contact)
+    }
+
+    /** "Mark as read" of a contact's notification. */
+    fun readFromNotice(contact: String, done: () -> Unit) = fromNotice(contact, done) { c ->
+        notifications.clear(contact)
+        if (c != null) seen(contact)
+    }
+
+    private suspend fun seen(short: String) {
+        _state.update { it.copy(unread = it.unread - short) }
+        call("chat.read", JSONObject().put("contact", short))
+    }
+
+    /**
+     * Runs a notification's button. The notification may have outlived the app's process: then the node starts first.
+     * [act] gets null for the contact when the node doesn't run in time; for one who was removed it isn't called.
+     */
+    private fun fromNotice(contact: String, done: () -> Unit, act: suspend (Contact?) -> Unit) {
+        start()
+        scope.launch {
+            try {
+                val s = withTimeoutOrNull(NOTICE_WAIT_MS) { state.first { it.started || it.failed != null } }
+                val known = if (s?.started == true) s.contacts else null
+                val c = known?.find { it.short == contact }
+                if (known != null && c == null) notifications.clear(contact) else act(c)
+            } catch (e: BelugaError) {
+                Log.w("Beluga", "a notification's button failed")
+            } finally {
+                done()
+            }
+        }
+    }
+
     /** Removes a message from this phone; the contact keeps their copy. The event takes it off the screen. */
     suspend fun deleteMessage(short: String, id: String) {
         call("chat.delete", JSONObject().put("contact", short).put("id", id))
@@ -392,6 +450,7 @@ class Beluga(private val context: Context) {
                         older = s.older - short, unread = s.unread - short, readBy = s.readBy - short, tooOld = s.tooOld - short,
                     )
                 }
+                drafts.remove(short)
                 copies.forEach { Media.deleteSent(context, it) } // copies from before they had a folder per contact
                 Media.deleteSentTo(context, short)
                 notifications.clear(short)
