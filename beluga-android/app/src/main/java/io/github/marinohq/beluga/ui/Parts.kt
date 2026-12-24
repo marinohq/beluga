@@ -1,5 +1,9 @@
 package io.github.marinohq.beluga.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.marinohq.beluga.core.Link
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -78,11 +82,14 @@ fun bubbleShape(out: Boolean, tail: Boolean = true): RoundedCornerShape {
 }
 
 @Composable
-fun TextBubble(text: String, out: Boolean, modifier: Modifier = Modifier, tail: Boolean = true) {
+fun TextBubble(text: String, out: Boolean, modifier: Modifier = Modifier, tail: Boolean = true, onLink: (Link) -> Unit = {}) {
     val r = LocalRoles.current
+    val open by rememberUpdatedState(onLink)
+    val ink = if (out) r.onOutBubble else r.text
+    val paper = if (out) r.outBubble else r.inBubble
     Text(
-        text, style = Type.body, color = if (out) r.onOutBubble else r.text,
-        modifier = modifier.background(if (out) r.outBubble else r.inBubble, bubbleShape(out, tail))
+        remember(text, ink, paper) { linked(text, ink, paper) { open(it) } }, style = Type.body, color = ink,
+        modifier = modifier.background(paper, bubbleShape(out, tail))
             .padding(horizontal = Space.s3, vertical = if (Look.current.compact) Space.s1 else Space.s2),
     )
 }
