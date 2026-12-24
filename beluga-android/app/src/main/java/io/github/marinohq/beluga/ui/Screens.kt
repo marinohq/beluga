@@ -1,5 +1,6 @@
 package io.github.marinohq.beluga.ui
 
+import io.github.marinohq.beluga.core.Link
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -435,6 +436,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
         if (uri != null) beluga.sendFile(short, uri)
     }
     var viewing by remember { mutableStateOf<Message?>(null) }
+    var link by remember { mutableStateOf<Link?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
@@ -490,6 +492,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                                     onView = { viewing = m },
                                     onOpen = { m.file?.let { f -> openFile(context, f)?.let { e -> beluga.notice(e) } } },
                                     onRetry = { beluga.retryFile(short, m.id) },
+                                    onLink = { link = it },
                                     quote = if (m.deleted) null else quoteOf(messages, m.replyTo),
                                     readUpTo = readUpTo,
                                     actions = actionsFor(m, tooOld),
@@ -569,6 +572,8 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
             }
         }
     }
+
+    link?.let { l -> LinkDialog(l, tell = { beluga.notice(it) }) { link = null } }
 
     viewing?.file?.let { f -> ImageViewer(f, time.format(Date(viewing!!.sentAtMs))) { viewing = null } }
 
@@ -663,7 +668,7 @@ private fun DayChip(label: String, modifier: Modifier) {
 @Composable
 private fun Bubble(
     row: LogRow.Item, contact: Contact, time: DateFormat, widest: Dp, modifier: Modifier, progress: Progress? = null,
-    onView: () -> Unit = {}, onOpen: () -> Unit = {}, onRetry: () -> Unit = {},
+    onView: () -> Unit = {}, onOpen: () -> Unit = {}, onRetry: () -> Unit = {}, onLink: (Link) -> Unit = {},
     quote: Pair<Boolean, String>? = null, readUpTo: Long = 0, actions: Actions = Actions(false, false, false, false),
     onReply: () -> Unit = {}, onReact: (String) -> Unit = {}, onEdit: () -> Unit = {}, onDelete: (Boolean) -> Unit = {},
 ) {
@@ -700,7 +705,7 @@ private fun Bubble(
                 )
                 m.sticker -> TextBubble("Sticker", m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
                 f != null -> FileBubbleContent(m, f, progress, onView, onOpen)
-                else -> TextBubble(m.text, m.outgoing, Modifier.widthIn(max = widest), tail = row.last)
+                else -> TextBubble(m.text, m.outgoing, Modifier.widthIn(max = widest), tail = row.last, onLink = onLink)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (actions.react) {

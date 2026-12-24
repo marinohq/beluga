@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   locked phone asks to be unlocked first (Android 12 and newer). If the reply can't go, it waits in the conversation's
   message field. What you were writing also stays there when you leave a conversation and come back, until Beluga
   closes.
+- **Web links in messages open on Android.** Tap an `http://` or `https://` address: Beluga first names the site it really
+  leads to, also when the address pretends to be another one, and then your browser opens it. Beluga itself never
+  contacts the site, so there are no previews.
 
 ### Changed
 
