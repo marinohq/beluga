@@ -37,11 +37,10 @@ export const deleteHere = (short: string, id: string): Promise<void> => Beluga.D
 export const checkUpdate = (): Promise<Update> => Beluga.CheckUpdate() as Promise<Update>;
 /** Opens a release page or file in the browser; the Go side refuses any other address. */
 export const openRelease = (url: string): Promise<void> => Beluga.OpenRelease(url);
-/** The place for tracker stripping: the Go side's cleaned address goes in here, for every link that is opened. */
-const cleanURL = async (url: string): Promise<string> => url;
-/** Opens a link of a message in the user's browser. Never in this window, and only http and https. */
+/** Opens a link of a message in the user's browser, without known tracking parameters. Never in this window, and only
+ *  http and https. */
 export async function openLink(url: string): Promise<void> {
-  const clean = openable(await cleanURL(url));
+  const clean = openable(await Beluga.CleanLink(url));
   if (!clean) throw new Error("This link can't be opened.");
   await Browser.OpenURL(clean);
 }

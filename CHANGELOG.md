@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   never inside Beluga. Nothing is loaded before that: no previews. When an address is written so that it looks like
   another site, the real one is shown beside it.
 
+- **Links open without trackers** (desktop). Known tracking parameters, such as `utm_source` and `fbclid`, are taken off
+  a link when you open it from a message. The message itself stays as it was written.
+
 - **Beluga fits narrow windows and large text** (desktop). The window shows your contacts, with their names, or one
   conversation with a way back that counts what is unread elsewhere. What you were writing is kept. Buttons are larger
   on touch screens.

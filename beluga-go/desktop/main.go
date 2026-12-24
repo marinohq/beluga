@@ -28,6 +28,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/config"
 	"github.com/marinohq/beluga/beluga-go/internal/daemon"
 	"github.com/marinohq/beluga/beluga-go/internal/desktop"
+	"github.com/marinohq/beluga/beluga-go/internal/linkclean"
 	"github.com/marinohq/beluga/beluga-go/internal/theme"
 	"github.com/marinohq/beluga/beluga-go/internal/update"
 )
@@ -384,6 +385,12 @@ func (b *Beluga) OpenRelease(url string) error {
 		return errors.New("not a Beluga release")
 	}
 	return b.app.Browser.OpenURL(u)
+}
+
+// CleanLink takes the known tracking parameters out of a link that is about to be opened. It asks nobody.
+func (b *Beluga) CleanLink(url string) string {
+	clean, _ := linkclean.Clean(url)
+	return clean
 }
 
 func (b *Beluga) Receipts() (desktop.Receipts, error)           { return b.svc.Receipts() }
