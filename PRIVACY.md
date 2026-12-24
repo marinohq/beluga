@@ -79,7 +79,10 @@ This page explains, in plain words, what happens to your data. It is not a legal
 - **The Android app keeps running when you close its window** (you can turn that off), so that messages arrive: nobody else
   can wake your phone for you. Its notifications say who wrote, never what. A locked screen shows the name too,
   unless your phone is set to hide sensitive notifications there: then it shows only "New message". The system shows and
-  may log notifications like any app's. Starting with the phone is off until you turn it on.
+  may log notifications like any app's. You can reply from one, or mark it as read (which sends a read receipt if you
+  turned those on); a reply typed there passes through the phone's notification system, which can show it for a moment
+  while it is sent. From Android 12 a locked phone has to be unlocked for either. Starting with the phone is off until
+  you turn it on.
 - You can delete a message on your device. The other side keeps its copy, and a file on disk stays. Beluga remembers only
   a keyed hash of the deleted message's ID, so that a resent copy doesn't come back. Which messages you have seen is kept
   on your device for the unread counts; nobody is told. On the desktop and on Android a message counts as seen only while

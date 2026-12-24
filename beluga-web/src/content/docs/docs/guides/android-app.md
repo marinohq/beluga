@@ -57,7 +57,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 The app keeps running when you close it, so that messages arrive: no server can wake your phone for you. Android shows a
 small permanent notification for that. You can turn it off in Settings, where you can also let it start with the phone (off
 at first). A notification says who wrote, never what. If your phone hides sensitive notifications on the lock screen, the
-name is hidden there too.
+name is hidden there too. You can reply from the notification or mark it as read; a locked phone asks to be unlocked first
+(Android 12 and newer).
 
 When the phone is in deep sleep it takes no connections. Messages then wait at their sender until its next try. How much
 battery all of this costs hasn't been measured yet.

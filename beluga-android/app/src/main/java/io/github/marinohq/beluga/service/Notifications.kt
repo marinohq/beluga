@@ -12,12 +12,16 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import io.github.marinohq.beluga.MainActivity
 import io.github.marinohq.beluga.R
 import io.github.marinohq.beluga.core.Notice
 
-/** Shows what NoticeRules decided. One notification per contact; tapping it opens the conversation. */
+/**
+ * Shows what NoticeRules decided. One notification per contact; tapping it opens the conversation, and a message can be
+ * answered or marked as read from it (NoticeReceiver). A locked phone asks to be unlocked first.
+ */
 class Notifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -55,6 +59,14 @@ class Notifications(private val context: Context) {
             .setContentText(n.text)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(locked)
+            .setSilent(n.brief)
+            .apply {
+                if (n.brief) setTimeoutAfter(BRIEF_MS)
+                if (n.answerable) {
+                    addAction(replyAction(n.contact))
+                    addAction(readAction(n.contact))
+                }
+            }
             .build()
         manager.notify(n.contact, MESSAGE, built)
     }
@@ -67,13 +79,37 @@ class Notifications(private val context: Context) {
         .setAutoCancel(true)
         .setContentIntent(open(n.contact))
 
+    private fun replyAction(contact: String): NotificationCompat.Action {
+        val label = context.getString(R.string.notice_reply)
+        return NotificationCompat.Action.Builder(R.drawable.ic_notification, label, act(contact, NoticeReceiver.REPLY, NoticeIntents.replyFlags(Build.VERSION.SDK_INT)))
+            .addRemoteInput(RemoteInput.Builder(NoticeReceiver.TEXT).setLabel(label).build())
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .setAllowGeneratedReplies(false) // nothing reads along to suggest an answer
+            .setAuthenticationRequired(true) // whoever finds the phone locked can't write as its owner
+            .build()
+    }
+
+    private fun readAction(contact: String): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(R.drawable.ic_notification, context.getString(R.string.notice_read), act(contact, NoticeReceiver.READ, NoticeIntents.FIXED))
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .setAuthenticationRequired(true) // it may send a read receipt
+            .build()
+
+    /** Always to this app's own receiver, by class: the reply's intent is mutable, so nothing else may be left open. */
+    private fun act(contact: String, action: String, flags: Int): PendingIntent {
+        val intent = Intent(context, NoticeReceiver::class.java).setAction(action).setData(Uri.fromParts("beluga-chat", contact, null))
+        return PendingIntent.getBroadcast(context, 0, intent, flags)
+    }
+
     private fun open(contact: String): PendingIntent {
         // The data makes the intents of two contacts different, so one doesn't replace the other's.
         val intent = Intent(context, MainActivity::class.java)
             .setData(Uri.fromParts("beluga-chat", contact, null))
             .putExtra(EXTRA_CONTACT, contact)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return PendingIntent.getActivity(context, 0, intent, NoticeIntents.FIXED)
     }
 
     companion object {
@@ -81,5 +117,6 @@ class Notifications(private val context: Context) {
         const val MESSAGES = "messages"
         const val EXTRA_CONTACT = "contact"
         private const val MESSAGE = 2
+        private const val BRIEF_MS = 4000L
     }
 }

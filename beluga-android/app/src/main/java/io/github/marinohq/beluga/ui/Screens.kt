@@ -345,10 +345,16 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     val messages = st.history[short] ?: emptyList()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var draft by rememberSaveable(short) { mutableStateOf("") }
+    var draft by rememberSaveable(short) { mutableStateOf(beluga.drafts[short].orEmpty()) }
     // What the composer answers or changes (message IDs), per conversation like the draft.
     var replyTo by rememberSaveable(short) { mutableStateOf("") }
     var editing by rememberSaveable(short) { mutableStateOf("") }
+    // What is written stays while the user looks elsewhere, and a reply that couldn't go from a notification joins it.
+    LaunchedEffect(draft, editing) { if (editing.isEmpty()) if (draft.isEmpty()) beluga.drafts.remove(short) else beluga.drafts[short] = draft }
+    LifecycleResumeEffect(short) {
+        if (editing.isEmpty()) beluga.drafts[short]?.let { draft = it }
+        onPauseOrDispose {}
+    }
     val tooOld = short in st.tooOld
     val readUpTo = st.readBy[short] ?: 0L
     var menu by remember { mutableStateOf(false) }

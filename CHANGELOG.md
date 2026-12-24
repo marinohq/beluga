@@ -19,6 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
   app records voice messages yet.
 
+- **Answer from the notification on Android, or mark it as read.** Reply goes straight from the notification shade; a
+  locked phone asks to be unlocked first (Android 12 and newer). If the reply can't go, it waits in the conversation's
+  message field. What you were writing also stays there when you leave a conversation and come back, until Beluga
+  closes.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment

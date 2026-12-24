@@ -9,10 +9,13 @@ data class Notice(
     val title: String,
     val text: String?,
     val publicTitle: String, // what a locked screen shows if the user hides sensitive content there
+    val answerable: Boolean = false, // offers Reply and Mark as read
+    val brief: Boolean = false, // an answer to what the user just did: silent, and gone after a few seconds
 )
 
 object NoticeRules {
     private const val PUBLIC = "New message"
+    private const val APP = "Beluga"
     private const val MAX_NAME = 60
     private val shortId = Regex("[0-9a-f]{16}")
 
@@ -26,7 +29,7 @@ object NoticeRules {
             unread > 1 -> "$unread new messages"
             else -> null
         }
-        return Notice(contact, title, text, PUBLIC)
+        return Notice(contact, title, text, PUBLIC, answerable = true)
     }
 
     /** For a large file that waits for the user's answer. */
@@ -34,6 +37,23 @@ object NoticeRules {
         if (!wanted(prefs, visible, contact)) return null
         return Notice(contact, "${who(name, contact)} wants to send you a file", null, PUBLIC)
     }
+
+    /** What the user typed into a notification, as it is sent; null for nothing. */
+    fun reply(typed: CharSequence?): String? = typed?.toString()?.trim()?.ifEmpty { null }
+
+    /** After a reply from a notification: sent, or waiting for the contact ([state] is the message's). Never the text. */
+    fun replied(contact: String, name: String, state: String): Notice {
+        val who = who(name, contact)
+        val waits = state == "pending" || state == "waiting"
+        return Notice(contact, if (waits) "Your reply waits until $who is online" else "Reply sent to $who", null, APP, brief = true)
+    }
+
+    /** A reply that couldn't go: it stays in the conversation's message field. */
+    fun notReplied(contact: String, name: String): Notice =
+        Notice(contact, "Your reply to ${who(name, contact)} wasn't sent", "Open Beluga to try again.", APP)
+
+    /** The message field of a conversation after a reply that couldn't go: what was there stays. */
+    fun joinDraft(have: String?, reply: String): String = if (have.isNullOrBlank()) reply else have.trimEnd() + "\n" + reply
 
     /** Whether a contact's notification goes away, now that it has [unread] messages. */
     fun clears(unread: Int): Boolean = unread == 0

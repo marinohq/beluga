@@ -4,6 +4,8 @@
     <string name="channel_running_text">Shown while Beluga keeps running with its window closed</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_messages_text">New messages and files: who they are from, never what they say</string>
+    <string name="notice_reply">Reply</string>
+    <string name="notice_read">Mark as read</string>
     <string name="service_running">Beluga is running</string>
     <string name="service_running_text">Messages can arrive.</string>
     <string name="service_stop">Stop</string>
