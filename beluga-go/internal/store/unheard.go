@@ -26,13 +26,16 @@ type Offered struct {
 // ReceivedFile is a received file whose sender may not know that it arrived.
 type ReceivedFile struct {
 	Path string
-	row  int64
+	// Unrecorded: the file was on its way to Path when the node ended, and has no item in the conversation yet.
+	Unrecorded bool
+	row        int64
 }
 
 // receivedFile is the sealed part of a row. What identifies the file is in the row's lookup column.
 type receivedFile struct {
-	Path string `json:"path"`
-	AtMS int64  `json:"at"`
+	Path       string `json:"path"`
+	AtMS       int64  `json:"at"`
+	Unrecorded bool   `json:"unrecorded,omitempty"`
 }
 
 // fileKeys are a row's conversation and file columns, and what seals it there.
@@ -47,6 +50,30 @@ func (s *Store) fileKeys(contact []byte, o Offered) (conv, fid, rowAD []byte) {
 
 func unheardAD(conv, fid []byte) []byte {
 	return ad("unheard", append(append([]byte{}, conv...), fid...))
+}
+
+// ExpectFile remembers that a file o from a contact is about to be saved at path, until AddReceivedFile or Heard: if the
+// node ends in between, the file is found when it is offered again.
+func (s *Store) ExpectFile(ctx context.Context, contact []byte, o Offered, path string, now time.Time) (ReceivedFile, error) {
+	conv, fid, rowAD := s.fileKeys(contact, o)
+	f, err := s.sealJSONWith(rowAD, receivedFile{Path: path, AtMS: now.UnixMilli(), Unrecorded: true})
+	if err != nil {
+		return ReceivedFile{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.contacts[hex.EncodeToString(contact)]; !ok {
+		return ReceivedFile{}, ErrNotContact
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO unheard (conv, fid, sealed) VALUES (?, ?, ?)`, conv, fid, f)
+	if err != nil {
+		return ReceivedFile{}, fmt.Errorf("store: %w", err)
+	}
+	row, err := res.LastInsertId()
+	if err != nil {
+		return ReceivedFile{}, fmt.Errorf("store: %w", err)
+	}
+	return ReceivedFile{Path: path, Unrecorded: true, row: row}, nil
 }
 
 // AddReceivedFile stores the file item m of a running conversation, and remembers the file o it came from until Heard, in
@@ -116,7 +143,7 @@ func (s *Store) Unheard(ctx context.Context, contact []byte, o Offered, now time
 	if err != nil || f.expired(now) {
 		return ReceivedFile{}, false, err
 	}
-	return ReceivedFile{Path: f.Path, row: row}, true, nil
+	return ReceivedFile{Path: f.Path, Unrecorded: f.Unrecorded, row: row}, true, nil
 }
 
 // Heard forgets a received file: its sender knows that it arrived, or it isn't there any more.

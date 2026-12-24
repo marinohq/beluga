@@ -21,7 +21,7 @@ const numbered = 100
 // a file: the final name is created exclusively first (so parallel transfers can't agree on one), then the part is
 // renamed over that empty file. Names too long for the file system are cut on a character boundary.
 func save(part, dest, name string) (string, error) {
-	return saveWith(createNew, part, dest, name)
+	return saveWith(createNew, part, dest, name, nil)
 }
 
 // createNew makes an empty file that wasn't there.
@@ -33,7 +33,8 @@ func createNew(path string) error {
 	return f.Close()
 }
 
-func saveWith(create func(path string) error, part, dest, name string) (string, error) {
+// saveWith is save with its way to create a file, and saving (may be nil), which is told the final path before the file has it.
+func saveWith(create func(path string) error, part, dest, name string, saving func(path string) error) (string, error) {
 	limit := maxNameBytes
 	for i := 0; i < numbered+16; {
 		cand := candidateName(name, i, limit)
@@ -56,6 +57,12 @@ func saveWith(create func(path string) error, part, dest, name string) (string, 
 		case err != nil:
 			return "", fmt.Errorf("filex: save: %w", err)
 		}
+		if saving != nil {
+			if err := saving(p); err != nil {
+				_ = os.Remove(p) // our own empty file
+				return "", err
+			}
+		}
 		if err := os.Rename(part, p); err != nil {
 			_ = os.Remove(p) // our own empty file
 			return "", fmt.Errorf("filex: save: %w", err)
@@ -63,6 +70,14 @@ func saveWith(create func(path string) error, part, dest, name string) (string, 
 		return p, nil
 	}
 	return "", errors.New("filex: save: no free name")
+}
+
+// DropPlaceholder removes the empty file that a crash left at path, between creating it and moving the part over it.
+// Nothing else is ever removed: no link, folder or file with something in it.
+func DropPlaceholder(path string) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() == 0 {
+		_ = os.Remove(path)
+	}
 }
 
 // candidateName is the i-th name to try for name, at most limit bytes.

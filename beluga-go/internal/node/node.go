@@ -111,6 +111,8 @@ type Config struct {
 	addRetry time.Duration
 	// sweepEvery is the pause between two sweeps of what is kept for a while (sweepEvery); tests shorten it.
 	sweepEvery time.Duration
+	// saved is called when a received file is at its path and not recorded yet (tests).
+	saved func(path string) error
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -1181,7 +1183,7 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if err := os.MkdirAll(n.cfg.Downloads, 0o700); err != nil {
 		return err
 	}
-	if done, err := n.alreadyHere(s, pub, offer); done || err != nil {
+	if done, err := n.alreadyHere(s, pub, offer, media); done || err != nil {
 		return err
 	}
 	tid := randHex(8)
@@ -1217,36 +1219,30 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	}
 	s.ExtendDeadline()
 	// The file becomes an item of the conversation, like a message (local-api.md), before the sender hears that it
-	// is done: "delivered" means recorded. It takes the offer's file_id, as the sender's item does, so reactions and
-	// replies can name it (app-protocol §5.6); an ID that is already taken here gets a fresh one instead, and that
-	// file just can't be named.
-	id := bytes.Clone(offer.FileID)
-	if _, err := n.store.GetMessage(n.life, pub, id); !errors.Is(err, store.ErrNoMessage) {
-		id = make([]byte, 16)
-		if _, err := rand.Read(id); err != nil {
-			return err
-		}
-	}
+	// is done: "delivered" means recorded.
 	var item store.Message
 	var got store.ReceivedFile
 	var bye *filex.Goodbye
 	heard := func() {} // ends the wait below for this file
 	defer func() { heard() }()
+	saving := func(path string) (err error) {
+		heard = n.goodbyes.begin(goodbyeKey(pub, offer))
+		got, err = n.store.ExpectFile(n.life, pub, offered(offer), path, time.Now())
+		return err
+	}
 	keep := func(path string) error {
-		item = store.Message{
-			ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
-			File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
-		}
-		if media != nil { // the sender's hints (spec §5.7); apps still read the bytes to show it
-			item.File.Kind, item.File.DurationMS = kindName(media.Kind), media.DurationMS
+		if n.cfg.saved != nil {
+			if err := n.cfg.saved(path); err != nil {
+				return err
+			}
 		}
 		bye = filex.ListenForClose(s)
-		var err error
-		if got, err = n.store.AddReceivedFile(n.life, item, offered(offer), time.Now()); err != nil {
+		m, f, err := n.recordFile(pub, offer, media, tid, path)
+		if err != nil {
 			slog.Warn("could not record a received file; not confirming it", "err", err)
 			return err
 		}
-		heard = n.goodbyes.begin(goodbyeKey(pub, offer))
+		item, got = m, f
 		bye.Mark()
 		return nil
 	}
@@ -1254,16 +1250,58 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 	if v3 { // only a 0.3.0 sender waits for FILE_DONE after a resumed transfer
 		parts = n.partials(pub)
 	}
-	path, offer, err := filex.ReceiveOfferResume(s, offer, n.cfg.Downloads, n.cfg.MaxFileSize, func(done, total uint64) {
-		n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
-	}, keep, parts)
+	_, _, err = filex.ReceiveOfferWith(s, offer, n.cfg.Downloads, filex.Receiver{
+		MaxSize: n.cfg.MaxFileSize, Saving: saving, Keep: keep, Parts: parts,
+		Progress: func(done, total uint64) {
+			n.events.emit("file.progress", Event{"transfer": tid, "direction": "in", "done": done, "total": total})
+		},
+	})
 	if err != nil && !errors.Is(err, filex.ErrDoneNotSent) {
+		if got.Unrecorded { // nothing is at the path
+			if err := n.store.Heard(n.life, got); err != nil {
+				slog.Debug("could not forget a received file", "err", err)
+			}
+		}
 		n.events.emit("file.failed", Event{"transfer": tid, "direction": "in", "contact": who})
 		return err
 	}
+	n.announceFile(pub, item)
+	release() // the contact's next file needn't wait for this one's end
+	if err == nil {
+		n.goodbye(s, bye, got)
+	}
+	return err
+}
+
+// recordFile stores the item of a received file that is at path. It takes the offer's file_id, as the sender's item
+// does, so reactions and replies can name it (app-protocol §5.6); an ID that is already taken here gets a fresh one
+// instead, and that file just can't be named.
+func (n *Node) recordFile(
+	pub []byte, offer *wire.FileOffer, media *wire.Media, tid, path string,
+) (item store.Message, got store.ReceivedFile, err error) {
+	id := bytes.Clone(offer.FileID)
+	if _, err := n.store.GetMessage(n.life, pub, id); !errors.Is(err, store.ErrNoMessage) {
+		id = make([]byte, 16)
+		if _, err := rand.Read(id); err != nil {
+			return item, got, err
+		}
+	}
+	item = store.Message{
+		ID: id, Contact: pub, SentAtMS: uint64(time.Now().UnixMilli()), State: store.StateReceived, //nolint:gosec // wall clock is after 1970
+		File: &store.File{Name: filepath.Base(path), Size: offer.Size, Path: path, Transfer: tid},
+	}
+	if media != nil { // the sender's hints (spec §5.7); apps still read the bytes to show it
+		item.File.Kind, item.File.DurationMS = kindName(media.Kind), media.DurationMS
+	}
+	got, err = n.store.AddReceivedFile(n.life, item, offered(offer), time.Now())
+	return item, got, err
+}
+
+// announceFile tells the clients about a received file that was just recorded.
+func (n *Node) announceFile(pub []byte, item store.Message) {
 	n.events.emit("file.done", Event{
-		"transfer": tid, "direction": "in", "contact": who, "name": filepath.Base(path),
-		"size": offer.Size, "path": path, "id": hex.EncodeToString(id),
+		"transfer": item.File.Transfer, "direction": "in", "contact": shortOf(pub), "name": item.File.Name,
+		"size": item.File.Size, "path": item.File.Path, "id": hex.EncodeToString(item.ID),
 	})
 	name := ""
 	if c, ok := n.store.Get(pub); ok {
@@ -1278,11 +1316,6 @@ func (n *Node) serveFilex(s stream, pub []byte) error {
 		}
 	}
 	n.events.emit("chat.message", Event{"message": Message{item}.Public(), "name": name, "unread": n.unread(pub)})
-	release() // the contact's next file needn't wait for this one's end
-	if err == nil {
-		n.goodbye(s, bye, got)
-	}
-	return err
 }
 
 // PeerID is the node's libp2p peer ID (for tests and diagnostics).

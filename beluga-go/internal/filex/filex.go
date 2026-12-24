@@ -304,7 +304,7 @@ const syncEvery = 32 << 20
 func ReceiveOffer(
 	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
 ) (string, *wire.FileOffer, error) {
-	return ReceiveOfferResume(rw, offer, dest, maxSize, progress, keep, nil)
+	return ReceiveOfferWith(rw, offer, dest, Receiver{MaxSize: maxSize, Progress: progress, Keep: keep})
 }
 
 // Partials keeps the partial files of broken transfers, so that the same offer again resumes (spec §5.7). One value
@@ -318,14 +318,24 @@ type Partials interface {
 	Drop(o *wire.FileOffer)
 }
 
-// ReceiveOfferResume is ReceiveOffer that resumes from a partial file parts keeps for the offer, and keeps the partial
-// file when the transfer breaks (spec §5.7). Only a stream on /beluga/filex/0.3.0 may resume: a 0.2.0 sender waits for
-// FILE_DONE only after it served every byte. A nil parts resumes nothing.
-func ReceiveOfferResume(
-	rw io.ReadWriter, offer *wire.FileOffer, dest string, maxSize uint64, progress Progress, keep func(path string) error,
-	parts Partials,
-) (string, *wire.FileOffer, error) {
-	if offer.Size > maxSize {
+// Receiver is what the caller of ReceiveOfferWith does with an incoming file. All but MaxSize may be nil.
+type Receiver struct {
+	MaxSize  uint64
+	Progress Progress
+	// Saving is told the final path just before the file gets there, so that a crash at any point finds it noted. An
+	// error ends the transfer. If the transfer then fails, nothing is at that path.
+	Saving func(path string) error
+	// Keep records the file that is now at path. FILE_DONE goes out after it; an error removes the file.
+	Keep func(path string) error
+	// Parts keeps the partial file when the transfer breaks, and finds it for a resume (spec §5.7). Only a stream on
+	// /beluga/filex/0.3.0 may resume: a 0.2.0 sender waits for FILE_DONE only after it served every byte.
+	Parts Partials
+}
+
+// ReceiveOfferWith is ReceiveOffer with everything a Receiver can do.
+func ReceiveOfferWith(rw io.ReadWriter, offer *wire.FileOffer, dest string, r Receiver) (string, *wire.FileOffer, error) {
+	parts, progress := r.Parts, r.Progress
+	if offer.Size > r.MaxSize {
 		if parts != nil {
 			forget(parts, offer)
 		}
@@ -433,12 +443,12 @@ func ReceiveOfferResume(
 	if err := f.Close(); err != nil { // Windows can't rename an open file
 		return "", offer, fmt.Errorf("filex: %w", err)
 	}
-	final, err := save(part, dest, offer.Name)
+	final, err := saveWith(createNew, part, dest, offer.Name, r.Saving)
 	if err != nil {
 		return "", offer, err
 	}
-	if keep != nil {
-		if err := keep(final); err != nil {
+	if r.Keep != nil {
+		if err := r.Keep(final); err != nil {
 			_ = os.Remove(final)
 			return "", offer, err
 		}

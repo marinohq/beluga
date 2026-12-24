@@ -234,8 +234,9 @@ One file per stream. The receiver pulls chunks, so it controls the pace.
    of its FILE_DONE remembers contact, name, size and hash for up to 7 days. It answers without chunks only if all four
    match and the file on disk still has that hash. After a good end the same file is a new one. An end that came before
    FILE_DONE went out says nothing: over plain TCP (Python) the system ends a killed program's connection in good order
-   too. So a second copy is still possible if the sender is killed there while FILE_DONE is on its way, and in Go if the
-   receiver is killed in the moment between saving the file and recording it.
+   too. So a second copy is still possible if the sender is killed there while FILE_DONE is on its way. A receiver notes
+   the file's path before it saves the file there, so one that is killed before it recorded the file finds it when the
+   sender offers it again, and records it then (Python keeps no history, so there it is only answered).
 
 All `file_id` values on a stream must equal the offer's. The default `chunk_size` is 61440, so a CHUNK fits the
 65536-byte padding bucket. Receivers may refuse any offer with FILE_ACCEPT `{1: false}`: the user declined, or the file

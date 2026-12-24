@@ -17,7 +17,8 @@ import (
 // a user sending the same file twice. So each one is remembered in the store with its item, before FILE_DONE goes out,
 // and forgotten when the sender then closes the stream in good order, which it does once it has recorded the delivery.
 // What is left (the sender or this node broke off in between) is answered without a second copy when it is offered
-// again; after a clean end the same file is a new one.
+// again; after a clean end the same file is a new one. The file's path is noted even before the file gets there, so one
+// that was saved when the node ended, and not recorded, is recorded when it is offered again.
 
 // goodbyeWait is how long the sender may take to close the stream after FILE_DONE.
 const goodbyeWait = streamTimeout
@@ -78,11 +79,15 @@ func offered(o *wire.FileOffer) store.Offered {
 
 // alreadyHere answers o without a second copy if it is a file that is remembered (above) and still on disk as it was
 // received. It reports whether it did.
-func (n *Node) alreadyHere(s stream, pub []byte, o *wire.FileOffer) (bool, error) {
+func (n *Node) alreadyHere(s stream, pub []byte, o *wire.FileOffer, media *wire.Media) (bool, error) {
 	key := goodbyeKey(pub, o)
 	s.WaitDeadline(2*goodbyeWait + streamTimeout)
 	n.goodbyes.wait(n.life, key)
 	f, ok, err := n.store.Unheard(n.life, pub, offered(o), time.Now())
+	if err == nil && ok && f.Unrecorded { // being saved right now, or this node ended while it was: which one?
+		n.goodbyes.wait(n.life, key)
+		f, ok, err = n.store.Unheard(n.life, pub, offered(o), time.Now())
+	}
 	if err != nil || !ok {
 		s.ExtendDeadline()
 		return false, err
@@ -96,7 +101,18 @@ func (n *Node) alreadyHere(s stream, pub []byte, o *wire.FileOffer) (bool, error
 	release()
 	s.ExtendDeadline()
 	if !same { // the user deleted, moved or changed it: it has to come again
+		if f.Unrecorded {
+			filex.DropPlaceholder(f.Path)
+		}
 		return false, n.store.Heard(n.life, f)
+	}
+	if f.Unrecorded { // the node ended between saving and recording it
+		var item store.Message
+		if item, f, err = n.recordFile(pub, o, media, randHex(8), f.Path); err != nil {
+			return false, err
+		}
+		n.partials(pub).Drop(o) // the file isn't there any more
+		n.announceFile(pub, item)
 	}
 	end := n.goodbyes.begin(key)
 	defer end()
