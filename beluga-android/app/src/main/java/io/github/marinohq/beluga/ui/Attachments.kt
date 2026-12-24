@@ -1,5 +1,11 @@
 package io.github.marinohq.beluga.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.semantics.Role
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -23,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,16 +103,17 @@ fun FileBubbleContent(m: Message, f: FileItem, progress: Progress?, onView: () -
             Image(
                 picture.asImageBitmap(), contentDescription = "Picture ${f.name}. Open.", contentScale = ContentScale.Crop,
                 modifier = Modifier.widthIn(max = 280.dp).heightIn(min = 96.dp, max = 320.dp).aspectRatio(Media.aspect(picture))
-                    .clip(shape).border(1.dp, if (m.state == "failed") r.warn else r.line, shape).clickable(onClick = onView),
+                    .clip(shape).border(1.dp, if (m.state == "failed") r.warn else r.line, shape).clickable(role = Role.Button, onClick = onView),
             )
         } else {
+            val opens = m.state != "sending" && m.state != "failed"
             val shareOnly = f.name.endsWith(".apk", ignoreCase = true) || f.mime == "application/vnd.android.package-archive"
             Row(
                 Modifier.width(260.dp).background(if (out) r.outBubble else r.inBubble, shape)
                     .then(if (m.state == "failed") Modifier.border(1.dp, r.warn, shape) else Modifier)
-                    .clickable(enabled = m.state != "sending" && m.state != "failed", onClick = onOpen)
+                    .clickable(enabled = opens, role = Role.Button, onClick = onOpen)
                     .padding(Space.s3)
-                    .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}. ${if (shareOnly) "Share" else "Open"}." },
+                    .semantics(mergeDescendants = true) { contentDescription = "${f.name}, ${size(f.size)}." + if (!opens) "" else if (shareOnly) " Share." else " Open." },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
             ) {
                 Box(Modifier.size(40.dp).background(if (out) r.onOutBubble else r.panel, RoundedCornerShape(Radius.md)), contentAlignment = Alignment.Center) {
@@ -154,7 +160,7 @@ private fun InlineVideo(f: FileItem, shape: androidx.compose.ui.graphics.Shape, 
         )
     } else {
         Box(
-            box.clickable { playing = true }.semantics(mergeDescendants = true) { contentDescription = "Video ${f.name}, ${size(f.size)}. Play." },
+            box.clickable(role = Role.Button) { playing = true }.semantics(mergeDescendants = true) { contentDescription = "Video ${f.name}, ${size(f.size)}. Play." },
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(56.dp).background(r.panel.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
@@ -211,7 +217,8 @@ fun shareFile(context: Context, f: FileItem): String? {
 @Composable
 fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    val picture = rememberPicture(f.path, Media.VIEW_EDGE).bitmap
+    val loading = rememberPicture(f.path, Media.VIEW_EDGE)
+    val picture = loading.bitmap
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -237,9 +244,10 @@ fun ImageViewer(f: FileItem, caption: String, onClose: () -> Unit) {
                         .transformable(zoom)
                         .graphicsLayer { val s = scale * (0.96f + 0.04f * shown.value); scaleX = s; scaleY = s; translationX = offset.x; translationY = offset.y },
                 )
-            } ?: Text("Opening…", style = Type.body, color = Color.White, modifier = Modifier.align(Alignment.Center))
+            } ?: Text(if (loading.done) "This picture can't be shown." else "Opening…", style = Type.body, color = Color.White, modifier = Modifier.align(Alignment.Center))
             Row(
-                Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(horizontal = Space.s2, vertical = Space.s1),
+                Modifier.fillMaxWidth().background(Color(0x99000000))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).padding(horizontal = Space.s2, vertical = Space.s1),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconBtn("close", "Close", onClose, tint = Color.White)

@@ -57,6 +57,14 @@ android {
             isUniversalApk = false
         }
     }
+    // Android lint's accessibility checks fail the build. They read XML layouts and custom views; the Compose screens
+    // follow the rules in README.md ("Accessibility").
+    lint {
+        error += listOf(
+            "ClickableViewAccessibility", "ContentDescription", "GetContentDescriptionOverride", "KeyboardInaccessibleWidget",
+            "LabelFor", "SmallSp", "SpUsage", "RtlEnabled", "RtlHardcoded",
+        )
+    }
     // Compressed native libraries: the download is what people wait for, and the Go core shrinks to about a third.
     // Android unpacks them once at install.
     packaging {

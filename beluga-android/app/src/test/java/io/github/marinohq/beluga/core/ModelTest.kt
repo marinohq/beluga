@@ -85,4 +85,12 @@ class ModelTest {
         assertEquals(null, Pending.of("0123456789ABCDEF", "x", 0))
         assertEquals("fedcba9876543210", Pending.of("fedcba9876543210", "", 0)!!.display) // no name: the short ID
     }
+
+    @Test fun screenReadersHearNewMessages() {
+        val hi = Message("1", "c", false, "hi\nthere", 1, "")
+        assertEquals("", spokenNews(emptyList(), "Ana"))
+        assertEquals("Ana: hi there", spokenNews(listOf(hi), "Ana"))
+        assertEquals("Ana sent whale.png", spokenNews(listOf(hi.copy(text = "", file = FileItem("whale.png", 1, "image/png", "", ""))), "Ana"))
+        assertEquals("2 new messages from Ana", spokenNews(listOf(hi, hi.copy(id = "2")), "Ana"))
+    }
 }

@@ -1,5 +1,8 @@
 package io.github.marinohq.beluga.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -136,7 +139,7 @@ fun Choices(title: String, options: List<Pair<String, String>>, current: String,
         Text(title, style = Type.label, color = r.text)
         options.forEach { (v, label) ->
             Row(
-                Modifier.fillMaxWidth().selectable(selected = v == current, role = Role.RadioButton) { pick(v) }.padding(vertical = Space.s2),
+                Modifier.fillMaxWidth().selectable(selected = v == current, role = Role.RadioButton) { pick(v) }.heightIn(min = 48.dp).padding(vertical = Space.s2),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2),
             ) {
                 RadioButton(selected = v == current, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = r.accent, unselectedColor = r.muted))
@@ -247,7 +250,8 @@ private fun LookPreview() {
     val shape = RoundedCornerShape(Radius.md)
     Column(
         Modifier.fillMaxWidth().border(1.dp, r.line, shape).clip(shape).background(r.bg)
-            .then(if (wall != null) Modifier.background(wall) else Modifier).padding(Space.s3).semantics(mergeDescendants = true) {},
+            .then(if (wall != null) Modifier.background(wall) else Modifier).padding(Space.s3)
+            .clearAndSetSemantics { contentDescription = "How a conversation looks" },
         verticalArrangement = Arrangement.spacedBy(Space.s2),
     ) {
         TextBubble("The water is lovely today.", out = false)
