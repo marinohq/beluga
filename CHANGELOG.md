@@ -27,6 +27,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   conversation with a way back that counts what is unread elsewhere. What you were writing is kept. Buttons are larger
   on touch screens.
 
+- **Beluga says why messages wait** (desktop), in one line above the message field: your contact is offline, they are
+  online but it didn't get through yet, or Beluga itself has to be restarted. Each message has a small mark for
+  waiting, delivered and read.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
@@ -42,6 +46,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `beluga-…-darwin` download for whoever wants them.
 
 - **New first-run screens** (desktop): Balu in his sea beside your first two steps, from phone-sized windows up.
+
+- **The contact list shows the newest unread message** under the name (desktop), and your own picture beside yours.
+
+- **A calmer look** (desktop): answers show what they answer inside their bubble, choices in Settings are buttons,
+  dialogs stand out from the page, and a conversation keeps a readable width in a wide window.
 
 ### Security
 

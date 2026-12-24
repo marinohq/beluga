@@ -164,7 +164,7 @@
   <section class="setting look">
       {#key theme.id}<LookPreview />{/key}
       <div class="look-choices" bind:this={choices}>
-    <fieldset>
+    <fieldset class="seg">
       <legend>Light or dark</legend>
       {#each modes as [v, label] (v)}
         <label class="choice"><input type="radio" name="theme" value={v} checked={settings.theme === v} onchange={() => change("theme", v)} /> {label}</label>
@@ -195,7 +195,7 @@
       {/each}
     </div>
     {#if hasAccents}
-      <fieldset>
+      <fieldset class="seg">
         <legend>Accent colour</legend>
         {#each accents as [v, label] (v)}
           <label class="choice"><input type="radio" name="accent" value={v} checked={settings.accent === v} onchange={() => change("accent", v)} />
@@ -207,13 +207,13 @@
       <summary>Chat wallpaper: <strong>{wallpapers.find((w) => w.id === settings.wallpaper)?.label ?? "None"}</strong></summary>
       <WallpaperPicker current={settings.wallpaper} {theme} onpick={(id) => change("wallpaper", id)} />
     </details>
-    <fieldset>
+    <fieldset class="seg">
       <legend>Message bubbles</legend>
       {#each shapes as [v, label] (v)}
         <label class="choice"><input type="radio" name="bubbles" value={v} checked={settings.bubbles === v} onchange={() => change("bubbles", v)} /> {label}</label>
       {/each}
     </fieldset>
-    <fieldset>
+    <fieldset class="seg">
       <legend>Text size</legend>
       {#each sizes as [v, label] (v)}
         <label class="choice"><input type="radio" name="text_size" value={v} checked={settings.text_size === v} onchange={() => change("text_size", v)} /> {label}</label>

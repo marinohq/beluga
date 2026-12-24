@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import singing from "../../../../../assets/emotes/belu-singing.svg";
+  import sleeping from "../../../../../assets/emotes/belu-sleeping.svg";
   import sad from "../../../../../assets/emotes/belu-sad.svg";
   import Icon from "./Icon.svelte";
   import ImageViewer from "./ImageViewer.svelte";
@@ -8,9 +9,9 @@
   import Portrait from "./Portrait.svelte";
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
-  import { pushUp, span } from "./motion";
   import { Composing } from "./composing.svelte";
   import { linkify } from "./links";
+  import { pop, pushUp, span } from "./motion";
   import { arrivals, atBottom, rows, stamp } from "./log";
   import {
     QUICK_REACTIONS,
@@ -19,7 +20,9 @@
     mediaURL,
     preview,
     quoteOf,
+    stateGlyph,
     stateLabel,
+    waitingNote,
     type Contact,
     type Message,
     type Older,
@@ -47,6 +50,8 @@
     readUpTo?: number;
     /** The contact's Beluga can't take reactions, edits and deletes. */
     tooOld?: boolean;
+    /** The node is gone: nothing is sent until a restart. */
+    stopped?: boolean;
     /** Back to the contacts, in a window too narrow for both. [elsewhere]: unread messages of other contacts. */
     onback?: () => void;
     elsewhere?: number;
@@ -79,6 +84,7 @@
     ondelete = () => {},
     readUpTo = 0,
     tooOld = false,
+    stopped = false,
     onback,
     elsewhere = 0,
     composing = new Composing(),
@@ -124,13 +130,7 @@
   const DRAWN = 200;
   let skip = $state(0);
   const layout = $derived(rows(skip ? messages.slice(skip) : messages, Date.now()));
-  const lastWaiting = $derived.by(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m.outgoing && (m.state === "pending" || m.state === "waiting")) return m.id;
-    }
-    return "";
-  });
+  const waits = $derived(waitingNote(messages, name, contact.online, stopped));
 
   // What this conversation has shown, to tell a message that just arrived from history.
   let shown: { short: string; ids: string[] | null } = { short: "", ids: null };
@@ -329,6 +329,18 @@
         class="link" role="link" tabindex="0" title="Opens {p.host} in your browser"
         onclick={() => onlink(p.url!)} onkeydown={(e) => linkKey(e, p.url!)}>{p.text}</span>{#if p.odd}<span class="link-host">{" "}(opens {p.host})</span>{/if}{:else}{p.text}{/if}{/each}{/snippet}
 
+{#snippet quoted(q: { who: "you" | "them"; text: string }, id: string)}
+  <button type="button" class="quote" onclick={() => jump(id)} aria-label="Reply to {q.who === 'you' ? 'you' : name}: {q.text}">
+    <span class="quote-who">{q.who === "you" ? "You" : name}</span>
+    <span class="quote-text" dir="auto">{q.text}</span>
+  </button>
+{/snippet}
+
+{#snippet delivery(label: string)}
+  {@const glyph = stateGlyph(label)}
+  {#key glyph}{#if glyph}<span class="glyph" in:pop><Icon name={glyph} size="0.95em" /></span>{/if}{/key}{label}
+{/snippet}
+
 <!-- Files dropped here go to this contact: the OS gives Go the paths, this element names the contact. -->
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
   <div class="drop-hint" aria-hidden="true">Drop to send to {name}</div>
@@ -377,12 +389,7 @@
       {@const m = row.m}
       {@const q = m.reply_to ? quoteOf(messages, m.reply_to) : null}
       <li class="msg" data-id={m.id} class:out={m.outgoing} class:cont={row.cont} class:tail={row.last} class:failed={m.state === "failed"} class:arrive={fresh.has(m.id)}>
-        {#if q && !m.deleted}
-          <button type="button" class="quote" onclick={() => jump(m.reply_to ?? "")} aria-label="Reply to {q.who === 'you' ? 'you' : name}: {q.text}">
-            <span class="quote-who">{q.who === "you" ? "You" : name}</span>
-            <span class="quote-text" dir="auto">{q.text}</span>
-          </button>
-        {/if}
+        {#if q && !m.deleted && (m.file || m.sticker)}{@render quoted(q, m.reply_to ?? "")}{/if}
         <span class="msg-actions">
           <Menu label="Message actions" items={itemsFor(m)} />
         </span>
@@ -434,23 +441,27 @@
           {/if}
           <span class="meta">
             {#if m.state === "failed"}<img class="small-emote" src={sad} alt="" />{/if}
-            {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state" title={m.state === "waiting" ? "Beluga keeps trying while it is open." : undefined}>{stamp(time, m.sent_at_ms) && " · "}{t && t.status === "active" ? `Sending · ${formatSize(t.done)} of ${formatSize(t.size)}` : stateLabel(m, name, contact.online)}</span>{#if m.state === "waiting" && m.id === lastWaiting}<span class="wait-hint">{" · "}Beluga keeps trying while it is open.</span>{/if}{/if}
+            {stamp(time, m.sent_at_ms)}{#if m.outgoing}<span class="state">{stamp(time, m.sent_at_ms) && " · "}{#if t && t.status === "active"}Sending · {formatSize(t.done)} of {formatSize(t.size)}{:else}{@render delivery(stateLabel(m, name, contact.online))}{/if}</span>{/if}
             {#if m.state === "failed" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)}>Retry</button>{/if}
             {#if m.state === "waiting" && m.outgoing}<button type="button" class="link-btn" data-once onclick={() => onretry(m)} title="It goes by itself when {name} is back">Try now</button>{/if}
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
-          <p class="bubble" dir="auto">{@render words(m.text)}</p>
+          {#if q}
+            <div class="bubble answer">{@render quoted(q, m.reply_to ?? "")}<p dir="auto">{@render words(m.text)}</p></div>
+          {:else}
+            <p class="bubble" dir="auto">{@render words(m.text)}</p>
+          {/if}
         {/if}
         {#if m.reactions && (m.reactions.mine || m.reactions.theirs)}
           {@const r = m.reactions}
           <span class="reactions" aria-label="Reactions: {[r.theirs && `${name} ${r.theirs}`, r.mine && `you ${r.mine}`].filter(Boolean).join(', ')}">
-            {#if r.theirs}<span title={name}>{r.theirs}</span>{/if}{#if r.mine}<button type="button" class="mine" title="Yours. Click to take it off." onclick={() => onreact(m, "")}>{r.mine}</button>{/if}
+            {#if r.theirs}<span title={name}>{r.theirs}</span>{/if}{#key r.mine}{#if r.mine}<button type="button" class="mine" in:pop aria-label="Take off your {r.mine}" title="Yours. Click to take it off." onclick={() => onreact(m, "")}>{r.mine}</button>{/if}{/key}
           </span>
         {/if}
         {#if !m.file && (row.meta || m.edited)}
           <span class="meta">
-            {stamp(time, m.sent_at_ms)}{#if m.edited && !m.deleted}{stamp(time, m.sent_at_ms) && " · "}edited{/if}{#if m.outgoing && !m.deleted}<span class="state" class:pending={m.state === "pending"} title={m.state === "pending" ? "Beluga keeps trying while it is open." : undefined}>{" · "}{stateLabel(m, name, contact.online, readUpTo)}</span>{#if m.state === "pending" && m.id === lastWaiting}<span class="wait-hint">{" · "}Beluga keeps trying while it is open.</span>{/if}{/if}
+            {stamp(time, m.sent_at_ms)}{#if m.edited && !m.deleted}{stamp(time, m.sent_at_ms) && " · "}edited{/if}{#if m.outgoing && !m.deleted}<span class="state">{" · "}{@render delivery(stateLabel(m, name, contact.online, readUpTo))}</span>{/if}
           </span>
         {/if}
       </li>
@@ -473,6 +484,9 @@
     }}>{behind} new {behind === 1 ? "message" : "messages"} <Icon name="down" size="1rem" /></button>
   {/if}
   </div>
+  {#if waits && !transfers.some((t) => t.status === "offered")}<!-- a question comes first: a small window has no room for both -->
+    <p class="wait-note"><img src={sleeping} alt="" /><span class="wait-hint">{waits}</span></p>
+  {/if}
   <Transfers {transfers} {name} {onanswer} {onshow} {ondismiss} ondone={() => (draft.trim() ? log : field)?.focus()} />
   {#if viewing?.file}
     {@const v = viewing}

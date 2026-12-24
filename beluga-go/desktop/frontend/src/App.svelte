@@ -20,6 +20,7 @@
     applyEvent,
     dismissTransfer,
     totalUnread,
+    unreadPreview,
     transfersFor,
     progressOf,
     emptyState,
@@ -117,6 +118,7 @@
 
   const current = $derived(st.contacts.find((c) => c.short === st.selected) ?? null);
   const unread = $derived(totalUnread(st));
+  const news = $derived(Object.fromEntries(Object.keys(st.unread).map((short) => [short, unreadPreview(st, short)])));
   const composing = new Composing(); // outlives the conversation on screen
 
   // The tray tooltip follows the unread count.
@@ -404,6 +406,7 @@
     oncancel={cancelWaiting}
     selected={st.selected}
     unread={st.unread}
+    {news}
     {me}
     onselect={open}
     oninvite={() => show("invite")}
@@ -450,6 +453,7 @@
         {composing}
         onback={back}
         elsewhere={unread}
+        stopped={!!st.stopped}
         onlink={(url) => node.openLink(url).catch((e) => (error = node.errorText(e)))}
         loaded={!!st.loaded[current.short]}
         older={st.older[current.short] ?? "end"}

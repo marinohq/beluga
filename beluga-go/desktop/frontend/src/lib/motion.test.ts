@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { afterExit, pushUp, reducedMotion, span } from "./motion";
+import { afterExit, pop, pushUp, reducedMotion, span } from "./motion";
 
 describe("after a dialog's exit", () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -17,6 +17,14 @@ describe("after a dialog's exit", () => {
     afterExit(fn)();
     vi.advanceTimersByTime(200);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mark that changed grows in, but not under reduced motion", () => {
+    const e = document.createElement("i");
+    expect(pop(e).duration).toBeGreaterThan(0);
+    expect(pop(e).css(1)).toBe("opacity: 1; transform: scale(1)");
+    document.documentElement.dataset.motion = "reduce";
+    expect(pop(e).duration).toBe(0);
   });
 
   it("is immediate under reduced motion", () => {
