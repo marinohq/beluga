@@ -64,6 +64,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **On Windows, Beluga has its icon** in the taskbar, the Start menu, on the desktop shortcut and in the Apps list, and
   looks sharp on high-resolution screens. The released program was built without them.
 
+- **What is left of a broken transfer goes after about a day, as promised.** A node that kept running removed it only
+  when it was started again (Go node).
 - **A node that stopped frees its data folder at once.** Its lock could stay taken for a moment when the same
   program had just started another one (tor, for example), so a quick restart was told "another Beluga node is already
   running". The lock is now released before the file closes.

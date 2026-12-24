@@ -141,26 +141,11 @@ func (s *Store) openReceived(sealed, rowAD []byte) (f receivedFile, err error) {
 	return f, jsonUnmarshal(plain, &f)
 }
 
-// dropExpired forgets what is too old (at start: there are few, and each is opened for its date).
-func (s *Store) dropExpired(ctx context.Context, now time.Time) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, conv, fid, sealed FROM unheard`)
+// DropExpired forgets what is too old (there are few, and each is opened for its date).
+func (s *Store) DropExpired(ctx context.Context, now time.Time) error {
+	old, err := s.expired(ctx, now)
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	var old []int64
-	for rows.Next() {
-		var seq int64
-		var conv, fid, sealed []byte
-		if err := rows.Scan(&seq, &conv, &fid, &sealed); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("store: %w", err)
-		}
-		if f, err := s.openReceived(sealed, unheardAD(conv, fid)); err != nil || f.expired(now) {
-			old = append(old, seq)
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("store: %w", err)
+		return err
 	}
 	for _, seq := range old {
 		if err := s.Heard(ctx, ReceivedFile{row: seq}); err != nil {
@@ -168,4 +153,29 @@ func (s *Store) dropExpired(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) expired(ctx context.Context, now time.Time) ([]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, conv, fid, sealed FROM unheard`)
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	var old []int64
+	for rows.Next() {
+		var seq int64
+		var conv, fid, sealed []byte
+		if err := rows.Scan(&seq, &conv, &fid, &sealed); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("store: %w", err)
+		}
+		if f, err := s.openReceived(sealed, unheardAD(conv, fid)); err != nil || f.expired(now) {
+			old = append(old, seq)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	return old, nil
 }
