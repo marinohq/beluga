@@ -202,6 +202,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium-headless-shell
         working-directory: beluga-go/desktop/frontend
       - run: E2E_JUNIT_DIR="$GITHUB_WORKSPACE/test-results" bash frontend/e2e/run.sh
+      - name: Keep the traces of failed end-to-end tests
+        if: ${{ failure() }}
+        run: if [ -d frontend/test-results ]; then mkdir -p "$GITHUB_WORKSPACE/test-results" && cp -r frontend/test-results "$GITHUB_WORKSPACE/test-results/traces"; fi
       - name: Test results
         if: ${{ !cancelled() }}
         working-directory: .
