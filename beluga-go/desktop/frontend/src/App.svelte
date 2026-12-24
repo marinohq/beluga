@@ -435,6 +435,7 @@
         contact={current}
         messages={st.history[current.short] ?? []}
         hello={hello === current.short}
+        onlink={(url) => node.openLink(url).catch((e) => (error = node.errorText(e)))}
         loaded={!!st.loaded[current.short]}
         older={st.older[current.short] ?? "end"}
         onolder={() => older(current.short)}

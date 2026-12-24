@@ -126,6 +126,10 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .msg.out.tail .bubble { border-bottom-left-radius: var(--bubble); border-bottom-right-radius: var(--bubble-tail); }
 .meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; max-width: 100%; overflow-wrap: anywhere; }
 .msg.out .meta { text-align: end; }
+.link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; cursor: pointer; border-radius: 0.2rem; }
+.link:hover { text-decoration-thickness: 2px; }
+.link:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.link-host { overflow-wrap: anywhere; }
 .day { align-self: center; margin: var(--belu-space-4) 0 var(--belu-space-1); }
 .day span {
   display: block; padding: 0.1rem 0.8rem; border: 1px solid var(--line); border-radius: var(--belu-radius-pill);

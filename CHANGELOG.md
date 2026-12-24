@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   kept. The whole file is still checked against its BLAKE3 hash at the end; a file that fails starts over. Python
   nodes send to it but don't resume yet. Files go over a new protocol, `/beluga/filex/0.3.0`; older nodes still get
   files over 0.2.0 (ADR 0020).
+- **Links in messages open in your browser** (desktop). Web addresses are underlined and open with a click or Enter,
+  never inside Beluga. Nothing is loaded before that: no previews. When an address is written so that it looks like
+  another site, the real one is shown beside it.
 - **An offer says what a file is: a file, a picture, a video or a voice message**, with its media type and, for voice
   and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
   app records voice messages yet.
