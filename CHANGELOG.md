@@ -66,6 +66,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **What is left of a broken transfer goes after about a day, as promised.** A node that kept running removed it only
   when it was started again (Go node).
 
+- **No second copy of a file when the receiver is killed at the last moment.** If Beluga was killed after a file was
+  saved and before it was in the conversation, the next try saved it again beside the first. It now finds the first one
+  and shows it (Go node).
+
 ## [0.1.0-alpha.7] - 2026-12-05
 
 ### Added

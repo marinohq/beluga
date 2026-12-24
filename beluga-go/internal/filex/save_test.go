@@ -155,7 +155,7 @@ func TestSaveOnAShorterFileSystem(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for i := range 3 {
-		p, err := saveWith(short, writePart(t, dir, fmt.Sprint(i)), dir, strings.Repeat("語", 80)+".pdf")
+		p, err := saveWith(short, writePart(t, dir, fmt.Sprint(i)), dir, strings.Repeat("語", 80)+".pdf", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestSaveOnAShorterFileSystem(t *testing.T) {
 		seen[base] = true
 	}
 	tries = 0
-	if _, err := saveWith(func(string) error { tries++; return os.ErrPermission }, writePart(t, dir, "x"), dir, strings.Repeat("a", 255)); err == nil || tries > 10 {
+	if _, err := saveWith(func(string) error { tries++; return os.ErrPermission }, writePart(t, dir, "x"), dir, strings.Repeat("a", 255), nil); err == nil || tries > 10 {
 		t.Fatalf("%v after %d tries", err, tries)
 	}
 }

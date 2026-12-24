@@ -52,7 +52,7 @@ func bigFile(t *testing.T, chunks int) (string, []byte) {
 	return src, data
 }
 
-// recvOnce runs one attempt: a sender with media on one end, ReceiveOfferResume on the other. limit cuts the stream
+// recvOnce runs one attempt: a sender with media on one end, ReceiveOfferWith on the other. limit cuts the stream
 // after that many chunks reached the receiver (0 never). It returns the saved path, the chunk indices the sender
 // served, and the error.
 func recvOnce(t *testing.T, src, dest string, id []byte, parts Partials, limit int) (string, []uint64, error) {
@@ -86,7 +86,7 @@ func recvOnce(t *testing.T, src, dest string, id []byte, parts Partials, limit i
 	if limit > 0 {
 		rw = &writeCut{Conn: b, left: limit}
 	}
-	path, _, err := ReceiveOfferResume(rw, offer, dest, 1<<30, nil, nil, parts)
+	path, _, err := ReceiveOfferWith(rw, offer, dest, Receiver{MaxSize: 1 << 30, Parts: parts})
 	_ = b.Close()
 	<-done
 	mu.Lock()
