@@ -93,4 +93,15 @@ class ModelTest {
         assertEquals("Ana sent whale.png", spokenNews(listOf(hi.copy(text = "", file = FileItem("whale.png", 1, "image/png", "", ""))), "Ana"))
         assertEquals("2 new messages from Ana", spokenNews(listOf(hi, hi.copy(id = "2")), "Ana"))
     }
+
+    @Test fun saysHowAContactIsReached() {
+        val c = Contact(short = "ab", name = "Al", verified = false, online = true, route = "tor")
+        assertEquals("Online · through Tor", c.status)
+        assertEquals("Online · directly", c.reached("direct").status)
+        assertEquals("Online · through a relay", c.reached("relay").status)
+        val gone = c.reached("tor", online = false)
+        assertEquals("Offline · messages will wait", gone.status)
+        assertEquals("a node that doesn't say how", "Online", gone.reached("", online = true).status)
+        assertEquals("a late route doesn't bring anyone online", "Offline · messages will wait", gone.reached("direct").status)
+    }
 }

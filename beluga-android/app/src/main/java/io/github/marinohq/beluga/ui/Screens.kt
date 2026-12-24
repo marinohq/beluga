@@ -468,7 +468,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                     Text(contact.display, style = Type.name, color = r.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                         Presence(contact.short, 24.dp, online = contact.online, portrait = contact.portrait, picture = contact.picture)
-                        Text(if (contact.online) "Online" else "Offline · messages will wait", style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(contact.status, style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },

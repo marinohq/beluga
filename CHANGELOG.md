@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **See how a contact is reached on Android.** Under the name in a conversation: directly, through a relay, or through
+  Tor.
 - **Links open without trackers on Android.** Known tracking parameters, such as `utm_source` and `fbclid`, are taken off
   a link before you open or copy it from a message. The message itself stays as it was written.
 - **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),

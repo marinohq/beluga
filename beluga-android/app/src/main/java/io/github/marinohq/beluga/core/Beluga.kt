@@ -455,9 +455,9 @@ class Beluga(private val context: Context) {
                 Media.deleteSentTo(context, short)
                 notifications.clear(short)
             }
-            "contact.presence" -> _state.update { s ->
+            "contact.presence", "contact.route" -> _state.update { s ->
                 val short = e.optString("contact")
-                s.copy(contacts = s.contacts.map { if (it.short == short) it.copy(online = e.optBoolean("online")) else it })
+                s.copy(contacts = s.contacts.map { if (it.short == short) it.reached(e.optString("route"), e.optBoolean("online", it.online)) else it })
             }
             "chat.message" -> {
                 val m = Message.from(e.getJSONObject("message"))

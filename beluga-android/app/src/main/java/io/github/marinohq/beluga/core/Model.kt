@@ -12,8 +12,21 @@ data class Contact(
     val unread: Int = 0,
     val portrait: String = "", // a drawn Balu the contact chose ("wave-3"), checked when drawn (Portraits.chosen)
     val picture: String = "", // the hash of the contact's own picture (picture.get), or ""
+    val route: String = "", // while online: "direct", "relay" or "tor"; "" when the node doesn't say
 ) {
     val display: String get() = name.trim().ifEmpty { short }
+
+    /** The words under the name in a conversation: whether they are online, and how they are reached. */
+    val status: String get() = when {
+        !online -> "Offline · messages will wait"
+        route == "direct" -> "Online · directly"
+        route == "relay" -> "Online · through a relay"
+        route == "tor" -> "Online · through Tor"
+        else -> "Online"
+    }
+
+    /** After an event about this contact's link: contact.route has no [online], since the contact stays online. */
+    fun reached(route: String, online: Boolean = this.online) = copy(online = online, route = if (online) route else "")
 
     companion object {
         fun from(o: JSONObject) = Contact(
@@ -24,6 +37,7 @@ data class Contact(
             unread = o.optInt("unread"),
             portrait = o.optString("portrait").take(18),
             picture = Portraits.pictureHash(o.optString("picture")),
+            route = o.optString("route"),
         )
     }
 }
