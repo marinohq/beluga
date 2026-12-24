@@ -113,7 +113,7 @@ func run(args []string) error {
 		Title:            "Beluga",
 		Width:            1000,
 		Height:           680,
-		MinWidth:         560,
+		MinWidth:         360, // one of contacts and conversation at a time (app.css)
 		MinHeight:        400,
 		BackgroundColour: windowColour(b.svc.Settings(), app.Env.IsDarkMode),
 		URL:              "/",

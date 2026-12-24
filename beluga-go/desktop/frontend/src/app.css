@@ -575,15 +575,16 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .split .scene { min-height: 9rem; }
   .split-main { width: 100%; max-width: 34rem; margin-inline: auto; padding: var(--belu-space-5); }
 }
-@container (max-width: 34rem) {
+@container (max-width: 40rem) {
   .shell { grid-template-columns: minmax(0, 1fr); overflow: clip; }
   .sidebar { border-right: 0; }
   .shell.open .sidebar { display: none; }
   .shell.open .main { animation: push-in var(--belu-motion-slow) var(--belu-ease-out); }
   .shell.open .log-scroll { animation: none; } /* one movement at a time */
-  .shell:not(.open) { grid-template-rows: auto minmax(0, 1fr); }
-  .shell:not(.open, .alone) .main { grid-row: 1; max-height: 45cqh; overflow-y: auto; } /* what it has to say, above the contacts */
-  .shell:not(.open, .alone) .sidebar { grid-row: 2; }
+  .shell:not(.open) { display: flex; flex-direction: column; } /* no grid: WebKitGTK keeps a row's old height when the window gets narrower */
+  .shell.alone .main { flex: 1; min-height: 0; }
+  .shell:not(.open, .alone) .main { flex: none; max-height: 45cqh; overflow-y: auto; } /* what it has to say, above the contacts */
+  .shell:not(.open, .alone) .sidebar { order: 1; flex: 1; }
   .shell:not(.open, .alone) .empty { display: none; }
   .shell.came-back:not(.open) .sidebar { animation: push-back var(--belu-motion-slow) var(--belu-ease-out); }
   .shell.alone .contacts, .shell.alone .side-actions { display: none; } /* the same two buttons are in the middle */

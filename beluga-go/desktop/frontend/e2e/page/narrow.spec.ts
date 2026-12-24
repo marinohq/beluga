@@ -51,3 +51,20 @@ test("a name has room beside Verify in a small window with larger text", async (
   await expect(page.getByRole("button", { name: "Verify", exact: true })).toBeInViewport();
   expect((await page.locator(".conv-head .name-heading").boundingBox())!.width).toBeGreaterThanOrEqual(96);
 });
+
+for (const width of [560, 641]) test(`nothing in the contacts' column spills over at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 640 });
+  await start(page, { contacts: people });
+  await expect(page.locator(".sidebar")).toBeVisible();
+  const over = await page.locator(".me, .side-actions, .side-actions button").evaluateAll((all) =>
+    all.flatMap((box) => {
+      const b = box.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(box);
+      const r = words.getBoundingClientRect();
+      return r.left < b.left - 0.5 || r.right > b.right + 0.5 ? [box.textContent!.trim()] : [];
+    }));
+  expect(over).toEqual([]);
+  const right = (await page.locator(".brand").evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }));
+  expect(right).toBeLessThanOrEqual((await page.getByRole("button", { name: "Settings" }).boundingBox())!.x);
+});
