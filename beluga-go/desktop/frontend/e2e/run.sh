@@ -125,6 +125,7 @@ stop_app() {
 
 status=0
 for impl in "$@"; do
+  export E2E_RUN="$impl" # a failed test's trace: test-results/<run>/, open it with `pnpm exec playwright show-trace`
   # E2E_JUNIT_DIR set (make e2e JUNIT=dir, CI): Playwright's JUnit results of this run go to e2e-<run>.xml there.
   if [ -n "${E2E_JUNIT_DIR:-}" ]; then mkdir -p "$E2E_JUNIT_DIR"; export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$E2E_JUNIT_DIR/e2e-$impl.xml"; fi
   if [ "$impl" = page ]; then

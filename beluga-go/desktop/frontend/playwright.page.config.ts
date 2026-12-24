@@ -18,5 +18,5 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/`,
     reuseExistingServer: false,
   },
-  use: { baseURL: `http://127.0.0.1:${port}`, headless: true },
+  use: { baseURL: `http://127.0.0.1:${port}`, headless: true, trace: "retain-on-failure" },
 });

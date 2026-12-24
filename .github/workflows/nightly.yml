@@ -90,6 +90,64 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  desktop:
+    # The desktop app end to end, 5 rounds, all run. A failed test leaves its trace (every step, with the page as it
+    # was) in the artifact: open it with `pnpm exec playwright show-trace`.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: beluga-go/desktop
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: beluga-go/desktop/go.mod
+          cache-dependency-path: beluga-go/desktop/go.sum
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: beluga-go/desktop/frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: beluga-go/desktop/frontend/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: wails3 generate bindings -f '-tags server' -clean=true -ts
+      - run: pnpm install --frozen-lockfile
+        working-directory: beluga-go/desktop/frontend
+      - run: uv sync --locked
+        working-directory: beluga-py
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+        working-directory: beluga-go/desktop/frontend
+      - name: Every end-to-end run, 5 rounds
+        run: |
+          status=0
+          for i in 1 2 3 4 5; do
+            out="$GITHUB_WORKSPACE/test-results/round-$i"; mkdir -p "$out"
+            rm -rf frontend/test-results
+            E2E_JUNIT_DIR="$out" bash frontend/e2e/run.sh || { status=1; cp -r frontend/test-results "$out/traces" 2>/dev/null || true; }
+          done
+          exit "$status"
+      - name: Test results
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          shopt -s nullglob
+          python3 .github/scripts/junit-summary.py "Desktop end to end, 5 rounds" test-results/round-*/*.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-desktop
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
   fuzz:
     # The parsers that read what other nodes and files send. A crash leaves its input in testdata/fuzz/, uploaded
     # here: commit it with the fix, so it stays a regular test case. The corpus found so far is kept in the cache.
@@ -133,7 +191,7 @@ jobs:
           retention-days: 30
 
   report:
-    needs: [go, python, fuzz]
+    needs: [go, python, desktop, fuzz]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:
