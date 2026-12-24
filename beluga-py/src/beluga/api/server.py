@@ -355,7 +355,7 @@ async def handle(node: Node, reader: asyncio.StreamReader, writer: asyncio.Strea
             try:
                 try:
                     req = json.loads(line)
-                except ValueError as e:
+                except (ValueError, RecursionError) as e:  # RecursionError: nested too deep
                     raise RpcError(PARSE_ERROR, "parse error") from e
                 if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
                     raise RpcError(INVALID_REQUEST, "invalid request")

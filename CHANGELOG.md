@@ -63,6 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 
+- **The Python node's local API answers a request that is nested too deep** with a parse error, instead of closing the
+  connection.
+
 ## [0.1.0-alpha.7] - 2026-12-05
 
 ### Added
