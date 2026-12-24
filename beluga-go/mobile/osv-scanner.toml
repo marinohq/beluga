@@ -1,0 +1,5 @@
+# Read by osv-scanner and OpenSSF Scorecard. The same finding is accepted in beluga-go/vulncheck.sh; keep them in step.
+[[IgnoredVulns]]
+id = "GO-2024-3218"
+ignoreUntil = 2027-06-30
+reason = "go-libp2p-kad-dht: no fixed version. Content censorship of a public DHT; Beluga's DHT is private, contacts only."
