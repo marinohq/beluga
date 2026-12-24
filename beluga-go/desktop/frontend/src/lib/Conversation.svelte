@@ -329,6 +329,13 @@
         class="link" role="link" tabindex="0" title="Opens {p.host} in your browser"
         onclick={() => onlink(p.url!)} onkeydown={(e) => linkKey(e, p.url!)}>{p.text}</span>{#if p.odd}<span class="link-host">{" "}(opens {p.host})</span>{/if}{:else}{p.text}{/if}{/each}{/snippet}
 
+{#snippet quoted(q: { who: "you" | "them"; text: string }, id: string)}
+  <button type="button" class="quote" onclick={() => jump(id)} aria-label="Reply to {q.who === 'you' ? 'you' : name}: {q.text}">
+    <span class="quote-who">{q.who === "you" ? "You" : name}</span>
+    <span class="quote-text" dir="auto">{q.text}</span>
+  </button>
+{/snippet}
+
 {#snippet delivery(label: string)}
   {@const glyph = stateGlyph(label)}
   {#key glyph}{#if glyph}<span class="glyph" in:pop><Icon name={glyph} size="0.95em" /></span>{/if}{/key}{label}
@@ -382,12 +389,7 @@
       {@const m = row.m}
       {@const q = m.reply_to ? quoteOf(messages, m.reply_to) : null}
       <li class="msg" data-id={m.id} class:out={m.outgoing} class:cont={row.cont} class:tail={row.last} class:failed={m.state === "failed"} class:arrive={fresh.has(m.id)}>
-        {#if q && !m.deleted}
-          <button type="button" class="quote" onclick={() => jump(m.reply_to ?? "")} aria-label="Reply to {q.who === 'you' ? 'you' : name}: {q.text}">
-            <span class="quote-who">{q.who === "you" ? "You" : name}</span>
-            <span class="quote-text" dir="auto">{q.text}</span>
-          </button>
-        {/if}
+        {#if q && !m.deleted && (m.file || m.sticker)}{@render quoted(q, m.reply_to ?? "")}{/if}
         <span class="msg-actions">
           <Menu label="Message actions" items={itemsFor(m)} />
         </span>
@@ -445,12 +447,16 @@
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
-          <p class="bubble" dir="auto">{@render words(m.text)}</p>
+          {#if q}
+            <div class="bubble answer">{@render quoted(q, m.reply_to ?? "")}<p dir="auto">{@render words(m.text)}</p></div>
+          {:else}
+            <p class="bubble" dir="auto">{@render words(m.text)}</p>
+          {/if}
         {/if}
         {#if m.reactions && (m.reactions.mine || m.reactions.theirs)}
           {@const r = m.reactions}
           <span class="reactions" aria-label="Reactions: {[r.theirs && `${name} ${r.theirs}`, r.mine && `you ${r.mine}`].filter(Boolean).join(', ')}">
-            {#if r.theirs}<span title={name}>{r.theirs}</span>{/if}{#if r.mine}<button type="button" class="mine" title="Yours. Click to take it off." onclick={() => onreact(m, "")}>{r.mine}</button>{/if}
+            {#if r.theirs}<span title={name}>{r.theirs}</span>{/if}{#key r.mine}{#if r.mine}<button type="button" class="mine" in:pop aria-label="Take off your {r.mine}" title="Yours. Click to take it off." onclick={() => onreact(m, "")}>{r.mine}</button>{/if}{/key}
           </span>
         {/if}
         {#if !m.file && (row.meta || m.edited)}

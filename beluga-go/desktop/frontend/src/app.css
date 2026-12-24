@@ -100,7 +100,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .banner .icon-btn, .banner .icon-btn:hover, .transfer.failed .icon-btn, .transfer.failed .icon-btn:hover { color: var(--warn); background: none; border: 0; padding: 0; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0; padding: 0.5rem 1rem; min-height: 3rem; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--line); }
-.empty { margin: auto; max-width: 28rem; padding: 2rem; text-align: center; color: var(--muted); }
+.empty { margin: auto; max-width: 30rem; text-wrap: balance; padding: 2rem; text-align: center; color: var(--muted); }
 .empty h1 { color: var(--text); margin-bottom: var(--belu-space-2); }
 
 .conv { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -118,7 +118,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .log-scroll { flex: 1; min-width: 0; overflow-y: auto; animation: rise var(--belu-motion-base) var(--belu-ease-out); }
 /* The push-up moves the list inside this box, so it can't add to what the log scrolls over. */
 .log-clip { min-height: 100%; overflow: clip; display: flex; flex-direction: column; }
-.log { flex: 1; list-style: none; margin: 0; padding: var(--belu-space-4) var(--belu-space-5); display: flex; flex-direction: column; min-width: 0; }
+.log { flex: 1; list-style: none; width: 100%; max-width: 68rem; margin: 0 auto; padding: var(--belu-space-4) var(--belu-space-5); display: flex; flex-direction: column; min-width: 0; }
 .log::before { content: ""; margin-top: auto; } /* a short conversation sits above the composer */
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: min(75%, 40rem); margin-top: 0.7rem; }
 .msg.cont { margin-top: 0.2rem; }
@@ -137,6 +137,9 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .link:hover { text-decoration-thickness: 2px; }
 .link:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .link-host { overflow-wrap: anywhere; }
+/* An answer carries what it answers inside its own bubble. */
+.answer { white-space: normal; padding-top: 0.45rem; }
+.answer > p { margin: 0; white-space: pre-wrap; }
 .day { align-self: center; margin: var(--belu-space-4) 0 var(--belu-space-1); }
 .day span {
   display: block; padding: 0.1rem 0.8rem; border: 1px solid var(--line); border-radius: var(--belu-radius-pill);
@@ -153,7 +156,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
   padding: 0.3rem 1rem; background: var(--panel); color: var(--accent); font-size: var(--belu-text-sm); cursor: pointer;
 }
 .older:hover { background: var(--hover); }
-.hint { margin: auto; color: var(--muted); }
+.hint { margin: auto; color: var(--muted); text-wrap: balance; }
 /* Why messages wait, once, above the field. */
 .wait-note {
   display: flex; align-items: center; gap: var(--belu-space-2); margin: 0; padding: var(--belu-space-2) 1.25rem;
@@ -166,8 +169,12 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .composer { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); }
 .composer textarea {
   flex: 1; resize: none; font: inherit; color: inherit; background: var(--bg); field-sizing: content; max-height: 13rem; overflow-y: auto;
-  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.7rem; min-height: 2.6rem;
+  border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.9rem; min-height: 2.6rem;
+  border-radius: 1.3rem;
 }
+/* The field has the keyboard nearly all the time: a ring on its own edge, not one around it. */
+.composer textarea:focus-visible, .add-form :is(textarea, input):focus-visible, .welcome-form input:focus-visible, .name-row input:focus-visible,
+.protect-form input:focus-visible, .invite-link textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 ::placeholder { color: var(--muted); opacity: 1; }
 /* Two fixed slots beside the field, so nothing shifts when the send button wakes up (the mic shares its slot later). */
 .slot {
@@ -249,11 +256,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .head-actions button.verified { color: var(--ok); border-color: var(--ok); }
 .tick { color: var(--ok); margin-inline-start: 0.4em; }
 .empty-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; margin-top: 1.25rem; }
+:where(.empty-actions, .dialog-actions) button { padding: 0.5rem 1.1rem; }
 
 /* dialogs */
 .dialog {
   border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: 0; width: min(36rem, 94vw);
   background: var(--panel); color: var(--text); flex-direction: column; overflow: hidden; max-height: 92vh; overflow-wrap: anywhere;
+  box-shadow: 0 1.2rem 3.5rem rgb(0 0 0 / 0.28);
 }
 .dialog[open] { display: flex; }
 .dialog.wide { width: min(48rem, 96vw); height: min(40rem, 92vh); }
@@ -380,9 +389,9 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .welcome-form input, .name-row input {
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-md); padding: 0.5rem 0.7rem;
 }
-.empty-emote { width: 5rem; height: 5rem; margin-bottom: 0.5rem; }
+.empty-emote { width: 9rem; height: 9rem; margin-bottom: 0.5rem; }
 .hint { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
-.hint-emote { width: 4rem; height: 4rem; }
+.hint-emote { width: 6rem; height: 6rem; }
 
 .me { flex-direction: row; align-items: center; gap: 0.6rem; padding: 0.75rem; }
 .me-face { display: flex; }
@@ -396,6 +405,14 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .setting legend { padding: 0; margin-bottom: 0.3rem; font-weight: var(--belu-weight-strong); font-size: var(--belu-text-sm); width: 100%; }
 .choice { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 .choice input { accent-color: var(--accent); }
+/* One of a few: the choices as buttons. The real radio lies over each part, so the pointer and the keyboard use it. */
+.setting fieldset.seg { gap: 0.4rem; margin-bottom: var(--belu-space-3); }
+.seg .choice { position: relative; min-height: 2.2rem; padding: 0.3rem 0.9rem; border: 1px solid var(--line); border-radius: var(--belu-radius-md); background: var(--bg); }
+.seg .choice:hover { background: var(--hover); }
+.seg .choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg .choice:has(input:checked) { background: var(--panel); border-color: var(--accent); color: var(--accent); font-weight: var(--belu-weight-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg .choice:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 1px; }
+@media (forced-colors: active) { .seg .choice:has(input:checked) { outline: 3px solid Highlight; outline-offset: -3px; } }
 .name-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .name-row input { flex: 1; min-width: min(10rem, 100%); }
 .swatch { width: 1rem; height: 1rem; border-radius: 50%; display: inline-block; border: 1px solid var(--line); }
@@ -420,7 +437,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
   border-radius: var(--belu-radius-md); /* not a pill: two lines of text would reach into its corners */
 }
 @media (prefers-contrast: more) { :root[data-wallpaper] :is(.log-wrap, .look-preview) { background-image: none; } }
-:root[data-wallpaper] .hint { background: var(--bg); border-radius: var(--belu-radius-lg); padding: var(--belu-space-4) var(--belu-space-5); }
+:root[data-wallpaper] .hint { background: var(--panel); border: 1px solid var(--line); border-radius: var(--belu-radius-lg); padding: var(--belu-space-4) var(--belu-space-5); }
 .wall-grid { padding: var(--belu-space-2) var(--belu-space-3) var(--belu-space-3); }
 .theme-mini.wall-mini { background-color: var(--bg); border-color: var(--line); background-size: 7rem; }
 
@@ -651,12 +668,13 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
 .msg.out .msg-actions { inset-inline-end: auto; inset-inline-start: 0; }
 .msg:hover .msg-actions, .msg:focus-within .msg-actions, .log-scroll:focus-within .msg-actions { visibility: visible; }
 .quote {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; max-width: 100%; margin-bottom: 0.2rem;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; max-width: 100%; margin-bottom: 0.3rem;
   padding: 0.25rem 0.6rem; border: 0; border-inline-start: 3px solid var(--accent); border-radius: var(--belu-radius-sm);
-  background: var(--in-bubble); color: inherit; font-size: var(--belu-text-xs); text-align: start; cursor: pointer;
+  background: var(--panel); color: var(--text); font-size: var(--belu-text-xs); text-align: start; cursor: pointer;
 }
 .quote-who { font-weight: 600; }
-.quote-text { max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer .quote { width: 100%; }
+.quote-text { max-width: min(30rem, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bubble.deleted { font-style: italic; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
 .msg.out .bubble.deleted { color: var(--muted); background: transparent; }
 .bubble.sticker { color: var(--muted); }

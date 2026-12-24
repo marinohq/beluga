@@ -49,6 +49,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **The contact list shows the newest unread message** under the name (desktop), and your own picture beside yours.
 
+- **A calmer look** (desktop): answers show what they answer inside their bubble, choices in Settings are buttons,
+  dialogs stand out from the page, and a conversation keeps a readable width in a wide window.
+
 ### Security
 
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known

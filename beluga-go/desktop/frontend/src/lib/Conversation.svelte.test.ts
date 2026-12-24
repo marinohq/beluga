@@ -255,6 +255,13 @@ describe("Conversation", () => {
     expect(opened).toEqual(["https://example.org/a?b=", expect.stringMatching(/^https:\/\/xn--/)]);
   });
 
+  it("keeps an answer's quote inside its bubble, and the text as it was written", () => {
+    const { target } = show({ messages: [msg("1", { text: "question?" }), msg("2", { text: "two\n  lines", reply_to: "1" })] });
+    const b = target.querySelectorAll(".msg")[1].querySelector(".bubble")!;
+    expect(b.querySelector(".quote")?.textContent).toContain("question?");
+    expect(b.querySelector("p")?.textContent).toBe("two\n  lines");
+  });
+
   it("says why messages wait once for the conversation, and stops when they went", () => {
     const { target, p } = show({ messages: [msg("1", { outgoing: true, state: "pending" }), msg("2", { outgoing: true, state: "pending" })] });
     expect(target.querySelector(".wait-note")?.textContent).toContain("2 messages wait for Alice to come online.");
