@@ -182,7 +182,7 @@ func securityHeaders(next http.Handler) http.Handler {
 // newTray adds the tray icon: click or "Open Beluga" brings the window back; "Quit" ends the app (and the node it
 // started). The tooltip carries the unread count (SetUnread).
 func newTray(app *application.App, win *application.WebviewWindow) *application.SystemTray {
-	open := func() { win.Show(); win.Focus() }
+	open := func() { show(win) }
 	menu := app.NewMenu()
 	menu.Add("Open Beluga").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
@@ -210,7 +210,7 @@ type Beluga struct {
 
 // ServiceStartup starts the notification service and relays node events once the app runs.
 func (b *Beluga) ServiceStartup(context.Context, application.ServiceOptions) error {
-	if n, err := newNotifier(); err != nil {
+	if n, err := newNotifier(b.openNote); err != nil {
 		slog.Debug("notifications unavailable", "err", err)
 	} else {
 		b.notes, b.svc.Notify = n, n.show
@@ -222,6 +222,20 @@ func (b *Beluga) ServiceStartup(context.Context, application.ServiceOptions) err
 		go b.svc.Forward(b.events)
 	}
 	return nil
+}
+
+// openNote answers a click on a notification: the window comes to the front with that conversation.
+func (b *Beluga) openNote(id string) {
+	if b.win != nil {
+		show(b.win)
+	}
+	b.svc.OpenNote(id)
+}
+
+// show brings the window back from the tray, the taskbar or behind other windows.
+func show(win *application.WebviewWindow) {
+	win.Show()
+	win.Focus()
 }
 
 // connect starts or finds the node and opens the gate to it.
