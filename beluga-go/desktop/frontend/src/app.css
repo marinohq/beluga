@@ -132,6 +132,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .msg.out.tail .bubble { border-bottom-left-radius: var(--bubble); border-bottom-right-radius: var(--bubble-tail); }
 .meta { color: var(--muted); font-size: var(--belu-text-xs); margin-top: 0.15rem; max-width: 100%; overflow-wrap: anywhere; }
 .msg.out .meta { text-align: end; }
+.glyph { display: inline-block; vertical-align: -0.1em; margin-inline-end: 0.2em; }
 .link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; cursor: pointer; border-radius: 0.2rem; }
 .link:hover { text-decoration-thickness: 2px; }
 .link:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
@@ -153,6 +154,14 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 }
 .older:hover { background: var(--hover); }
 .hint { margin: auto; color: var(--muted); }
+/* Why messages wait, once, above the field. */
+.wait-note {
+  display: flex; align-items: center; gap: var(--belu-space-2); margin: 0; padding: var(--belu-space-2) 1.25rem;
+  border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: var(--belu-text-sm);
+  animation: fade-in var(--belu-motion-base) linear;
+}
+.wait-note .wait-hint { min-width: 0; overflow-wrap: anywhere; }
+.wait-note img { width: 1.9rem; height: 1.9rem; flex: none; }
 
 .composer { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--panel); }
 .composer textarea {
@@ -567,6 +576,7 @@ section[tabindex="-1"]:focus { outline: none; } /* it only holds the keyboard's 
   .head-actions > button { padding: 0.35rem 0.6rem; }
   .log { padding-inline: var(--belu-space-3); }
   .composer { padding: 0.5rem; }
+  .wait-note { padding-inline: var(--belu-space-3); }
   .msg { max-width: 90%; }
   .empty { padding: var(--belu-space-5) var(--belu-space-4); }
 }

@@ -420,6 +420,26 @@ export function stateLabel(m: Message, contactName: string, online = false, read
   }
 }
 
+/**
+ * Why messages wait, in one sentence, from what the node reports: the contact is away, or online without having
+ * confirmed them, or the node itself is gone. "" when nothing waits.
+ */
+export function waitingNote(list: Message[], contactName: string, online: boolean, stopped = false): string {
+  const n = list.filter((m) => m.outgoing && !m.deleted && (m.state === "pending" || m.state === "waiting")).length;
+  if (!n) return "";
+  const what = n === 1 ? "1 message" : `${n} messages`;
+  const waits = n === 1 ? "waits" : "wait";
+  if (stopped) return `${what} ${waits} until you restart Beluga.`;
+  const why = online ? `${contactName} is online, but ${what} didn't get through yet.` : `${what} ${waits} for ${contactName} to come online.`;
+  return `${why} Beluga keeps trying while it is open.`;
+}
+
+/** The glyph beside the delivery words; the words say the same. */
+export function stateGlyph(label: string): string {
+  if (label.startsWith("Waiting")) return "clock";
+  if (label === "Delivered" || label === "Sent") return "check";
+  return label === "Read" ? "checks" : "";
+}
 
 /** The newest message of a contact with unread ones, for the contact list; "" when it isn't known here (yet). */
 export function unreadPreview(s: ChatState, short: string): string {

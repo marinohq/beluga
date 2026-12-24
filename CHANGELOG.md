@@ -27,6 +27,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   conversation with a way back that counts what is unread elsewhere. What you were writing is kept. Buttons are larger
   on touch screens.
 
+- **Beluga says why messages wait** (desktop), in one line above the message field: your contact is offline, they are
+  online but it didn't get through yet, or Beluga itself has to be restarted. Each message has a small mark for
+  waiting, delivered and read.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment

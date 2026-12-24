@@ -13,8 +13,10 @@ import {
   transfersFor,
   select,
   sortContacts,
+  stateGlyph,
   stateLabel,
   unreadPreview,
+  waitingNote,
   progressOf,
   mediaURL,
   upsertMessage,
@@ -243,6 +245,27 @@ describe("chat state", () => {
   });
 });
 
+describe("why messages wait", () => {
+  const out = (id: string, state: string, more: Partial<Message> = {}) => msg(id, 1, { outgoing: true, state, ...more });
+
+  it("says it once, from what the node reports", () => {
+    const two = [out("1", "pending"), out("2", "waiting", { file: { name: "a", size: 1, mime: "" } })];
+    expect(waitingNote(two, "Sam", false)).toBe("2 messages wait for Sam to come online. Beluga keeps trying while it is open.");
+    expect(waitingNote(two.slice(1), "Sam", false)).toBe("1 message waits for Sam to come online. Beluga keeps trying while it is open.");
+    expect(waitingNote(two, "Sam", true)).toBe("Sam is online, but 2 messages didn't get through yet. Beluga keeps trying while it is open.");
+    // Nothing is tried without the node, whatever it last said about Sam.
+    expect(waitingNote(two, "Sam", true, true)).toBe("2 messages wait until you restart Beluga.");
+  });
+
+  it("is silent when nothing waits", () => {
+    const settled = [msg("1", 1, { state: "pending" }), out("2", "delivered"), out("3", "failed"), out("4", "sending"), out("5", "pending", { deleted: true }), out("6", "new-state")];
+    expect(waitingNote(settled, "Sam", false)).toBe("");
+  });
+
+  it("marks only states it knows", () => {
+    expect(["Waiting to be sent", "Waiting for Sam to come online", "Delivered", "Sent", "Read", "Not sent", "Sending", ""].map(stateGlyph)).toEqual(["clock", "clock", "check", "check", "checks", "", "", ""]);
+  });
+});
 
 describe("unreadPreview", () => {
   it("shows the newest message of a contact with unread ones, and only then", () => {
