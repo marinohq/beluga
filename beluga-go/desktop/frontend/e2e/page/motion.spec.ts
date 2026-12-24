@@ -1,5 +1,6 @@
 // Motion (design-system.md): only opacity and transform, nothing that keeps running, nothing under reduced motion, and no
-// work that grows with the conversation. The timings are printed; their limits are wide, for busy computers.
+// work that grows with the conversation: counted, in animations and in messages touched. Frame times are printed to read,
+// never checked: they measure the computer and what else it does.
 import { expect, test, type Page } from "@playwright/test";
 import { allKinds, bob, carol, dora, emit, msg, people, start } from "./people";
 
@@ -12,6 +13,7 @@ interface Seen {
   moved: string[]; // animated properties
   started: number;
   running: number; // afterwards
+  touched: number; // messages whose part of the page changed
 }
 type W = { seen: () => Seen };
 
@@ -20,6 +22,17 @@ async function during(page: Page, act: () => Promise<unknown>, ms = 450): Promis
   await page.evaluate(() => {
     const gaps: number[] = [];
     const moved = new Set<string>();
+    const touched = new Set<Element>();
+    const changes = new MutationObserver((list) => {
+      for (const r of list) {
+        const at = r.target instanceof Element ? r.target : r.target.parentElement;
+        for (const e of [at, ...r.addedNodes]) {
+          const m = e instanceof Element ? e.closest(".log .msg") : null;
+          if (m) touched.add(m);
+        }
+      }
+    });
+    changes.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     let started = 0;
     let on = true;
     let last = 0;
@@ -42,7 +55,8 @@ async function during(page: Page, act: () => Promise<unknown>, ms = 450): Promis
     (window as unknown as W).seen = () => {
       on = false;
       look();
-      return { worst: Math.round(Math.max(0, ...gaps)), frames: gaps.length, late: gaps.filter((g) => g > 34).length, moved: [...moved].sort(), started, running: document.getAnimations().length };
+      changes.disconnect();
+      return { worst: Math.round(Math.max(0, ...gaps)), frames: gaps.length, late: gaps.filter((g) => g > 34).length, moved: [...moved].sort(), started, running: document.getAnimations().length, touched: touched.size };
     };
   });
   await act();
@@ -87,13 +101,16 @@ for (const [label, rate, reduce] of [["as it is", 1, ""], ["a computer four time
     if (rate > 1) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
     const out: string[] = [];
     const never = ["a message from someone else", "one more from someone else", "someone comes online"]; // the contact list
+    const redraws = ["opening 1000 messages", "switching chats"];
     for (const [what, act] of steps) {
       const s = await during(page, () => act(page), rate > 1 ? 700 : 450);
-      out.push(`${what}: worst ${s.worst} ms, ${s.late} of ${s.frames} late, ${s.started} started`);
+      out.push(`${what}: worst ${s.worst} ms, ${s.late} of ${s.frames} late, ${s.started} started, ${s.touched} messages touched`);
       expect.soft(s.running, `${what}: nothing keeps running`).toBe(0);
       expect.soft(s.moved.filter((m) => !allowed.includes(m) && !(what === "a theme change" && fades.includes(m))), what).toEqual([]);
       if (reduce || never.includes(what)) expect.soft(s.started, `${what}: nothing moves`).toBe(0);
-      expect.soft(s.worst, `${what}: the longest frame`).toBeLessThan(250 * rate);
+      // The conversation has 1000 messages: a step may cost what it brings, never what is there already.
+      if (!redraws.includes(what)) expect.soft(s.touched, `${what}: messages touched`).toBeLessThanOrEqual(what === "a burst of 30" ? 32 : 3);
+      expect.soft(s.started, `${what}: animations`).toBeLessThan(80);
     }
     console.log(`${label}\n  ${out.join("\n  ")}`);
   });

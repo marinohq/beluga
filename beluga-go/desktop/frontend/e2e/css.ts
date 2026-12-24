@@ -68,35 +68,39 @@ export async function reducedMotion(me: Page) {
   });
   const watch = () =>
     me.evaluate(() => {
-      const w = window as unknown as { started: string[]; gap: number; stop: () => void };
+      const w = window as unknown as { started: string[]; stop: () => void };
       w.started = [];
-      w.gap = 0;
       const note = (e: Event) => w.started.push(`${e.type} ${(e as TransitionEvent).propertyName ?? ""}`);
       for (const t of ["transitionrun", "animationstart"]) document.addEventListener(t, note, true);
-      let last = performance.now();
-      let on = true;
-      const tick = (t: number) => {
-        w.gap = Math.max(w.gap, t - last);
-        last = t;
-        if (on) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
       w.stop = () => {
-        on = false;
         for (const t of ["transitionrun", "animationstart"]) document.removeEventListener(t, note, true);
       };
     });
   const result = () =>
     me.evaluate(() => {
-      const w = window as unknown as { started: string[]; gap: number; stop: () => void };
+      const w = window as unknown as { started: string[]; stop: () => void };
       w.stop();
-      return { started: w.started.length, kinds: [...new Set(w.started)], gap: Math.round(w.gap), running: document.getAnimations().length };
+      return { started: w.started.length, kinds: [...new Set(w.started)], running: document.getAnimations().length };
+    });
+  // What made a long log slow: a very short duration instead of "none" still starts a transition on every element. So
+  // none of them may have a duration at all, whatever the speed of the computer that looks.
+  const ready = () =>
+    me.evaluate(() => {
+      const out = new Set<string>();
+      for (const e of document.querySelectorAll("*"))
+        for (const part of ["", "::before", "::after", ...(e.matches("dialog") ? ["::backdrop"] : [])]) {
+          const s = getComputedStyle(e, part || null);
+          const moves = s.transitionProperty !== "none" && s.transitionDuration.split(",").some((d) => parseFloat(d) > 0);
+          if (moves || s.animationName !== "none") out.add(`${e.tagName}.${e.classList[0] ?? ""}${part} ${s.transitionDuration} ${s.animationName}`);
+        }
+      return { looked: document.querySelectorAll(".log [data-filler]").length, out: [...out].slice(0, 10) };
     });
   const tour = async (label: string) => {
     await watch();
     await me.getByRole("button", { name: "Settings" }).click();
     const running = await me.evaluate(() => document.getAnimations().length);
     soft(running, `${label}: nothing runs when a dialog opens, its backdrop included`).toBe(0);
+    soft(await ready(), `${label}: nothing could, on a long log`).toEqual({ looked: 1000, out: [] });
     for (const [mode, list, name] of [["Dark", "Dark theme", "Woodcut"], ["Light", "Light theme", "Lagoon"], ["Dark", "Dark theme", "Nord"]]) {
       await me.getByLabel(mode, { exact: true }).check();
       await me.getByRole("radiogroup", { name: list }).getByLabel(name, { exact: true }).check({ force: true });
@@ -110,7 +114,6 @@ export async function reducedMotion(me: Page) {
     const r = await result();
     soft(r.started, `${label}: ${r.kinds.join(", ")}`).toBe(0);
     soft(r.running, label).toBe(0);
-    soft(r.gap, `${label}: the longest frame`).toBeLessThan(250);
   };
   await me.emulateMedia({ reducedMotion: "reduce" });
   await tour("system setting");
