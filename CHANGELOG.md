@@ -81,6 +81,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Invites made on a Mac work for friends on the same Wi-Fi again.** A Mac keeps several IPv6 addresses at once, and
   they filled the short invite and the QR code, leaving out the local address; a friend whose router drops incoming
   IPv6 could not connect. Short invites now keep the best address of each kind first.
+- **The menu of a message is no longer cut off** in a narrow window or under the last message (desktop).
+- **The safety number stays readable in a narrow window** (desktop): its groups of five digits no longer break in two.
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 
