@@ -420,6 +420,15 @@ export function stateLabel(m: Message, contactName: string, online = false, read
   }
 }
 
+
+/** The newest message of a contact with unread ones, for the contact list; "" when it isn't known here (yet). */
+export function unreadPreview(s: ChatState, short: string): string {
+  if (!s.unread[short]) return "";
+  const list = s.history[short] ?? [];
+  for (let i = list.length - 1; i >= 0; i--) if (!list[i].outgoing) return preview(list[i]);
+  return "";
+}
+
 /** The live transfer of a file item that is still sending, if its progress has arrived. */
 export function progressOf(s: ChatState, m: Message): Transfer | undefined {
   const t = m.file?.transfer;

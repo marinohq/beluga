@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import add from "../../../../../assets/icons/add.svg";
   import more from "../../../../../assets/icons/more.svg";
   import { paths } from "./svg";
 
@@ -8,7 +9,7 @@
     ).map(([file, svg]) => [file.replace(/^.*\/|\.svg$/g, ""), paths(svg)]),
   );
   // Traced icons from the brand sheet are filled in one colour; a mask lets them follow the text colour.
-  const traced: Record<string, string> = { more };
+  const traced: Record<string, string> = { add, more };
 </script>
 
 <script lang="ts">

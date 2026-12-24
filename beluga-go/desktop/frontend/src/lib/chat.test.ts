@@ -14,6 +14,7 @@ import {
   select,
   sortContacts,
   stateLabel,
+  unreadPreview,
   progressOf,
   mediaURL,
   upsertMessage,
@@ -239,6 +240,19 @@ describe("chat state", () => {
     expect(stateLabel(msg("x", 1, { outgoing: true, state: "weird" }), "Alice")).toBe("");
     const file = { name: "a", size: 1, mime: "" };
     expect(stateLabel(msg("x", 1, { outgoing: true, state: "delivered", file }), "Alice")).toBe("Sent");
+  });
+});
+
+
+describe("unreadPreview", () => {
+  it("shows the newest message of a contact with unread ones, and only then", () => {
+    let s = applyEvent(emptyState(), { type: "contact.added", contact: alice });
+    s = applyEvent(s, { type: "chat.message", message: msg("1", 1, { text: "first" }) });
+    s = applyEvent(s, { type: "chat.message", message: msg("2", 2, { text: "second\nline" }) });
+    expect(unreadPreview(s, alice.short)).toBe("second line");
+    expect(unreadPreview(select(s, alice.short), alice.short)).toBe("");
+    // Counted before the app started: the text isn't here, so nothing is made up.
+    expect(unreadPreview({ ...s, history: {} }, alice.short)).toBe("");
   });
 });
 

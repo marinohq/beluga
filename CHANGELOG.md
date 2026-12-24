@@ -43,6 +43,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **New first-run screens** (desktop): Balu in his sea beside your first two steps, from phone-sized windows up.
 
+- **The contact list shows the newest unread message** under the name (desktop), and your own picture beside yours.
+
 ### Security
 
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known

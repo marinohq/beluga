@@ -70,7 +70,12 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
   border: 0; border-radius: var(--belu-radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .contact:hover { background: var(--hover); }
+.contacts li + li { margin-top: 0.1rem; }
+.c-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.c-news { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--belu-text-sm); }
+.contact.unread .cname { font-weight: var(--belu-weight-strong); }
 .contact.active { background: var(--in-bubble); }
+.contact.active .c-news { color: inherit; }
 /* An invite the node keeps trying (contact.pending): not a contact yet, so nothing to open. */
 .contact.waiting { cursor: default; color: var(--muted); }
 .contact.waiting:hover { background: none; }
@@ -87,8 +92,8 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .presence.away::after { border-color: var(--panel); background: var(--panel); box-shadow: inset 0 0 0 2px var(--muted); }
 .cname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge {
-  min-width: 1.4rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent);
-  font-size: var(--belu-text-xs); text-align: center;
+  flex: none; min-width: 1.4rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent);
+  font-size: var(--belu-text-xs); font-weight: var(--belu-weight-strong); text-align: center;
 }
 
 /* main */
@@ -219,7 +224,8 @@ button.danger { background: var(--danger); color: var(--bg); border-color: var(-
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, var(--text)); }
 button:disabled { opacity: 0.5; cursor: default; }
 .side-actions { display: flex; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
-.side-actions button { flex: 1 1 0; min-width: 0; padding-inline: 0.3rem; }
+.side-actions button { flex: 1 1 auto; min-width: 0; padding-inline: 0.5rem; }
+.side-actions .invite-btn { display: flex; align-items: center; justify-content: center; gap: 0.35rem; color: var(--accent); border-color: var(--accent); font-weight: var(--belu-weight-strong); }
 .head-actions { margin-left: auto; display: flex; gap: 0.25rem; align-items: center; flex: none; }
 .menu-root { position: relative; display: inline-flex; }
 .menu {
@@ -369,7 +375,9 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .hint { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
 .hint-emote { width: 4rem; height: 4rem; }
 
-.me { flex-direction: row; align-items: center; }
+.me { flex-direction: row; align-items: center; gap: 0.6rem; padding: 0.75rem; }
+.me-face { display: flex; }
+.me-face .presence::after { display: none; }
 .me-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; flex: 1; }
 
 .setting { padding: 0.6rem 0; border-top: 1px solid var(--line); }
