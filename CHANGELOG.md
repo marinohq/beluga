@@ -54,6 +54,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The desktop app no longer freezes while it checks for updates.** On a slow connection, or while Tor was starting,
+  everything else waited for the check for up to a minute: a name typed at the first start, messages, contacts. The
+  check now runs beside the rest.
 - **A received file isn't treated as unconfirmed when the machine is busy** (Go node). If the sender's goodbye arrived
   just as the wait for it ended, the node could miss it.
 
