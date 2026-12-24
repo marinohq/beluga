@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and video, its length. The local API's `file.send` takes `kind` and `duration_ms`, and file items show `kind`. No
   app records voice messages yet.
 
+- **Click a desktop notification and its conversation opens.** The window comes to the front, whether the notification
+  was about a message or about a file that waits for your answer.
+
 ### Changed
 
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
