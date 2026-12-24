@@ -25,7 +25,7 @@
   <header class="me">
     <span class="me-face"><Portrait short={me.short} online portrait={me.portrait} picture={me.picture} /></span>
     <span class="me-text">
-      <span class="brand">Beluga</span>
+      <h1 class="brand">Beluga</h1>
       <span class="me-name" title={me.short}>{displayName(me)}</span>
     </span>
     <button type="button" class="icon-btn settings-btn" aria-label="Settings" title="Settings" onclick={onsettings}><Icon name="settings" /></button>
