@@ -111,6 +111,8 @@ type Config struct {
 	SmallDevice bool
 	// addRetry is the first pause between two background tries of a kept invite (addRetryFirst); tests shorten it.
 	addRetry time.Duration
+	// sweepEvery is the pause between two sweeps of what is kept for a while (sweepEvery); tests shorten it.
+	sweepEvery time.Duration
 }
 
 // Message is one chat message (stored in the store's message history).
@@ -318,6 +320,7 @@ func New(cfg Config) (n *Node, err error) {
 	}
 	go n.runRelays(n.life)
 	go n.runAdding(n.life)
+	go n.runSweep(n.life)
 	if sub, err := h.EventBus().Subscribe(new(event.EvtPeerIdentificationCompleted)); err == nil {
 		go n.runAddressBook(n.life, sub)
 	} else {

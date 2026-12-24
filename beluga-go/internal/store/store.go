@@ -140,7 +140,7 @@ func Open(ctx context.Context, dir string, key []byte) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := s.dropExpired(ctx, time.Now()); err != nil {
+	if err := s.DropExpired(ctx, time.Now()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
