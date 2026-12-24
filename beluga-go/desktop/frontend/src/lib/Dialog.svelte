@@ -1,3 +1,9 @@
+<script module lang="ts">
+  const open: (() => boolean)[] = [];
+  /** Closes every dialog, the one on top first; false when one stays, because something in it isn't saved. */
+  export const leaveAll = (): boolean => [...open].reverse().every((leave) => leave());
+</script>
+
 <script lang="ts">
   // A modal built on <dialog>: the browser traps focus, Escape closes it, and screen readers announce it.
   import { onDestroy, onMount, type Snippet } from "svelte";
@@ -24,6 +30,21 @@
   const id = `dlg-${Math.random().toString(36).slice(2)}`;
 
   onMount(() => dlg?.showModal());
+
+  let typed = false; // words, a code or a colour, as opposed to a choice that is saved at once
+  function input(e: Event) {
+    const el = e.target;
+    if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["radio", "checkbox"].includes(el.type))) typed = true;
+  }
+  onMount(() => {
+    const leave = () => {
+      if (hold || typed) return false;
+      close();
+      return !dlg?.open;
+    };
+    open.push(leave);
+    return () => void open.splice(open.indexOf(leave), 1);
+  });
 
   /** Every way out (×, Escape, a "Not now" button) goes through the same close. */
   export function close() {
@@ -58,7 +79,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} class="dialog" class:wide aria-labelledby={id} oncancel={cancelled} onkeydown={keydown} onclose={closed}>
+<dialog bind:this={dlg} class="dialog" class:wide aria-labelledby={id} oncancel={cancelled} oninput={input} onkeydown={keydown} onclose={closed}>
   <header class="dialog-head">
     <h2 {id}>{title}</h2>
     {#if !hold}<button class="icon-btn" type="button" aria-label="Close" onclick={close}><Icon name="close" /></button>{/if}

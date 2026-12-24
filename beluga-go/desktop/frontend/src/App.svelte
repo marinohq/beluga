@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import AddDialog from "./lib/AddDialog.svelte";
   import ContactList from "./lib/ContactList.svelte";
   import Conversation from "./lib/Conversation.svelte";
+  import { leaveAll } from "./lib/Dialog.svelte";
   import Icon from "./lib/Icon.svelte";
   import InviteDialog from "./lib/InviteDialog.svelte";
   import Locked from "./lib/Locked.svelte";
@@ -205,6 +206,7 @@
   onMount(keepFocus);
   onMount(() => {
     const off = node.onEvent((e) => {
+      if (e.type === "notification.open") return visit(e.short ?? "");
       const before = st.contacts.length;
       const looked = looking();
       st = applyEvent(st, e, looked);
@@ -260,6 +262,21 @@
       error = node.errorText(e);
     }
   }
+
+  // A clicked notification: its conversation opens once the contacts are loaded and no dialog with unsaved words is open.
+  let wanted = $state("");
+  const known = (short: string) => st.contacts.some((c) => c.short === short);
+  function visit(short: string) {
+    if (ready && !known(short)) return;
+    wanted = short;
+    if (dialog && leaveAll()) dialog = null;
+  }
+  $effect(() => {
+    if (!wanted || !ready || dialog || flow.code) return;
+    const short = wanted;
+    wanted = "";
+    untrack(() => known(short) && void open(short));
+  });
 
   async function older(short: string) {
     const first = st.history[short]?.[0];
