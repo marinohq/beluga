@@ -3,7 +3,7 @@
 // BELUGA_SITE / BELUGA_BASE / BELUGA_REPO_URL configure the deployment without hardcoded paths.
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
-import { copyFile, readdir } from "node:fs/promises";
+import { copyFile, readFile, readdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 /** Error pages (src/content/docs/<code>.md) also go out as flat dist/<code>.html, the name static hosts
@@ -23,6 +23,20 @@ const flatErrorPages = {
   },
 };
 
+/** Starlight adds its script to every page. The invite page allows only its own (src/pages/invite/index.astro), so the
+ *  browser would block this one: take it out. */
+/** @type {import("astro").AstroIntegration} */
+const invitePageAlone = {
+  name: "beluga-invite-page-alone",
+  hooks: {
+    "astro:build:done": async ({ dir }) => {
+      const page = new URL("invite/index.html", dir);
+      const html = await readFile(page, "utf8");
+      await writeFile(page, html.replace(/<script type="module" src="[^"]*"><\/script>/g, ""));
+    },
+  },
+};
+
 const repoUrl = process.env.BELUGA_REPO_URL ?? "https://github.com/marinohq/beluga";
 
 export default defineConfig({
@@ -30,6 +44,7 @@ export default defineConfig({
   base: process.env.BELUGA_BASE ?? "/",
   integrations: [
     flatErrorPages,
+    invitePageAlone,
     starlight({
       title: "Beluga",
       // src/content/docs/404.md is the site's own 404 page (with the other error pages); Starlight's built-in one

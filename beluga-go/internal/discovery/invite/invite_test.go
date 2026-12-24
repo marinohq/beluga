@@ -19,6 +19,7 @@ type inviteVectors struct {
 		SecretHex string   `json:"secret_hex"`
 		Exp       uint64   `json:"exp"`
 		URI       string   `json:"uri"`
+		Link      string   `json:"link"`
 	} `json:"vectors"`
 	Invalid []struct {
 		Name string `json:"name"`
@@ -41,7 +42,10 @@ func TestVectors(t *testing.T) {
 			if uri != v.URI {
 				t.Fatalf("uri\n got %s\nwant %s", uri, v.URI)
 			}
-			for _, form := range []string{v.URI, Scheme + strings.ToUpper(strings.TrimPrefix(v.URI, Scheme))} {
+			if link := WebLink(uri); link != v.Link {
+				t.Fatalf("link\n got %s\nwant %s", link, v.Link)
+			}
+			for _, form := range []string{v.URI, v.Link, Scheme + strings.ToUpper(strings.TrimPrefix(v.URI, Scheme))} {
 				back, err := Parse(form)
 				if err != nil {
 					t.Fatal(err)

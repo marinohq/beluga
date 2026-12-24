@@ -77,12 +77,12 @@ func TestRoundTrip(t *testing.T) {
 	if err := ca.Call("node.info", nil, &info); err != nil || info["impl"] != "beluga-go" {
 		t.Fatalf("info: %v %v", info, err)
 	}
-	var inv struct{ URI string }
+	var inv struct{ URI, Link string }
 	if err := ca.Call("invite.create", map[string]any{"ttl_s": 600}, &inv); err != nil {
 		t.Fatal(err)
 	}
 	var added map[string]any
-	if err := cb.Call("contact.add", map[string]any{"uri": inv.URI, "name": "alice"}, &added); err != nil {
+	if err := cb.Call("contact.add", map[string]any{"uri": inv.Link, "name": "alice"}, &added); err != nil {
 		t.Fatal(err)
 	}
 	if added["name"] != "alice" || added["verified"] != false {

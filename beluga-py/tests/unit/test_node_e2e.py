@@ -188,7 +188,7 @@ async def test_api_roundtrip(pair: tuple[Node, Node], tmp_path: Path) -> None:
     try:
         info = await ca.call("node.info")
         assert info["short"] == a.ident.short
-        uri = (await ca.call("invite.create", {"ttl_s": 600}))["uri"]
+        uri = (await ca.call("invite.create", {"ttl_s": 600}))["link"]
         added = await cb.call("contact.add", {"uri": uri, "name": "alice"})
         assert added["short"] == a.ident.short
         assert added["verified"] is False

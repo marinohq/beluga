@@ -14,6 +14,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/api"
 	"github.com/marinohq/beluga/beluga-go/internal/client"
 	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 	"github.com/marinohq/beluga/beluga-go/internal/version"
 )
 
@@ -24,7 +25,7 @@ commands:
   update                  check whether a newer Beluga is out, and show what changed in it
   info [--verbose]        show your name and Beluga ID (--verbose: keys and addresses)
   name [NAME]             show or set the name your new contacts see ("" clears it)
-  invite [--ttl SECONDS]  create a one-time invite link
+  invite [--ttl SECONDS] [--web]  create a one-time invite link (--web: one that opens a page, for someone without Beluga)
   add URI [--name NAME]   add a contact from an invite link (default name: the one they chose)
   contacts                list contacts
   backup FILE             save an encrypted backup (identity, contacts, history); prints its recovery code once
@@ -275,10 +276,17 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 	case "invite":
 		fs := flag.NewFlagSet("invite", flag.ContinueOnError)
 		ttl := fs.Int("ttl", 86400, "lifetime in seconds")
+		web := fs.Bool("web", false, "a link that opens a web page, for someone who does not have Beluga yet")
 		if err := fs.Parse(args); err != nil {
 			return "", nil, nil, err
 		}
-		return "invite.create", map[string]any{"ttl_s": *ttl}, func(r map[string]any, _ *names) { fmt.Println(r["uri"]) }, nil
+		return "invite.create", map[string]any{"ttl_s": *ttl}, func(r map[string]any, _ *names) {
+			if uri := fmt.Sprint(r["uri"]); *web {
+				fmt.Println(invite.WebLink(uri))
+			} else {
+				fmt.Println(uri)
+			}
+		}, nil
 	case "add":
 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
 		name := fs.String("name", "", "local name for the contact")

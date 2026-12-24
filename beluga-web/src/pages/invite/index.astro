@@ -1,0 +1,61 @@
+---
+// Where a web invite link leads (spec/app-protocol.md §4): for someone who doesn't have Beluga yet. The invite is
+// after "#" in the address, so no server gets it. The page's own policy lets it run this one script and talk to
+// nobody: no analytics, no requests, no referrer. PRIVACY.md says what the host of the page can still see.
+import { createHash } from "node:crypto";
+import letter from "../../assets/belu-letter.svg";
+import script from "../../scripts/invite.js?raw";
+import style from "../../styles/invite.css?raw";
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const hash = (text: string) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
+const policy = [
+  "default-src 'none'",
+  `script-src ${hash(script)}`,
+  `style-src ${hash(style)}`,
+  "img-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={policy} />}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="A friend invited you to Beluga, a private messenger without servers." />
+    <title>You're invited to Beluga</title>
+    <link rel="icon" href={`${base}brand/emotes/belu-signal.svg`} />
+    <style is:inline set:html={style} />
+  </head>
+  <body>
+    <main>
+      <img class="balu" src={letter.src} width="112" height="112" alt="" />
+      <div id="with" hidden>
+        <h1>A friend invited you to Beluga</h1>
+        <p>Beluga is a private messenger: your messages go straight to your friend's device, not through a company's server.</p>
+        <h2>1. Get Beluga</h2>
+        <p><a href={`${base}#download`} target="_blank" rel="noopener">Download it for your phone or computer</a>, then come back to this page.</p>
+        <h2>2. Add your friend</h2>
+        <p><a class="btn primary" id="open" href={base}>Open in Beluga on this phone</a></p>
+        <label for="link">On a computer: copy this and paste it under “Add a friend”</label>
+        <textarea id="link" rows="4" readonly spellcheck="false"></textarea>
+        <button class="btn" type="button" id="copy">Copy invite</button>
+        <p class="small" id="said" role="status"></p>
+        <p class="small">The invite works once and usually ends after a day. Keep this address to yourself: whoever uses it first becomes your friend's contact. This page doesn't send it anywhere.</p>
+      </div>
+      <div id="without">
+        <h1>This invite link isn't complete</h1>
+        <p>Part of the address is missing. Ask your friend to send the whole link again, or to make a new one.</p>
+        <p><a href={base}>What is Beluga?</a></p>
+        <noscript><p>This page needs JavaScript to read the invite in its address. You can also install Beluga and paste the whole address under “Add a friend”.</p></noscript>
+      </div>
+    </main>
+    <script is:inline type="module" set:html={script} />
+  </body>
+</html>

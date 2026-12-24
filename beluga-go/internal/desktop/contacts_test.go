@@ -78,6 +78,9 @@ func TestCreateInvite(t *testing.T) {
 	if inv.URI != f.uri || inv.ExpiresAt != 2_000_000_000_000 {
 		t.Fatalf("invite %+v", inv)
 	}
+	if back, err := invite.Parse(inv.Link); err != nil || !strings.HasPrefix(inv.Link, "https://") || back.Exp != 2_000_000_000 {
+		t.Fatalf("web link %.60s: %v", inv.Link, err)
+	}
 	b64, ok := strings.CutPrefix(inv.QR, "data:image/png;base64,")
 	png, err := base64.StdEncoding.DecodeString(b64)
 	if !ok || err != nil || !strings.HasPrefix(string(png), "\x89PNG") {

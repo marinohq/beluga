@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from beluga.discovery.invite import web_link
 from beluga.node import FileGoneError, Node, NodeError
 
 log = logging.getLogger(__name__)
@@ -76,7 +77,8 @@ async def _invite(node: Node, p: dict[str, Any]) -> Any:
         not isinstance(max_hints, int) or isinstance(max_hints, bool) or not 1 <= max_hints <= 16
     ):
         raise RpcError(INVALID_PARAMS, "max_hints: expected 1..16")
-    return {"uri": node.create_invite(ttl, max_hints or 0)}
+    uri = node.create_invite(ttl, max_hints or 0)
+    return {"uri": uri, "link": web_link(uri)}
 
 
 async def _contact_add(node: Node, p: dict[str, Any]) -> Any:

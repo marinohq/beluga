@@ -1,5 +1,5 @@
 {
-  "description": "Invite fields <-> beluga://invite/<lowercase base32, no padding, of deterministic CBOR>. Decoders must also accept the uppercase base32 form.",
+  "description": "Invite fields <-> beluga://invite/<lowercase base32, no padding, of deterministic CBOR>. Decoders must also accept the uppercase base32 form, and the link: the same invite after the web page's prefix.",
   "vectors": [
     {
       "name": "two_hints",
@@ -10,7 +10,8 @@
       ],
       "secret_hex": "000102030405060708090a0b0c0d0e0f",
       "exp": 1767225600,
-      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa",
+      "link": "https://marinohq.github.io/beluga/invite/#uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
     },
     {
       "name": "no_hints",
@@ -18,13 +19,22 @@
       "hints": [],
       "secret_hex": "11111111111111111111111111111111",
       "exp": 0,
-      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaa"
+      "uri": "beluga://invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaa",
+      "link": "https://marinohq.github.io/beluga/invite/#uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruauaanibceirceirceirceirceirceircbaa"
     }
   ],
   "invalid_uris": [
     {
       "name": "wrong_scheme",
       "uri": "beluga://inv/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
+    },
+    {
+      "name": "other_web_page",
+      "uri": "https://example.org/beluga/invite/#uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
+    },
+    {
+      "name": "web_link_without_hash",
+      "uri": "https://marinohq.github.io/beluga/invite/uuaacakyedlvvgabqkyqvn6vjp7nhslea45a5yls6pnkmizfv4bbu2hxa5iruaucoeytsmroge3dqlrrfyytaorxgqyda6bcf5uxanbpge4telrrgy4c4mjogeyc65leoaxtonbqgaxxc5ljmmwxmmidkaaacaqdaqcqmbyibefawdanbyhqigtjkw4qa"
     },
     {
       "name": "bad_base32_char",

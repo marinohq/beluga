@@ -93,6 +93,7 @@ padded  = pad_len:u16be ‖ envelope_cbor ‖ zero[pad_len]
 
 ```
 beluga://invite/<base32>
+https://marinohq.github.io/beluga/invite/#<base32>
 ```
 
 - `base32` = RFC 4648 alphabet, **lowercase, no padding**, of CBOR `{0: 1, 1: pub, 2: hints, 3: secret, 4: exp}`.
@@ -104,6 +105,11 @@ beluga://invite/<base32>
 | 2 | hints | array of text: libp2p multiaddrs (Go), `host:port` (Python), `bt:<MAC>/<channel>` (Bluetooth); may be empty. Hosts are IP addresses: a hint with a name (`/dns…`, `name:port`) is skipped, never looked up |
 | 3 | secret | bytes(16), one-time secret, proves the invite on first contact |
 | 4 | exp | uint, expiry as Unix seconds |
+
+The second form is the **web link**, for someone who doesn't have Beluga yet: a page that explains how to install it and
+hands the same invite to the app. The invite sits in the fragment, which a browser never sends to the server. The two
+forms carry the same `base32`; decoders accept exactly these two prefixes, and nodes store and show the first unless
+the user asks for the second.
 
 Decoders accept upper- or lowercase base32, reject an unknown version, wrong lengths and trailing data.
 Expiry is checked against the caller's clock.

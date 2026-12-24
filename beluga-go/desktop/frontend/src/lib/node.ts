@@ -53,6 +53,7 @@ export function errorText(err: unknown): string {
 // G2: first contact.
 export interface Invite {
   uri: string;
+  link: string; // the same invite as a web address, for a friend without Beluga
   qr: string; // PNG data URL
   expires_at_ms: number;
 }

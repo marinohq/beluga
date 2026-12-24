@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/marinohq/beluga/beluga-go/internal/config"
+	"github.com/marinohq/beluga/beluga-go/internal/discovery/invite"
 	"github.com/marinohq/beluga/beluga-go/internal/node"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 	"github.com/marinohq/beluga/beluga-go/internal/update"
@@ -571,7 +572,7 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"uri": uri}, nil
+		return map[string]any{"uri": uri, "link": invite.WebLink(uri)}, nil
 	case "contact.add":
 		if err := need("uri", p.URI); err != nil {
 			return nil, err
