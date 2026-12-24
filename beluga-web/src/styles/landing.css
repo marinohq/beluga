@@ -448,7 +448,7 @@ a:hover {
   flex: none;
   padding: 0.42rem 1.05rem;
   border-radius: 0.45rem 1rem 1rem 1rem;
-  background: var(--belu-signal);
+  background: #2b64bd; /* belu-signal is too light for white words (design-system.md) */
   color: #fff;
   font-weight: 650;
   font-size: 0.95rem;
@@ -661,7 +661,7 @@ a:hover {
   isolation: isolate;
   padding: 0.85rem 1.6rem;
   border-radius: 0.6rem 1.4rem 1.4rem 1.4rem; /* a speech-bubble corner: it's a messenger */
-  background: var(--belu-signal);
+  background: #2b64bd; /* belu-signal is too light for white words (design-system.md) */
   color: #fff;
   font-weight: 650;
   text-decoration: none;

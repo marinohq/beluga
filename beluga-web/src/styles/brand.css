@@ -28,7 +28,7 @@
 /* Light theme */
 :root[data-theme="light"] {
   --sl-color-accent-low: var(--belu-foam);
-  --sl-color-accent: var(--belu-deep);
+  --sl-color-accent: #2b64bd; /* the apps' light accent: belu-deep is just too light for text on white */
   --sl-color-accent-high: var(--belu-abyss);
   --sl-color-white: var(--belu-abyss);
   --sl-color-black: #ffffff;
@@ -107,7 +107,7 @@ site-search {
 }
 site-search mark {
   background: var(--sl-color-accent-low);
-  color: var(--sl-color-text-accent);
+  color: var(--sl-color-accent-high);
   border-radius: 0.2em;
 }
 
@@ -124,7 +124,7 @@ site-search mark {
   isolation: isolate;
   border: 0;
   border-radius: 0.6rem 1.4rem 1.4rem 1.4rem; /* speech-bubble corner, same as the landing page */
-  background: var(--belu-signal);
+  background: #2b64bd;
   color: #ffffff;
   font-weight: 650;
   transition: color 300ms ease;
