@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **See how a contact is reached** (terminal app, Go node): directly, through a relay, or through Tor. In the local API,
   `Contact.route` has it and the event `contact.route` tells when it changes.
+- **Click a desktop notification and its conversation opens.** The window comes to the front, whether the notification
+  was about a message or about a file that waits for your answer.
 - **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),
   the receiving Go node keeps what arrived for a day and asks only for the rest next time, after checking the part it
   kept. The whole file is still checked against its BLAKE3 hash at the end; a file that fails starts over. Python
