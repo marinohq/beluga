@@ -301,7 +301,7 @@ func New(cfg Config) (n *Node, err error) {
 		relays: relays{held: map[peer.ID]reservation{}, retryAt: map[peer.ID]time.Time{}},
 	}
 	n.chatBudgets.set(chatBurst, chatRate)
-	h.Network().Notify(&presence{n: n, last: map[peer.ID]bool{}})
+	h.Network().Notify(&presence{n: n, last: map[peer.ID]string{}})
 	h.SetStreamHandler(p2p.ProtoContact, n.guard(n.serveContact))
 	h.SetStreamHandler(p2p.ProtoChat, n.guard(n.serveChat))
 	h.SetStreamHandler(p2p.ProtoChatLog, n.guard(n.serveChat))

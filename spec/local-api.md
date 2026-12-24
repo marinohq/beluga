@@ -70,7 +70,8 @@ Default data directories (override with `--data`):
 | `events.subscribe` | none | `{}`, then `event` notifications on this connection until it closes |
 
 ```
-Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, unread: int, portrait: text, picture: hex}
+Contact = {node_id: hex, short: text, name: text, verified: bool, online: bool, route?: text, unread: int, portrait: text, picture: hex}
+          route (Go only), there while online: "direct", "relay" (another node passes it on) or "tor"
 Pending = {short: text, name: text, since_ms: int, expires_ms: int}   (short: the inviter's; name: the one the user gave, "" for none; never the invite itself)
 Message = {id: hex, contact: short, outgoing: bool, text: text, sent_at_ms: int, state: text, file?: File,
            reply_to?: hex, sticker?: {pack: int, index: int}, edited?: true, deleted?: true,
@@ -194,7 +195,8 @@ Notifications: `{"jsonrpc": "2.0", "method": "event", "params": Event}`. Every e
 | `contact.pending` | `pending: [Pending]`, when the invites the node keeps trying changed (one was kept, redeemed, dropped or cancelled). **Go only** |
 | `contact.add_failed` | `short, name, error`: a kept invite ended without a contact (`error` says why: expired, or turned down). **Go only** |
 | `contact.removed` | `contact: Contact` |
-| `contact.presence` | `contact: short, online: bool`, when this node's link to a contact comes or goes |
+| `contact.presence` | `contact: short, online: bool`, and `route` as in `Contact`, when this node's link to a contact comes or goes |
+| `contact.route` | `contact: short, route: text`, when a contact stays online and its route changes. **Go only** |
 | `contact.updated` | `contact: Contact`, when a contact's PROFILE changed its name, portrait or picture |
 | `chat.message` | `message: Message`, `name` (incoming), and `unread`, the contact's count with it |
 | `chat.read` | `contact: short, unread: int`, when a client marked messages read |

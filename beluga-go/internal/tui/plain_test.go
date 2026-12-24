@@ -60,6 +60,8 @@ func TestPlainMode(t *testing.T) {
 	waitFor("11111 22222")
 	ev <- map[string]any{"type": "chat.message", "name": "alice", "message": map[string]any{"id": "e1", "contact": "aaaa1111", "text": "hi \x1b[2Jthere"}}
 	waitFor("alice: hi �[2Jthere")
+	ev <- map[string]any{"type": "contact.presence", "contact": "aaaa1111", "online": true, "route": "tor"}
+	ev <- map[string]any{"type": "contact.route", "contact": "aaaa1111", "route": "direct"} // no second "alice is online"
 	ev <- map[string]any{"type": "file.offer", "transfer": "t1", "contact": "aaaa1111", "from": "alice", "name": "notes.txt", "size": float64(30 << 20)}
 	waitFor("Type /accept 1 or /decline 1")
 	say("/accept 1")
@@ -69,6 +71,9 @@ func TestPlainMode(t *testing.T) {
 	say("/quit")
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "alice is online."); n != 1 {
+		t.Errorf("said %d times that alice is online, want once", n)
 	}
 	if len(f.sent) != 1 || f.sent[0] != "hello there" || len(f.accepted) != 1 || len(f.removed) != 1 {
 		t.Fatalf("sent %v accepted %v removed %v", f.sent, f.accepted, f.removed)

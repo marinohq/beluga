@@ -164,7 +164,7 @@ func (p *plain) line(s string) bool {
 		for _, c := range p.contacts(false) {
 			state := "offline"
 			if c.Online {
-				state = "online"
+				state = "online" + routeWords(c.Route)
 			}
 			mark := ""
 			if c.Verified {

@@ -195,7 +195,7 @@ func (m Model) chatPanel() (string, []*lipgloss.Layer) {
 			head += " ✓ verified"
 		}
 		if c.Online {
-			head += " · online"
+			head += " · online" + routeWords(c.Route)
 		} else {
 			head += " · offline (messages wait)"
 		}
@@ -298,4 +298,17 @@ func truncate(s string, w int) string {
 		out = append(out, r)
 	}
 	return string(out) + "…"
+}
+
+// routeWords says how an online contact is reached, to follow "online"; "" for a route it doesn't know.
+func routeWords(route string) string {
+	switch route {
+	case "direct":
+		return ", directly"
+	case "relay":
+		return ", through a relay"
+	case "tor":
+		return ", through Tor"
+	}
+	return ""
 }
