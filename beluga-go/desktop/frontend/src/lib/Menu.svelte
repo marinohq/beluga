@@ -10,9 +10,12 @@
     run: () => void;
   }
   let { label, items }: { label: string; items: Item[] } = $props();
+  const layer = "showPopover" in HTMLElement.prototype ? "manual" : undefined; // older webviews: a plain fixed box
   let open = $state(false);
   let root: HTMLElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
+
+  let sheet: HTMLElement | undefined = $state();
 
   const entries = () => [...(root?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
 
@@ -20,7 +23,23 @@
     open = !open;
     if (!open) return;
     await tick();
-    entries()[0]?.focus();
+    // The browser's top layer: no scrolling box around the button can cut the menu off.
+    if (layer) sheet?.showPopover();
+    place();
+    entries()[0]?.focus({ preventScroll: true });
+  }
+  /** Under the button, or above it when there is no room, and always inside the window. */
+  function place() {
+    if (!open || !sheet || !button) return;
+    const b = button.getBoundingClientRect();
+    const [w, h, gap] = [sheet.offsetWidth, sheet.offsetHeight, 5];
+    const below = b.bottom + gap + h <= innerHeight - gap;
+    const up = !below && b.top - gap - h >= gap;
+    const top = below ? b.bottom + gap : up ? b.top - gap - h : Math.max(gap, innerHeight - gap - h);
+    const left = Math.min(Math.max(gap, b.right - w), Math.max(gap, innerWidth - gap - w));
+    sheet.style.top = `${top}px`;
+    sheet.style.left = `${left}px`;
+    sheet.style.transformOrigin = `${Math.round(b.right - left - b.width / 2)}px ${up ? "100%" : "0"}`;
   }
   function close() {
     open = false;
@@ -42,7 +61,7 @@
   }
 </script>
 
-<svelte:window onpointerdown={(e) => open && !root?.contains(e.target as Node) && (open = false)} />
+<svelte:window onresize={place} onscrollcapture={place} onpointerdown={(e) => open && !root?.contains(e.target as Node) && (open = false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span class="menu-root" bind:this={root} onkeydown={keydown}>
@@ -50,7 +69,7 @@
     <Icon name="more" size="1.2rem" />
   </button>
   {#if open}
-    <span class="menu" role="menu" aria-label={label}>
+    <span class="menu" role="menu" aria-label={label} popover={layer} bind:this={sheet}>
       {#each items as it (it.label)}
         <button
           type="button"
