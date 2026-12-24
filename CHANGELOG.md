@@ -63,6 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Android updates install over each other.** Release APKs carry a higher version number for Android, so a new
   release always installs over the one before, keeping your identity and chats.
 
+- **What is left of a broken transfer goes after about a day, as promised.** A node that kept running removed it only
+  when it was started again (Go node).
+
 ## [0.1.0-alpha.7] - 2026-12-05
 
 ### Added

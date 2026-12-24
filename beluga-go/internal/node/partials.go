@@ -2,6 +2,8 @@ package node
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/subtle"
 	"log/slog"
 	"os"
@@ -84,6 +86,27 @@ func (n *Node) sweepPartials() map[string]bool {
 		keep[path] = true
 	}
 	return keep
+}
+
+// sweepEvery is how often a running node removes what it kept only for a while.
+const sweepEvery = time.Hour
+
+// runSweep removes partial files that are too old to resume, and forgets received files too old to be offered again. A
+// start does that too, but a node may run for months.
+func (n *Node) runSweep(ctx context.Context) {
+	t := time.NewTicker(cmp.Or(n.cfg.sweepEvery, sweepEvery))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n.sweepPartials()
+		if err := n.store.DropExpired(ctx, time.Now()); err != nil {
+			slog.Debug("could not forget old received files", "err", err)
+		}
+	}
 }
 
 // removePartialsOf removes the partial files of a contact that is being removed.
