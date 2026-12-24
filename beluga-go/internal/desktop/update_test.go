@@ -1,6 +1,36 @@
 package desktop
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/marinohq/beluga/beluga-go/internal/update"
+)
+
+// busyNode is a node whose shared connection must stay free: a slow call has to come through CallLong.
+type busyNode struct {
+	fakeNode
+	long []string
+}
+
+func (n *busyNode) CallLong(method string, _, out any) error {
+	n.long = append(n.long, method)
+	*out.(*update.Result) = update.Result{Latest: "0.2.0", Newer: true}
+	return nil
+}
+
+// The check waits for the network, up to a minute through a slow Tor. On the shared connection it held up everything
+// else: a name typed at the first start wasn't saved until GitHub had answered.
+func TestUpdateCheckLeavesTheSharedConnectionFree(t *testing.T) {
+	t.Parallel()
+	n := &busyNode{}
+	r, err := (&Service{API: n}).CheckUpdate()
+	if err != nil || !r.Newer || r.Latest != "0.2.0" {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	if len(n.long) != 1 || len(n.calls) != 0 {
+		t.Fatalf("own connection: %v, shared connection: %v", n.long, n.calls)
+	}
+}
 
 func TestReleaseURL(t *testing.T) {
 	t.Parallel()
