@@ -1,6 +1,27 @@
 package io.github.marinohq.beluga.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.stateDescription
 import io.github.marinohq.beluga.core.Link
+import io.github.marinohq.beluga.core.spokenNews
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -26,7 +47,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -138,7 +158,7 @@ fun BelugaApp(beluga: Beluga, onboarded: Boolean, setOnboarded: () -> Unit, deep
     CompositionLocalProvider(LocalPictures provides loadPicture) {
         Box(Modifier.fillMaxSize().background(r.bg).safeDrawingPadding().imePadding()) {
             when {
-                st.failed != null -> EmptyState(R.drawable.belu_sad, "Beluga didn't start", st.failed!!)
+                st.failed != null -> EmptyState(R.drawable.belu_sad, "Beluga didn't start", st.failed!!) { Primary("Try again", { beluga.start() }) }
                 !st.started -> EmptyState(R.drawable.belu_searching, "Starting…", "Getting your node ready.")
                 welcome && st.contacts.isEmpty() -> Welcome(beluga, st) { next ->
                     welcome = false
@@ -193,7 +213,9 @@ private fun push(forward: Boolean, reduced: Boolean): ContentTransform {
 @Composable
 private fun Notice(text: String, modifier: Modifier, dismiss: () -> Unit) {
     val r = LocalRoles.current
-    LaunchedEffect(text) { delay(8000); dismiss() }
+    // Longer for whoever told the phone that they need more time to read or act.
+    val patience = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(8000, containsText = true, containsControls = true) ?: 8000
+    LaunchedEffect(text) { delay(patience); dismiss() }
     Row(
         modifier.padding(Space.s3).widthIn(max = 560.dp).fillMaxWidth().background(r.text, RoundedCornerShape(Radius.md)).padding(start = Space.s4)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -217,12 +239,13 @@ private fun Welcome(beluga: Beluga, st: AppState, done: (Screen) -> Unit) {
     ) {
         if (step == 1) {
             Emote(R.drawable.belu_singing, 112.dp)
-            Text("Welcome to Beluga", style = Type.displayL, color = r.text, modifier = Modifier.semantics { heading() })
+            // At a very large text size the display size would break words.
+            Text("Welcome to Beluga", style = if (LocalDensity.current.fontScale > 1.3f) Type.title1 else Type.displayL, color = r.text, modifier = Modifier.semantics { heading() })
             Text("Chat and share files with people you know, straight from your phone to theirs. No account, no phone number, no company in the middle.", style = Type.body, color = r.muted)
             Field(name, { name = it.take(64) }, "What should your friends call you?")
             Text("Friends see this name when they add you.", style = Type.caption, color = r.muted)
-            error?.let { Text(it, style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+            error?.let { Problem(it) }
+            Buttons {
                 Primary("Continue", enabled = name.isNotBlank(), onClick = {
                     scope.launch {
                         try {
@@ -267,7 +290,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
         TopBar(
             title = {
                 Column {
-                    Text("Beluga", style = Type.title2, color = r.accent)
+                    Text("Beluga", style = Type.title2, color = r.accent, modifier = Modifier.semantics { heading() })
                     Text(st.me.ifEmpty { st.short }, style = Type.caption, color = r.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             },
@@ -295,7 +318,7 @@ private fun Home(st: AppState, beluga: Beluga, go: (Screen) -> Unit) {
                         if (n > 0) append(", $n unread")
                     }
                     Row(
-                        Modifier.fillMaxWidth().clickable { go(Screen.Chat(c.short)) }.padding(horizontal = Space.s4, vertical = Space.s3)
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "Open the conversation", role = Role.Button) { go(Screen.Chat(c.short)) }.padding(horizontal = Space.s4, vertical = Space.s3)
                             .semantics(mergeDescendants = true) { contentDescription = desc },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
                     ) {
@@ -370,6 +393,8 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     val reduced = LocalReduceMotion.current
     var stuck by remember(short) { mutableStateOf(true) } // the newest message is in view
     var behind by remember(short) { mutableIntStateOf(0) } // messages that arrived while reading further up
+    var news by remember(short) { mutableStateOf("") } // what a screen reader says about new messages
+    LaunchedEffect(news) { if (news.isNotEmpty()) { delay(5000); news = "" } }
     val hasOlder = short in st.older
     var loadingOlder by remember(short) { mutableStateOf(false) }
 
@@ -415,6 +440,8 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
         if (messages.isNotEmpty()) seen = messages.mapTo(HashSet()) { it.id }
         if (newest == null || before == null || newest.id in before) return@LaunchedEffect
         if (stuck || newest.outgoing) {
+            val said = spokenNews(messages.filter { it.id !in before && !it.outgoing }, contact.display)
+            if (said.isNotEmpty()) news = if (said == news) "$said " else said // the same words again are news, too
             stuck = true
             behind = 0
             list.scrollToItem(0)
@@ -430,6 +457,9 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     var link by remember { mutableStateOf<Link?>(null) }
 
     Column(Modifier.fillMaxSize()) {
+        // Nothing to see: new messages, for screen readers. Always there, because only a change is announced.
+        // One dp, because screen readers don't get what has no size.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(r.panel).semantics { liveRegion = LiveRegionMode.Polite; if (news.isNotEmpty()) contentDescription = news })
         TopBar(
             back = { go(Screen.Home) },
             title = {
@@ -578,7 +608,7 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Field(name, { name = it.take(64) }, "Name")
                     Text("Only you see this name. ${contact.display} isn't told.", style = Type.caption, color = r.muted)
-                    err?.let { Text(it, style = Type.caption, color = r.warn) }
+                    err?.let { Problem(it) }
                 }
             },
             confirmButton = {
@@ -617,6 +647,41 @@ private fun Chat(st: AppState, beluga: Beluga, short: String, go: (Screen) -> Un
     }
 }
 
+/**
+ * A long press anywhere on a message, its links and pictures included, opens its menu; so do Enter and the menu key
+ * when the keyboard is on it, which a frame shows. A tap does nothing here and stays with what is in the message.
+ */
+@Composable
+private fun Modifier.opensMenu(open: () -> Unit): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val run by rememberUpdatedState(open)
+    var focused by remember { mutableStateOf(false) }
+    val frame = if (focused) Modifier.border(2.dp, LocalRoles.current.focus, RoundedCornerShape(Radius.sm)) else Modifier
+    return this
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (awaitLongPressOrCancellation(down.id) == null) return@awaitEachGesture
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                run()
+                do { // letting go isn't a tap on the link or picture under the finger
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    e.changes.forEach { it.consume() }
+                } while (e.changes.any { it.pressed })
+            }
+        }
+        .onKeyEvent { e ->
+            val opens = focused && e.type == KeyEventType.KeyUp && e.key in menuKeys
+            if (opens) run()
+            opens
+        }
+        .onFocusChanged { focused = it.isFocused }
+        .then(frame)
+        .focusable()
+}
+
+private val menuKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar, Key.Menu)
+
 /** One fixed 48 dp slot: quiet while the field is empty, filled when there is something to send (the mic's place later). */
 @Composable
 private fun SendSlot(ready: Boolean, send: () -> Unit) {
@@ -629,14 +694,20 @@ private fun SendSlot(ready: Boolean, send: () -> Unit) {
     ) { Glyph("send", "Send", if (ready) r.onAccent else r.muted) }
 }
 
-/** The message field: grows with its text up to six lines. */
+/** How high the app's window is, on a split screen too. */
+@Composable
+private fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+/** The message field: grows with its text up to six lines, three where there is little room. */
 @Composable
 private fun Composer(value: String, onChange: (String) -> Unit, label: String, hint: String = "Write a message") {
     val r = LocalRoles.current
+    // On its side, or with very large text, six lines and the keyboard would leave nothing of the conversation.
+    val lines = if (windowHeight() < 480.dp || LocalDensity.current.fontScale > 1.5f) 3 else 6
     BasicTextField(
-        value = value, onValueChange = onChange, maxLines = 6, textStyle = Type.body.copy(color = r.text), cursorBrush = SolidColor(r.accent),
+        value = value, onValueChange = onChange, maxLines = lines, textStyle = Type.body.copy(color = r.text), cursorBrush = SolidColor(r.accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).background(r.bg, RoundedCornerShape(Radius.lg)).border(1.dp, r.line, RoundedCornerShape(Radius.lg))
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).background(r.bg, RoundedCornerShape(Radius.lg)).border(1.dp, r.muted, RoundedCornerShape(Radius.lg))
             .padding(horizontal = Space.s3, vertical = Space.s3).semantics { contentDescription = label },
         decorationBox = { field ->
             if (value.isEmpty()) Text(hint, style = Type.body, color = r.muted, modifier = Modifier.clearAndSetSemantics {})
@@ -651,7 +722,7 @@ private fun DayChip(label: String, modifier: Modifier) {
     Box(modifier.fillMaxWidth().padding(top = Space.s4, bottom = Space.s1), contentAlignment = Alignment.Center) {
         Text(
             label, style = Type.small, color = r.muted,
-            modifier = Modifier.background(r.panel, RoundedCornerShape(Radius.pill)).border(1.dp, r.line, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s3, vertical = 2.dp),
+            modifier = Modifier.background(r.panel, RoundedCornerShape(Radius.pill)).border(1.dp, r.line, RoundedCornerShape(Radius.pill)).padding(horizontal = Space.s3, vertical = 2.dp).semantics { heading() },
         )
     }
 }
@@ -673,9 +744,14 @@ private fun Bubble(
     }
     Column(
         modifier.fillMaxWidth().padding(top = gap)
-            // A long press opens the message's menu; screen readers get it as an action.
-            .combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "Message actions", indication = null, interactionSource = null)
-            .semantics { customActions = listOf(CustomAccessibilityAction("Message actions") { menu = true; true }) },
+            // A long press opens the message's menu, and so does Enter on a keyboard; screen readers get it as an
+            // action, and hear who wrote.
+            .opensMenu { menu = true }
+            .semantics(mergeDescendants = true) {
+                stateDescription = if (m.outgoing) "You" else contact.display
+                onLongClick("Message actions") { menu = true; true }
+                customActions = listOf(CustomAccessibilityAction("Message actions") { menu = true; true })
+            },
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
     ) {
         if (quote != null) {
@@ -700,7 +776,8 @@ private fun Bubble(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (actions.react) {
-                    Row(Modifier.padding(horizontal = Space.s2)) {
+                    // Two rows: six full-size buttons are wider than a menu gets.
+                    FlowRow(Modifier.padding(horizontal = Space.s2), maxItemsInEachRow = 3) {
                         QUICK_REACTIONS.forEach { e ->
                             TextButton(onClick = { menu = false; onReact(e) }, modifier = Modifier.semantics { contentDescription = if (e == m.mine) "Take off $e" else "React $e" }) {
                                 Text(e, style = Type.title3, color = if (e == m.mine) r.accent else r.text)
@@ -728,7 +805,7 @@ private fun Bubble(
         Row(plate, verticalAlignment = Alignment.CenterVertically) {
             val label = if (progress != null && m.outgoing) "Sending · ${size(progress.done)} of ${size(progress.total)}" else stateLabel(m, contact.display, readUpTo, contact.online)
             val edited = if (m.edited && !m.deleted) " · edited" else ""
-            Text(time.format(Date(m.sentAtMs)) + edited + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.padding(top = 2.dp))
+            Text(time.format(Date(m.sentAtMs)) + edited + (if (label.isEmpty()) "" else " · $label"), style = Type.small, color = if (m.state == "failed") r.warn else r.muted, modifier = Modifier.weight(1f, fill = false).padding(top = 2.dp))
             if ((m.state == "failed" || m.state == "waiting") && m.outgoing && f != null) {
                 // Waiting files go by themselves when the contact is back; this is "try now". Failed ones need it.
                 val word = if (m.state == "failed") "Retry" else "Try now"
@@ -759,9 +836,9 @@ private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(back = back, title = { Text("Invite a friend", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3), horizontalAlignment = Alignment.CenterHorizontally) {
+        Page(Alignment.CenterHorizontally) {
             when {
-                error != null -> Text(error!!, style = Type.body, color = r.warn)
+                error != null -> Problem(error!!, style = Type.body)
                 uri == null -> Text("Making an invite…", style = Type.body, color = r.muted)
                 else -> {
                     Text("Let one person scan this code, or send them the link. It works once, for a day.", style = Type.body, color = r.text)
@@ -777,7 +854,7 @@ private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Beluga invite", uri))
                         copied = true
-                    }, Modifier.fillMaxWidth())
+                    }, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
                     Text("Send it in a way only your friend sees. Anyone holding the link can add you until it is used.", style = Type.caption, color = r.muted)
                 }
             }
@@ -796,14 +873,14 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         TopBar(back = back, title = { Text("Add a friend", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+        Page {
             Field(uri, { uri = it.trim() }, "Invite link from your friend", singleLine = false, minLines = 3, enabled = !busy && !waiting)
             Field(name, { name = it.take(64) }, "Name for them (optional)", enabled = !busy && !waiting)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                 when {
                     busy -> {
                         Emote(R.drawable.belu_searching, 40.dp)
-                        Text("Looking for your friend. This can take a minute when they're on another network.", style = Type.caption, color = r.text)
+                        Text("Looking for your friend. This can take a minute when they're on another network.", style = Type.caption, color = r.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     waiting -> {
                         Emote(R.drawable.belu_searching, 40.dp)
@@ -814,7 +891,7 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
                     }
                     error != null -> {
                         Emote(R.drawable.belu_sad, 40.dp)
-                        Text(error!!, style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        Problem(error!!)
                     }
                 }
             }
@@ -840,7 +917,7 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
                 }
             })
             if (uri.isNotEmpty() && !uri.startsWith("beluga://invite/")) {
-                Text("That doesn't look like a Beluga invite link (it starts with beluga://invite/).", style = Type.caption, color = r.warn)
+                Problem("That doesn't look like a Beluga invite link (it starts with beluga://invite/).")
             }
         }
     }
@@ -862,15 +939,14 @@ private fun VerifyScreen(beluga: Beluga, short: String, back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(back = back, title = { Text("Verify contact", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
-            error?.let { Text(it, style = Type.body, color = r.warn) }
+        Page {
+            error?.let { Problem(it, style = Type.body) }
             safety?.let { s ->
                 Text("Compare these numbers with ${s.name.ifEmpty { "your contact" }}, in person or on a call. If they match, nobody is in the middle.", style = Type.body, color = r.text)
                 Column(Modifier.fillMaxWidth().background(r.panel, RoundedCornerShape(Radius.md)).padding(Space.s3).semantics(mergeDescendants = true) { contentDescription = "Safety number: " + s.groups.joinToString(", ") }) {
-                    s.groups.chunked(4).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            row.forEach { Text(it, style = Type.code, color = r.text) }
-                        }
+                    // Four groups a line, fewer where the text is large; a group is never broken.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, maxItemsInEachRow = 4) {
+                        s.groups.forEach { Text(it, style = Type.code, color = r.text, softWrap = false, modifier = Modifier.padding(horizontal = Space.s1)) }
                     }
                 }
                 if (s.verified) Text("✓ Verified", style = Type.heading, color = r.ok)
@@ -896,7 +972,7 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         TopBar(back = back, title = { Text("Settings", style = Type.title3, color = r.text, modifier = Modifier.semantics { heading() }) })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+        Page {
             Text("You", style = Type.heading, color = r.text, modifier = Modifier.semantics { heading() })
             Field(name, { name = it.take(64) }, "Your name")
             Secondary("Save name", enabled = name.trim() != st.me, onClick = {
@@ -929,7 +1005,7 @@ private fun SettingsScreen(st: AppState, beluga: Beluga, back: () -> Unit) {
                 onPauseOrDispose { }
             }
             if (BackgroundRules.notificationsBlocked(bg, allowed)) {
-                Text("Your phone doesn't let Beluga show notifications.", style = Type.caption, color = r.warn, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Problem("Your phone doesn't let Beluga show notifications.")
                 Secondary("Open phone settings", {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
@@ -977,11 +1053,11 @@ private fun UpdateNotice(beluga: Beluga) {
         Text("Beluga ${info.latest} is out", style = Type.heading, color = r.text)
         Text("You have ${info.current}.", style = Type.caption, color = r.muted)
         if (open) {
-            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = minOf(240.dp, windowHeight() / 4)).verticalScroll(rememberScrollState())) {
                 lines.forEach { Text(it, style = Type.small, color = r.text) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Buttons {
             Primary("Get it", {
                 val url = UpdateRules.apkUrl(info, android.os.Build.SUPPORTED_ABIS.toList())
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }

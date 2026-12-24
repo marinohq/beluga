@@ -28,6 +28,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Android works better with a screen reader, a keyboard and large text.** TalkBack says who wrote a message, reads new
+  ones aloud in the open conversation, announces errors and no longer offers a tap that does nothing. With a
+  keyboard, Enter on a message opens its menu. With very large text and in landscape, buttons wrap,
+  safety numbers break between groups, short screens scroll; on tablets, lines stay short. Every button is at least
+  48 dp, and form fields have a visible edge.
+
 - **A node protected with a passphrase uses about 130 MiB less memory.** Unlocking needs 64 MiB for a moment
   (Argon2id), and the Go node kept it for minutes afterwards: 158 MiB at rest instead of 31 MiB. It now gives it back
   right after unlocking. `testbed/mem.sh` measures a Go and a Python node at rest, with a contact, after 1000
@@ -59,6 +65,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Turning an Android phone keeps you where you were.** Rotating it, or changing the text size, used to go back to the
   contact list and made a second invite.
+
+- **All six quick reactions show on Android.** The last ones were squeezed out of the message menu on most phones.
+
+- **If Beluga doesn't start on Android, a button tries again.**
 
 - **A node that stopped frees its data folder at once.** Its lock could stay taken for a moment when the same
   program had just started another one (tor, for example), so a quick restart was told "another Beluga node is already

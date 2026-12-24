@@ -1,5 +1,6 @@
 package io.github.marinohq.beluga.ui
 
+import androidx.compose.foundation.layout.FlowRow
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -104,18 +105,18 @@ fun FacePicker(st: AppState, beluga: Beluga) {
                 }
             }
         }
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        FlowRow(Modifier.selectableGroup()) {
             choices.tints.forEachIndexed { i, hex ->
                 val on = st.picture.isEmpty() && current != null && tint == i
                 Box(
-                    Modifier.size(36.dp).selectable(selected = on, enabled = !busy, role = Role.RadioButton) { choose(current?.pose ?: choices.poses[0], i) }
-                        .semantics { contentDescription = "Colour ${i + 1}" }
+                    Modifier.size(48.dp).selectable(selected = on, enabled = !busy, role = Role.RadioButton) { choose(current?.pose ?: choices.poses[0], i) }
+                        .semantics { contentDescription = tintName(hex) }.padding(6.dp)
                         .border(if (on) 3.dp else 1.dp, if (on) r.text else r.line, CircleShape).padding(4.dp)
                         .background(Color(0xFF000000 or hex.drop(1).toLong(16)), CircleShape),
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Buttons {
             Secondary("Use a photo", enabled = !busy, onClick = {
                 photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             })
@@ -124,4 +125,16 @@ fun FacePicker(st: AppState, beluga: Beluga) {
             }
         }
     }
+}
+
+/** A colour's spoken name (assets/brand/portraits/portraits.json "tints"). */
+internal fun tintName(hex: String): String = when (hex.lowercase()) {
+    "#7ed3fc" -> "Sky blue"
+    "#8fe3c4" -> "Mint"
+    "#ffa69a" -> "Coral"
+    "#f6d583" -> "Yellow"
+    "#c5b3fa" -> "Lavender"
+    "#f9aed0" -> "Pink"
+    "#b9d977" -> "Green"
+    else -> "Colour $hex"
 }

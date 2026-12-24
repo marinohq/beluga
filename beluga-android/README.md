@@ -51,3 +51,16 @@ Not yet: QR scanning, and Nearby
 needs a service-UUID variant first).
 
 Type and colour follow the design system (`assets/brand/design-system.md`); `ui/Theme.kt` mirrors `system.json`.
+
+## Accessibility
+
+What every screen keeps to; `AccessibilityTest` and Android lint (its accessibility checks are errors, but they don't
+read Compose) check what can be checked without a phone:
+
+- Icons and pictures have a spoken name, or `null` if the words beside them say the same. Titles are headings.
+- An error is a `Problem`: a live region. New messages in the open conversation are announced (`spokenNews`).
+- Everything tappable is 48 dp and has a role; what a long press does is also an accessibility action and a key.
+- Text screens are a `Page` (scrolls, at most 600 dp wide), button rows are `Buttons` (wrap at 200% text).
+- Text meets 4.5:1 in every theme, field edges and focus 3:1. `LocalReduceMotion` turns animations off.
+
+Not checked yet: a run with TalkBack, a hardware keyboard and 200% text on a real phone.

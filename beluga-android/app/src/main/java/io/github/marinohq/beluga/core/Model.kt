@@ -110,6 +110,13 @@ fun preview(m: Message): String = when {
     else -> m.text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 80) it.take(79) + "…" else it }
 }
 
+/** What a screen reader says when messages arrive in the open conversation; "" for nothing. */
+fun spokenNews(fresh: List<Message>, name: String): String = when (fresh.size) {
+    0 -> ""
+    1 -> fresh[0].let { if (it.file != null && !it.deleted) "$name sent ${it.file.name}" else "$name: ${preview(it)}" }
+    else -> "${fresh.size} new messages from $name"
+}
+
 /** What the user can do with a message: only their own texts are edited, only their own messages deleted for both. */
 data class Actions(val reply: Boolean, val react: Boolean, val edit: Boolean, val deleteBoth: Boolean)
 
