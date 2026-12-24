@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -351,3 +352,21 @@ async def test_unsaved_file_is_sent_again(
     assert (await b.retry_file("alice", out["id"]))["state"] == "delivered"
     assert len(a.history(b.ident.short)) == 1
     assert len(list(downloads.iterdir())) == 1
+
+
+async def test_api_answers_json_nested_too_deep(pair: tuple[Node, Node], tmp_path: Path) -> None:
+    """It is a parse error like any other: the connection stays usable."""
+    a, _ = pair
+    srv = await serve(a, tmp_path / "s")
+    r, w = await asyncio.open_unix_connection(str(tmp_path / "s"))
+    try:
+        for line, want in (
+            (b'{"jsonrpc":"2.0","id":1,"method":"node.info","params":' + b"[" * 500_000, "error"),
+            (b'{"jsonrpc":"2.0","id":2,"method":"node.info"}', "result"),
+        ):
+            w.write(line + b"\n")
+            async with asyncio.timeout(10):
+                assert want in json.loads(await r.readline())
+    finally:
+        w.close()
+        srv.close()
