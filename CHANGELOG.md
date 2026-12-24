@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Android: share an invite as a web address** with a friend who doesn't have Beluga yet, and add someone from one.
+
 - **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),
   the receiving Go node keeps what arrived for a day and asks only for the rest next time, after checking the part it
   kept. The whole file is still checked against its BLAKE3 hash at the end; a file that fails starts over. Python

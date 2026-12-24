@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.stateDescription
+import io.github.marinohq.beluga.core.InviteLinks
 import io.github.marinohq.beluga.core.Link
 import io.github.marinohq.beluga.core.spokenNews
 import android.content.ClipData
@@ -846,16 +847,19 @@ private fun InviteScreen(beluga: Beluga, back: () -> Unit) {
                         Image(it, contentDescription = "QR code of the invite link", filterQuality = FilterQuality.None,
                             modifier = Modifier.size(260.dp).background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(Radius.sm)))
                     }
-                    Primary("Share link", {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, uri)
+                    val share = { text: String ->
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                         context.startActivity(Intent.createChooser(send, "Send your Beluga invite"))
-                    }, Modifier.fillMaxWidth())
+                    }
+                    Primary("Share link", { share(uri!!) }, Modifier.fillMaxWidth())
                     Secondary(if (copied) "Copied" else "Copy link", {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Beluga invite", uri))
                         copied = true
                     }, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
                     Text("Send it in a way only your friend sees. Anyone holding the link can add you until it is used.", style = Type.caption, color = r.muted)
+                    Text("Your friend doesn't have Beluga yet? This one opens a web page that helps them install it.", style = Type.caption, color = r.text)
+                    Secondary("Share as a web address", { share(InviteLinks.web(uri!!)) }, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -897,7 +901,7 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
             }
             if (waiting) {
                 Primary("OK", modifier = Modifier.fillMaxWidth(), onClick = back)
-            } else Primary(if (busy) "Adding…" else "Add", enabled = !busy && uri.startsWith("beluga://invite/"), modifier = Modifier.fillMaxWidth(), onClick = {
+            } else Primary(if (busy) "Adding…" else "Add", enabled = !busy && InviteLinks.looksRight(uri), modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true
                 error = null
                 scope.launch {
@@ -916,7 +920,7 @@ private fun AddScreen(beluga: Beluga, link: String, back: () -> Unit, added: (St
                     }
                 }
             })
-            if (uri.isNotEmpty() && !uri.startsWith("beluga://invite/")) {
+            if (uri.isNotEmpty() && !InviteLinks.looksRight(uri)) {
                 Problem("That doesn't look like a Beluga invite link (it starts with beluga://invite/).")
             }
         }
