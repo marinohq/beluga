@@ -16,7 +16,7 @@ const url = /^([a-z]+:|\/|#)/i.test(href) ? href : base + href;
 
 <article class="feature">
   <span class="badge" aria-hidden="true"><Icon name={icon} size="1.35rem" /></span>
-  <h3><a href={url}>{title}</a></h3>
+  <h2><a href={url}>{title}</a></h2>
   <div class="body"><slot /></div>
   <span class="cta" aria-hidden="true">{cta}</span>
 </article>
@@ -46,28 +46,28 @@ const url = /^([a-z]+:|\/|#)/i.test(href) ? href : base + href;
     background: var(--sl-color-accent);
     color: var(--sl-color-black);
   }
-  h3 {
+  h2 {
     margin: 0.25rem 0 0;
     font-size: var(--sl-text-h4);
     line-height: 1.25;
     color: var(--sl-color-white);
   }
-  h3 a {
+  h2 a {
     color: inherit;
     text-decoration: none;
     background: none;
   }
   /* Stretch the title link over the whole card. */
-  h3 a::after {
+  h2 a::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
   }
-  h3 a:focus-visible {
+  h2 a:focus-visible {
     outline: none;
   }
-  .feature:has(h3 a:focus-visible) {
+  .feature:has(h2 a:focus-visible) {
     outline: 2px solid var(--sl-color-accent);
     outline-offset: 3px;
   }
