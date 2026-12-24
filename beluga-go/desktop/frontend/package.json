@@ -1,7 +1,7 @@
 {
   "name": "beluga-desktop-frontend",
   "private": true,
-  "packageManager": "pnpm@12.5.1",
+  "packageManager": "pnpm@12.30.1",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
