@@ -88,6 +88,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **The safety number stays readable in a narrow window** (desktop): its groups of five digits no longer break in two.
 
+- **Screen readers get a conversation as a list of messages again** (desktop), and the contacts have a heading in narrow
+  windows. An automatic accessibility check (axe) now covers every main screen in both themes.
+
 ## [0.1.0-alpha.7] - 2026-12-05
 
 ### Added

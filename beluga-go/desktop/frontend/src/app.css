@@ -118,6 +118,7 @@ h3, .heading { font-family: var(--belu-font-body); font-weight: var(--belu-weigh
 .log-scroll { flex: 1; min-width: 0; overflow-y: auto; animation: rise var(--belu-motion-base) var(--belu-ease-out); }
 /* The push-up moves the list inside this box, so it can't add to what the log scrolls over. */
 .log-clip { min-height: 100%; overflow: clip; display: flex; flex-direction: column; }
+.log-live { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .log { flex: 1; list-style: none; width: 100%; max-width: 68rem; margin: 0 auto; padding: var(--belu-space-4) var(--belu-space-5); display: flex; flex-direction: column; min-width: 0; }
 .log::before { content: ""; margin-top: auto; } /* a short conversation sits above the composer */
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: min(75%, 40rem); margin-top: 0.7rem; }

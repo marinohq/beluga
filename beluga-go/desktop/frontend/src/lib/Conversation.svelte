@@ -122,6 +122,7 @@
   let sent = $state(0); // counts sends, so the plane flies once for each
   let log: HTMLElement | undefined = $state(); // scrolls
   let list: HTMLElement | undefined = $state(); // the messages in it
+  let live: HTMLElement | undefined = $state(); // around them: says new ones aloud, and leaves the list a list
   let field: HTMLTextAreaElement | undefined = $state();
 
   const name = $derived(displayName(contact));
@@ -186,13 +187,13 @@
     const mark = [...box.querySelectorAll<HTMLElement>(".msg")].find((e) => e.getBoundingClientRect().bottom > top);
     const was = mark?.getBoundingClientRect().top ?? 0;
     // Nothing is read out: these aren't new.
-    list?.setAttribute("aria-live", "off");
+    live?.setAttribute("aria-live", "off");
     tick().then(() => {
       if (mark?.isConnected) {
         box.scrollTop += mark.getBoundingClientRect().top - was;
         lastTop = box.scrollTop;
       }
-      setTimeout(() => list?.setAttribute("aria-live", "polite"), 500);
+      setTimeout(() => live?.setAttribute("aria-live", "polite"), 500);
     });
   }
   function above() {
@@ -381,7 +382,8 @@
       {loading ? "Loading older messages…" : "Show older messages"}
     </button>
   {/if}
-  <ol class="log" role="log" aria-live="polite" bind:this={list}>
+  <div class="log-live" role="log" aria-live="polite" bind:this={live}>
+  <ol class="log" bind:this={list}>
     {#each layout as row (row.key)}
       {#if row.kind === "day"}
         <li class="day"><span>{row.label}</span></li>
@@ -474,6 +476,7 @@
       </li>
     {/each}
   </ol>
+  </div>
   </div>
   </div>
   {/key}
