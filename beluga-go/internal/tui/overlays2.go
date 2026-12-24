@@ -356,7 +356,7 @@ func (o *sendFileOverlay) click(m *Model, id string) tea.Cmd {
 				Name  string `json:"name"`
 				State string `json:"state"`
 			}
-			err := longCall(a, "file.send", map[string]any{"contact": short, "path": abs}, &r)
+			err := longCall(a, "file.send", map[string]any{"contact": short, "path": abs, "clean": true}, &r)
 			return fileSentMsg{name, short, err, r.State == "waiting"}
 		})
 	case "ov:cancel":

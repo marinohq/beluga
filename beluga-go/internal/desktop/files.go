@@ -1,10 +1,7 @@
 package desktop
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
@@ -77,9 +74,7 @@ func (s *Service) SendFiles(short string, paths []string) error {
 				return
 			}
 			if err := client.LongCall(s.API, "file.send", map[string]any{"contact": short, "path": send}, nil); err != nil {
-				if send != p {
-					_ = os.RemoveAll(filepath.Dir(send))
-				}
+				scrub.Drop(send, p)
 				fail(err)
 			}
 		}()
@@ -87,31 +82,13 @@ func (s *Service) SendFiles(short string, paths []string) error {
 	return nil
 }
 
-// cleanCopy returns what to send for path: for a photo or a video, a copy without its hidden details (where and
-// when it was taken, the camera: package scrub) in SentDir/<contact>/<random>/, under the same name; the copy stays,
-// since the conversation shows it and a retry sends it again. Other files go as they are. A photo that can't be
-// cleaned isn't sent.
+// cleanCopy returns what to send for path: for a photo or a video, a copy without its hidden details in
+// SentDir/<contact>/ (scrub.ForSending). The node could do this too (file.send's clean), but a Python node can't.
 func (s *Service) cleanCopy(short, path string) (string, error) {
-	if s.SentDir == "" || !scrub.MediaName(path) {
+	if s.SentDir == "" {
 		return path, nil
 	}
-	rnd := make([]byte, 8)
-	if _, err := rand.Read(rnd); err != nil {
-		return "", err
-	}
-	dir := filepath.Join(s.SentDir, short, hex.EncodeToString(rnd))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.New("couldn't prepare the photo for sending: " + err.Error())
-	}
-	dst := filepath.Join(dir, filepath.Base(path))
-	if _, err := scrub.CopyClean(path, dst); err != nil {
-		_ = os.RemoveAll(dir)
-		if errors.Is(err, scrub.ErrFormat) {
-			return "", errors.New("this photo or video looks damaged, so it wasn't sent: its hidden details (like where it was taken) couldn't be removed")
-		}
-		return "", errors.New("couldn't prepare the photo for sending: " + err.Error())
-	}
-	return dst, nil
+	return scrub.ForSending(filepath.Join(s.SentDir, short), path)
 }
 
 // AcceptFile answers a file.offer.

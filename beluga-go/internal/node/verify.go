@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/marinohq/beluga/beluga-go/internal/identity"
@@ -46,6 +47,7 @@ func (n *Node) RemoveContact(ctx context.Context, ref string) (map[string]any, e
 	if err := n.store.Remove(ctx, c.Pub); err != nil {
 		return nil, err
 	}
+	_ = os.RemoveAll(n.sentDir(c)) // the copies go with the conversation
 	k := hex.EncodeToString(c.Pub)
 	_ = n.share.Allow(k, false) //nolint:errcheck // the contact is gone either way; a stale entry grants nothing
 	n.done(c.Pub)

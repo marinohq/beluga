@@ -189,6 +189,31 @@ async def test_path_that_is_none(
         srv.close()
 
 
+@pytest.mark.parametrize(
+    ("name", "head"),
+    [("a.JPG", b""), ("photo", b"\xff\xd8\xff\xe1"), ("clip", b"\0\0\0\x18ftypmp42")],
+)
+async def test_photo_that_cannot_be_cleaned(
+    pair: tuple[Node, Node], tmp_path: Path, name: str, head: bytes
+) -> None:
+    """Asked to take the location out of a photo, this node refuses: it can't, and must say so."""
+    _, b = pair
+    await asyncio.to_thread((tmp_path / name).write_bytes, head)
+    await asyncio.to_thread((tmp_path / "notes.txt").write_text, "x")
+    srv = await serve(b, tmp_path / "api.sock")
+    cl = await Client.connect(tmp_path / "api.sock")
+    try:
+        send = {"contact": "alice", "clean": True}
+        with pytest.raises(ApiError, match="original"):
+            await cl.call("file.send", send | {"path": str(tmp_path / name)})
+        assert b.history("alice") == []
+        await cl.call("file.send", send | {"path": str(tmp_path / "notes.txt")})
+        assert len(b.history("alice")) == 1
+    finally:
+        await cl.close()
+        srv.close()
+
+
 async def test_file_name_that_is_not_utf8(pair: tuple[Node, Node], tmp_path: Path) -> None:
     """A name that isn't UTF-8 can't be offered: refused, and no item stays on "sending"."""
     _, b = pair

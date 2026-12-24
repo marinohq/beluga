@@ -14,6 +14,9 @@ beluga history alice                # your conversation; "(waiting)" marks messa
 beluga events                       # follow incoming messages and transfers live
 ```
 
+Photos (JPEG, PNG, WebP) and videos (MP4, MOV) go without where and when they were taken. Add `--original` at the end to send
+one exactly as it is.
+
 Received files go to the node's downloads folder (`<data-dir>/downloads` unless `--downloads` is set). A file is only
 kept if its BLAKE3 hash matches what the sender announced. Names are never allowed to contain path separators, and an
 existing file is never overwritten: a numbered copy is created instead.
