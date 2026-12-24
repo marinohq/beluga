@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import errno
+import os
 from pathlib import Path
 
 import pytest
@@ -79,3 +81,23 @@ def test_used_invite_stays_used_after_a_crash(tmp_path: Path) -> None:
     again = Store(tmp_path)
     assert not again.redeem(secret, eve, now=100)
     assert again.redeem(secret, bob, now=100)
+
+
+def test_a_full_disk_keeps_the_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write that takes only a part of the data must not replace a good file with the part."""
+    s = Store(tmp_path)
+    s.put_contact(Contact(Identity.generate().public_key, "bob"))
+    real, wrote = os.write, 0
+
+    def nearly_full(fd: int, data: bytes) -> int:
+        nonlocal wrote
+        if wrote >= 20:
+            raise OSError(errno.ENOSPC, "no space left on device")
+        wrote += (n := real(fd, bytes(data[:20])))
+        return n
+
+    monkeypatch.setattr(os, "write", nearly_full)
+    with pytest.raises(OSError, match="no space"):
+        s.put_contact(Contact(Identity.generate().public_key, "carol"))
+    monkeypatch.undo()
+    assert [c.name for c in Store(tmp_path).contacts()] == ["bob"]
