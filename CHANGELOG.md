@@ -57,6 +57,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   before Tor had written its address into it, Beluga tried to connect to an empty address and went without the onion
   route; it now waits for the address.
 
+- **Turning an Android phone keeps you where you were.** Rotating it, or changing the text size, used to go back to the
+  contact list and made a second invite.
+
 - **A node that stopped frees its data folder at once.** Its lock could stay taken for a moment when the same
   program had just started another one (tor, for example), so a quick restart was told "another Beluga node is already
   running". The lock is now released before the file closes.
