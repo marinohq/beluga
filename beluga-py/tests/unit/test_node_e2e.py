@@ -15,8 +15,9 @@ from beluga.discovery import Invite
 from beluga.identity import Identity
 from beluga.node import Config, Node, NodeError
 from beluga.node.node import Message
-from beluga.session import PROTO_CHAT, HandshakeError, initiate
+from beluga.session import PROTO_CHAT, PROTO_CONTACT, HandshakeError, initiate
 from beluga.transport import dial
+from beluga.wire.bodies import InviteRedeem
 
 
 async def _node(path: Path) -> Node:
@@ -39,12 +40,34 @@ async def _befriend(a: Node, b: Node) -> None:
     assert a.store.is_contact(b.ident.public_key)
 
 
-async def test_invite_is_one_time(pair: tuple[Node, Node]) -> None:
+async def test_invite_is_one_time(pair: tuple[Node, Node], tmp_path: Path) -> None:
     a, b = pair
     uri = a.create_invite()
     await b.add_contact(uri)
-    with pytest.raises(NodeError, match="rejected"):
-        await b.add_contact(uri)
+    c = await _node(tmp_path / "c")
+    try:
+        with pytest.raises(NodeError, match="rejected"):
+            await c.add_contact(uri)
+    finally:
+        await c.close()
+    assert not a.store.is_contact(c.ident.public_key)
+
+
+async def test_invite_answer_lost(pair: tuple[Node, Node]) -> None:
+    """The inviter stored the contact, and its answer never arrived: the invitee tries again."""
+    a, b = pair
+    uri = a.create_invite()
+    inv = Invite.from_uri(uri)
+    stream = await initiate(await dial(a.hints[0]), b.ident, PROTO_CONTACT)
+    async with a.subscribe() as events, asyncio.timeout(10):
+        await stream.send_message(InviteRedeem(inv.secret, b.hints, "").envelope())
+        while (await events.get())["type"] != "contact.added":
+            pass
+    await stream.close()  # unread
+    assert not b.store.is_contact(a.ident.public_key)
+    await b.add_contact(uri)
+    assert b.store.is_contact(a.ident.public_key)
+    assert len(a.store.contacts()) == 1
 
 
 async def test_expired_invite(pair: tuple[Node, Node]) -> None:

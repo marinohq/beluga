@@ -58,7 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   program had just started another one (tor, for example), so a quick restart was told "another Beluga node is already
   running". The lock is now released before the file closes.
 
-- **A contact added by invite no longer ends up on one side only** (Go node: daemon, desktop, TUI, Android). When the
+- **A contact added by invite no longer ends up on one side only** (both nodes). When the
   inviter's answer was lost on the way (a network change, a closed app, a broken Tor circuit), the inviter had
   already stored the contact and used up the invite, so the retry was refused as "used or expired": the inviter saw
   the contact, the invitee didn't, and only a new invite fixed it. The inviter now remembers who used an invite
