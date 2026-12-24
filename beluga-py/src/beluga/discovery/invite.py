@@ -11,9 +11,16 @@ from dataclasses import dataclass
 import cbor2
 
 SCHEME = "beluga://invite/"
+# The web form: a page for people without Beluga. A browser never sends the part after "#".
+WEB_PREFIX = "https://marinohq.github.io/beluga/invite/#"
 VERSION = 1
 PUB_LEN = 32
 SECRET_LEN = 16
+
+
+def web_link(uri: str) -> str:
+    """The web form of an invite URI of ours."""
+    return WEB_PREFIX + uri.removeprefix(SCHEME)
 
 
 class InviteError(ValueError):
@@ -54,9 +61,11 @@ class Invite:
 
     @classmethod
     def from_uri(cls, uri: str) -> Invite:
-        if not uri.startswith(SCHEME):
+        """Decode an invite, as a beluga:// URI or a web link."""
+        prefix = next((p for p in (SCHEME, WEB_PREFIX) if uri.startswith(p)), None)
+        if prefix is None:
             raise InviteError("not a beluga invite")
-        b32 = uri[len(SCHEME) :].upper()
+        b32 = uri[len(prefix) :].upper()
         try:
             raw = base64.b32decode(b32 + "=" * (-len(b32) % 8))
         except (binascii.Error, ValueError) as e:

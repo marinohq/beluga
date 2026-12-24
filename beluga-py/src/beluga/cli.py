@@ -77,6 +77,11 @@ def _parser() -> argparse.ArgumentParser:
         )
     inv = sub.add_parser("invite", help="create a one-time invite link")
     inv.add_argument("--ttl", type=int, default=86_400, help="lifetime in seconds")
+    inv.add_argument(
+        "--web",
+        action="store_true",
+        help="a link that opens a web page, for someone who does not have Beluga yet",
+    )
     add = sub.add_parser("add", help="add a contact from an invite link")
     add.add_argument("uri")
     add.add_argument("--name", default="")
@@ -348,7 +353,11 @@ async def _client(data: Path, args: argparse.Namespace) -> int:
             {"transfer": getattr(args, "transfer", ""), "accept": False},
             lambda r: print("declined"),
         ),
-        "invite": ("invite.create", {"ttl_s": getattr(args, "ttl", 0)}, lambda r: print(r["uri"])),
+        "invite": (
+            "invite.create",
+            {"ttl_s": getattr(args, "ttl", 0)},
+            lambda r: print(r["link" if args.web else "uri"]),
+        ),
         "add": (
             "contact.add",
             {"uri": getattr(args, "uri", ""), "name": getattr(args, "name", "")},

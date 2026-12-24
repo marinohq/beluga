@@ -10,6 +10,7 @@ import cbor2
 import pytest
 
 from beluga.discovery import Invite, InviteError
+from beluga.discovery.invite import web_link
 from beluga.identity import (
     Identity,
     IdentityError,
@@ -120,6 +121,8 @@ def test_invite(v: dict[str, Any]) -> None:
     upper = "beluga://invite/" + v["uri"].removeprefix("beluga://invite/").upper()
     assert Invite.from_uri(upper) == inv
     assert v["secret_hex"] not in repr(inv)
+    assert web_link(v["uri"]) == v["link"]
+    assert Invite.from_uri(v["link"]) == inv
 
 
 @pytest.mark.parametrize("v", load("invite.json")["invalid_uris"], ids=lambda v: v["name"])

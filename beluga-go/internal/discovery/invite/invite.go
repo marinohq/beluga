@@ -12,7 +12,10 @@ import (
 
 // Invite format constants (spec/app-protocol.md §4).
 const (
-	Scheme    = "beluga://invite/"
+	Scheme = "beluga://invite/"
+	// WebPrefix starts the web form: a page for people without Beluga. The invite is the part after "#", which a
+	// browser never sends to the server.
+	WebPrefix = "https://marinohq.github.io/beluga/invite/#"
 	Version   = 1
 	PubLen    = 32
 	SecretLen = 16
@@ -73,9 +76,15 @@ func (i *Invite) URI() (string, error) {
 	return Scheme + strings.ToLower(b32.EncodeToString(raw)), nil
 }
 
-// Parse decodes an invite URI (upper- or lowercase base32).
+// WebLink turns a URI of ours into the web form of the same invite.
+func WebLink(uri string) string { return WebPrefix + strings.TrimPrefix(uri, Scheme) }
+
+// Parse decodes an invite, as a URI or a web link (upper- or lowercase base32).
 func Parse(uri string) (*Invite, error) {
 	rest, ok := strings.CutPrefix(uri, Scheme)
+	if !ok {
+		rest, ok = strings.CutPrefix(uri, WebPrefix)
+	}
 	if !ok {
 		return nil, fmt.Errorf("%w: not a beluga invite", ErrInvalid)
 	}

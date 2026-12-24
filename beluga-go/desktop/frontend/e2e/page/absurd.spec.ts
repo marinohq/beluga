@@ -32,7 +32,7 @@ test("an invite without a time it ends", async ({ page }) => {
   await start(page, { contacts: people, inviteUntil: 9e15 });
   await page.getByRole("button", { name: "Invite", exact: true }).click();
   const d = page.getByRole("dialog", { name: "Invite a friend" });
-  await expect(d.getByRole("button", { name: /Copy/ })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Copy link" })).toBeVisible();
   expect(await d.innerText()).not.toMatch(/Invalid|NaN|until\s*(?:[.,]|$)/m);
   expect(errors).toEqual([]);
 });

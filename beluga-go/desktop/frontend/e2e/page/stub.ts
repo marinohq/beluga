@@ -110,7 +110,7 @@ export interface Safety {
   verified: boolean;
   qr: string;
 }
-export const createInvite = async (): Promise<Invite> => ({ uri: "beluga://invite/" + "x".repeat(180), qr: pixel, expires_at_ms: stub.inviteUntil ?? Date.now() + 864e5 });
+export const createInvite = async (): Promise<Invite> => ({ uri: "beluga://invite/" + "x".repeat(180), link: "https://marinohq.github.io/beluga/invite/#" + "x".repeat(180), qr: pixel, expires_at_ms: stub.inviteUntil ?? Date.now() + 864e5 });
 export const addContact = async (_: string, name: string): Promise<{ contact?: Contact; waiting: boolean }> =>
   stub.addWaits ? { waiting: true } : { contact: { node_id: "n", short: "cccc0000cccc0000", name: name || "Carol", verified: false, online: true }, waiting: false };
 export const pending = async () => stub.pending ?? [];

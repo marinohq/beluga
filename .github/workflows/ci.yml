@@ -347,6 +347,7 @@ jobs:
           cache-dependency-path: beluga-web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm test
       - run: pnpm build
 
   # The one check branch protection requires. It stands for every job above, so

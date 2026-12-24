@@ -53,12 +53,19 @@ test("invite, add, chat, verify, files and remove in the UI", async ({ browser }
   await alice.getByRole("button", { name: "Copy link" }).click();
   await expect(alice.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await alice.evaluate(() => navigator.clipboard.readText())).toBe(uri);
+  // The same invite as a web address, for a friend without Beluga; Bob's app takes that form too.
+  await alice.getByRole("button", { name: "Copy as a web address" }).click();
+  await expect(link).toHaveValue(/^https:/);
+  await expect(alice.getByRole("button", { name: "Copied" })).toBeVisible();
+  const web = await alice.evaluate(() => navigator.clipboard.readText());
+  expect(web).toBe(await link.inputValue());
+  expect(web.split("#")[1]).toBe(uri.split("/").pop());
   await alice.getByRole("button", { name: "Close" }).click();
   await expect(alice.getByRole("heading", { name: "No contacts yet" })).toBeVisible();
 
   // 2. Bob adds it with a name of his choosing; both lists update (Alice's through the contact.added event).
   await bob.getByRole("button", { name: "I have a link" }).click();
-  await bob.getByLabel("Invite link from your friend").fill(uri);
+  await bob.getByLabel("Invite link from your friend").fill(web);
   await bob.getByLabel(/Name for them/).fill("Alice");
   await bob.getByRole("button", { name: "Add", exact: true }).click();
   await expect(bob.getByRole("heading", { name: "Alice" })).toBeVisible({ timeout: 20_000 });

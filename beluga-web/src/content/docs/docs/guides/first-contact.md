@@ -21,6 +21,13 @@ beluga add 'beluga://invite/…'               # named the way you named yoursel
 beluga add 'beluga://invite/…' --name alice  # or pick the name yourself
 ```
 
+### Your friend doesn't have Beluga yet
+
+Send the invite as a web address instead: `beluga invite --web`, or **Copy as a web address** in the desktop app. It opens
+a page that helps them install Beluga and then hands over the invite. The invite is in the part of the address after
+`#`, which their browser doesn't send to the website. The website's host does see that someone opened the page, so use
+the normal link or the QR code when your friend already has Beluga.
+
 ![Balu celebrating with confetti](../../../../assets/belu-party.svg)
 
 Their node connects to yours, checks that you hold the key in the invite, and presents the secret. Your node accepts

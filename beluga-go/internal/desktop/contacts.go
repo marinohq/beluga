@@ -29,9 +29,11 @@ const qrHints = 4
 // MaxInvite bounds what the Add dialog accepts before parsing (a real invite is a few hundred bytes).
 const MaxInvite = 4096
 
-// Invite is a fresh one-time invite: the link to send and the same invite as a QR code (a PNG data URL).
+// Invite is a fresh one-time invite: the link to send, its web form for a friend without Beluga, and the same invite as a
+// QR code (a PNG data URL).
 type Invite struct {
 	URI       string `json:"uri"`
+	Link      string `json:"link"`
 	QR        string `json:"qr"`
 	ExpiresAt int64  `json:"expires_at_ms"`
 }
@@ -62,7 +64,7 @@ func (s *Service) CreateInvite() (Invite, error) {
 	if inv, err := invite.Parse(r.URI); err == nil && inv.Exp > 0 {
 		exp = int64(inv.Exp) * 1000 //nolint:gosec // seconds since 1970 fit
 	}
-	return Invite{URI: r.URI, QR: png, ExpiresAt: exp}, nil
+	return Invite{URI: r.URI, Link: invite.WebLink(r.URI), QR: png, ExpiresAt: exp}, nil
 }
 
 // Added is what AddContact gives the window: the new contact, or Waiting when the inviter didn't answer and the node

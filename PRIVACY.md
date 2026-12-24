@@ -23,6 +23,7 @@ This page explains, in plain words, what happens to your data. It is not a legal
 | Bluetooth devices in range (only while nearby mode is on) | Your device's Bluetooth address while nearby mode is on | Message contents (encrypted), who you talk to |
 | Someone watching the network | That you use encrypted connections, and your traffic timing | Contents. Message sizes are padded so lengths reveal less |
 | GitHub (once a day, when the desktop or Android app checks for a newer version; off in Settings; the terminal asks only on `beluga update`) | That someone fetched the public list of Beluga releases, and through which Tor exit (or, when Tor can't reach GitHub, your IP address) | Who you are, your Beluga key, your contacts, which version you run. The request carries no cookie or identifier, and nothing is installed without you |
+| GitHub, which hosts Beluga's website (only when you choose to share an invite **as a web address** and your friend opens it) | That someone at your friend's IP address opened the invite page, and when | The invite: it is in the part of the address that browsers keep to themselves, and the page sends it nowhere. Whoever controls the website could change the page, though, so the normal `beluga://` link and the QR code don't involve it |
 | The Beluga developer | Nothing | Everything. There is nothing to see |
 
 ## How it works, briefly
@@ -114,6 +115,7 @@ Beluga reduces what others can learn about you. It does not make you invisible.
 - An **invite link works for whoever uses it first.** Send it over a channel you trust, or show the QR code in person.
   It also contains your current network addresses. To be sure a contact is really your friend, compare your
   **safety number** with them in person or on a call (`beluga verify`); it differs if someone else used the invite.
+  A web address also stays in the browser history of whoever opened it, and works until it is used or expires.
 - If a contact is **offline**, your message waits on your device and goes when they come back. Nobody else holds it
   for them, so if you both are rarely online at the same time, it can wait a long time.
 - Beluga is **research software** and has not had an independent security audit. Don't rely on it where your safety

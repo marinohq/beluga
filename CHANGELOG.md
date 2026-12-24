@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **An invite your friend can open without having Beluga.** The desktop app's invite window can copy the invite as a web
+  address (`beluga invite --web` in the terminal). It opens a page that helps them install Beluga and then hands the
+  invite to the app. The invite never reaches the website: it is in the part of the address a browser keeps to itself.
+  The normal link and the QR code stay as they were. Both nodes accept either form.
 - **See how a contact is reached** (terminal app, Go node): directly, through a relay, or through Tor. In the local API,
   `Contact.route` has it and the event `contact.route` tells when it changes.
 - **A big file picks up where it stopped.** When a transfer breaks off (a phone loses its network, a laptop sleeps),

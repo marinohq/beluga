@@ -19,7 +19,7 @@ import cbor2
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from beluga.discovery import lan, rdv
-from beluga.discovery.invite import Invite, InviteError
+from beluga.discovery.invite import Invite, InviteError, web_link
 from beluga.identity import Identity, IdentityError, KdfParams, PassphraseError, safety
 from beluga.session import initiate, respond
 from beluga.wire import Envelope, WireError, decode_message, encode_envelope, encode_message, pad
@@ -275,6 +275,8 @@ def invite_vectors() -> None:
 
     invalid = {
         "wrong_scheme": "beluga://inv/" + uri.split("/")[-1],
+        "other_web_page": web_link(uri).replace("marinohq.github.io", "example.org"),
+        "web_link_without_hash": web_link(uri).replace("#", ""),
         "bad_base32_char": uri[:-1] + "1",
         "version_2": mk(good | {0: 2}),
         "pub_31_bytes": mk(good | {1: b"\x00" * 31}),
@@ -294,7 +296,8 @@ def invite_vectors() -> None:
         {
             "description": "Invite fields <-> beluga://invite/<lowercase base32, no padding, "
             "of deterministic CBOR>. "
-            "Decoders must also accept the uppercase base32 form.",
+            "Decoders must also accept the uppercase base32 form, and the link: the same invite "
+            "after the web page's prefix.",
             "vectors": [
                 {
                     "name": n,
@@ -303,6 +306,7 @@ def invite_vectors() -> None:
                     "secret_hex": i.secret.hex(),
                     "exp": i.exp,
                     "uri": i.to_uri(),
+                    "link": web_link(i.to_uri()),
                 }
                 for n, i in (("two_hints", inv), ("no_hints", empty))
             ],
