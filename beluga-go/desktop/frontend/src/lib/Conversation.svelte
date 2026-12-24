@@ -9,6 +9,7 @@
   import Transfers from "./Transfers.svelte";
   import { formatSize, percent } from "./format";
   import { pushUp, span } from "./motion";
+  import { linkify } from "./links";
   import { arrivals, atBottom, rows, stamp } from "./log";
   import {
     QUICK_REACTIONS,
@@ -45,6 +46,8 @@
     readUpTo?: number;
     /** The contact's Beluga can't take reactions, edits and deletes. */
     tooOld?: boolean;
+    /** Opens a link of a message in the browser. */
+    onlink?: (url: string) => unknown;
     onverify?: () => void;
     onremove?: () => void;
     onrename?: () => void;
@@ -71,6 +74,7 @@
     ondelete = () => {},
     readUpTo = 0,
     tooOld = false,
+    onlink = () => {},
     onverify,
     onremove,
     onrename,
@@ -297,6 +301,12 @@
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1200);
   }
+  // A link is no <a href>: a middle click, a drag or a menu of the webview could load it in this window.
+  function linkKey(e: KeyboardEvent, url: string) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    onlink(url);
+  }
   function itemsFor(m: Message) {
     const a = actionsFor(m, tooOld);
     return [
@@ -308,6 +318,10 @@
     ];
   }
 </script>
+
+{#snippet words(text: string)}{#each linkify(text) as p, i (i)}{#if p.url}<span
+        class="link" role="link" tabindex="0" title="Opens {p.host} in your browser"
+        onclick={() => onlink(p.url!)} onkeydown={(e) => linkKey(e, p.url!)}>{p.text}</span>{#if p.odd}<span class="link-host">{" "}(opens {p.host})</span>{/if}{:else}{p.text}{/if}{/each}{/snippet}
 
 <!-- Files dropped here go to this contact: the OS gives Go the paths, this element names the contact. -->
 <section class="conv" aria-label="Conversation with {name}" data-file-drop-target data-contact={contact.short}>
@@ -415,7 +429,7 @@
             {#if m.state === "delivered" || m.state === "received"}<button type="button" class="link-btn" onclick={() => onshowfile(m)}>Show in folder</button>{/if}
           </span>
         {:else}
-          <p class="bubble" dir="auto">{m.text}</p>
+          <p class="bubble" dir="auto">{@render words(m.text)}</p>
         {/if}
         {#if m.reactions && (m.reactions.mine || m.reactions.theirs)}
           {@const r = m.reactions}

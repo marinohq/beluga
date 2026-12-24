@@ -1,8 +1,9 @@
 // The only module that talks to the Go side: the bound methods and the event stream.
-import { Clipboard, Events } from "@wailsio/runtime";
+import { Browser, Clipboard, Events } from "@wailsio/runtime";
 import * as Beluga from "../../bindings/github.com/marinohq/beluga/beluga-go/desktop/beluga.js";
 import { BelugaEvent } from "../../bindings/events/index.js";
 import type { Contact, Message, NodeEvent, Page, Pending } from "./chat";
+import { openable } from "./links";
 import { readProtection, type ProtectionActions, type ProtectResult, type UnlockResult } from "./protection";
 import { SettingsStore, type Nearby, type Save, type Settings } from "./settings";
 import type { Update } from "./update";
@@ -36,6 +37,14 @@ export const deleteHere = (short: string, id: string): Promise<void> => Beluga.D
 export const checkUpdate = (): Promise<Update> => Beluga.CheckUpdate() as Promise<Update>;
 /** Opens a release page or file in the browser; the Go side refuses any other address. */
 export const openRelease = (url: string): Promise<void> => Beluga.OpenRelease(url);
+/** The place for tracker stripping: the Go side's cleaned address goes in here, for every link that is opened. */
+const cleanURL = async (url: string): Promise<string> => url;
+/** Opens a link of a message in the user's browser. Never in this window, and only http and https. */
+export async function openLink(url: string): Promise<void> {
+  const clean = openable(await cleanURL(url));
+  if (!clean) throw new Error("This link can't be opened.");
+  await Browser.OpenURL(clean);
+}
 export const receipts = (): Promise<{ on: boolean }> => Beluga.Receipts();
 export const setReceipts = (on: boolean): Promise<{ on: boolean }> => Beluga.SetReceipts(on);
 

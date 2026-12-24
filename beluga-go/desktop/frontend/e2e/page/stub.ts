@@ -29,6 +29,8 @@ export interface Stub {
   saved?: Save[];
   answered?: string[];
   copied?: string[];
+  /** The links that would open in the browser. */
+  opened?: string[];
   /** The answers the running protect and saveRecovery wait for. */
   protectCalls?: (string | undefined)[];
   answerProtect?: (r: ProtectResult) => void;
@@ -125,6 +127,7 @@ export async function copy(text: string): Promise<boolean> {
   return true;
 }
 export const copySecret = copy;
+export const openLink = async (url: string): Promise<void> => void (stub.opened ??= []).push(url);
 export const pickAndSend = async (): Promise<void> => {};
 export async function acceptFile(id: string, accept: boolean): Promise<void> {
   if (stub.failing) throw new Error("The disk is full.");

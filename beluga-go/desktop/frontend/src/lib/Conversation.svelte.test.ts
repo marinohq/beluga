@@ -239,4 +239,19 @@ describe("Conversation", () => {
     const labels = [...target.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent);
     expect(labels).toEqual(["Reply", "Delete on this computer"]);
   });
+
+  it("links http and https in a message as text, and opens them outside the page", () => {
+    const opened: string[] = [];
+    const evil = 'see https://example.org/a?b=<img src=x> or javascript:alert(1) or https://аpple.example/';
+    const { target } = show({ messages: [msg("1", { text: evil })], onlink: (u: string) => opened.push(u) });
+    const links = [...target.querySelectorAll<HTMLElement>('.bubble [role="link"]')];
+    expect(links.map((l) => l.textContent)).toEqual(["https://example.org/a?b=", "https://аpple.example/"]);
+    expect(target.querySelector(".bubble img, .bubble a")).toBeNull(); // no address the webview itself could load
+    expect(links[0].title).toBe("Opens example.org in your browser");
+    // Letters that only look like another site's: the real one is in view.
+    expect(target.querySelector(".link-host")?.textContent).toMatch(/opens xn--/);
+    links[0].click();
+    links[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(opened).toEqual(["https://example.org/a?b=", expect.stringMatching(/^https:\/\/xn--/)]);
+  });
 });
