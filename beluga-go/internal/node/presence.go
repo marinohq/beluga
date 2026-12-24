@@ -14,27 +14,75 @@ import (
 // Presence is what this node knows about its own link to a contact: online while a libp2p connection to it is
 // open, direct or relayed. Nothing is announced to anyone (spec/local-api.md, contact.presence).
 
-// View is the API view of a contact: store.Contact.Public plus "online" and "unread".
+// The routes of an open connection to a contact (spec/local-api.md, Contact.route).
+const (
+	routeDirect = "direct" // nobody in between; each side sees the other's address
+	routeRelay  = "relay"  // through another Beluga node, which passes on what it can't read
+	routeTor    = "tor"    // through Tor: neither side learns the other's address from it
+)
+
+// View is the API view of a contact: store.Contact.Public plus "online", "route" and "unread".
 func (n *Node) View(c store.Contact) map[string]any {
 	v := c.Public()
-	v["online"] = n.online(c.Pub)
+	route := n.route(c.Pub)
+	v["online"] = route != ""
+	if route != "" {
+		v["route"] = route
+	}
 	v["unread"] = n.unread(c.Pub)
 	return v
 }
 
-func (n *Node) online(pub []byte) bool {
+// route is how this node reaches a contact now, "" while it doesn't.
+func (n *Node) route(pub []byte) string {
 	pid, err := p2p.PeerIDFromPub(pub)
 	if err != nil {
-		return false
+		return ""
 	}
-	return n.host.Network().Connectedness(pid) == network.Connected
+	return routeTo(n.host.Network(), pid)
 }
 
-// presence turns libp2p connection notifications into contact.presence events, one per change.
+// routeTo names the most direct of the open connections to pid, the one libp2p uses for new streams; "" when offline.
+func routeTo(net network.Network, pid peer.ID) string {
+	if net.Connectedness(pid) != network.Connected {
+		return ""
+	}
+	addrs := make([]ma.Multiaddr, 0, 2)
+	for _, c := range net.ConnsToPeer(pid) {
+		addrs = append(addrs, c.RemoteMultiaddr())
+	}
+	return routeOf(addrs)
+}
+
+// routeOf names the most direct route among the remote addresses of open connections, "" for none.
+func routeOf(addrs []ma.Multiaddr) string {
+	route := ""
+	for _, a := range addrs {
+		switch {
+		case has(a, ma.P_CIRCUIT): // before Tor: a relay may itself be reached through Tor
+			route = routeRelay
+		case has(a, ma.P_ONION3):
+			if route == "" {
+				route = routeTor
+			}
+		default:
+			return routeDirect
+		}
+	}
+	return route
+}
+
+func has(a ma.Multiaddr, protocol int) bool {
+	_, err := a.ValueForProtocol(protocol)
+	return err == nil
+}
+
+// presence turns libp2p connection notifications into contact.presence events, one per change, and into
+// contact.route when a contact stays online over another route.
 type presence struct {
 	n    *Node
 	mu   sync.Mutex
-	last map[peer.ID]bool // guarded by mu
+	last map[peer.ID]string // the route last announced, "" for offline; guarded by mu
 }
 
 func (p *presence) update(pid peer.ID) {
@@ -46,21 +94,28 @@ func (p *presence) update(pid peer.ID) {
 	if !ok {
 		return
 	}
-	p.record(pid, c.Short(), func() bool { return p.n.host.Network().Connectedness(pid) == network.Connected })
+	p.record(pid, c.Short(), func() string { return routeTo(p.n.host.Network(), pid) })
 }
 
 // record asks for the state and announces a change under one lock: updates run beside each other, and an older answer
 // must not be recorded, or announced, after a newer one.
-func (p *presence) record(pid peer.ID, short string, connected func() bool) {
+func (p *presence) record(pid peer.ID, short string, route func() string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := connected()
+	now := route()
 	prev, known := p.last[pid] // a contact is usually added over an open connection: the first sighting counts
 	p.last[pid] = now
-	if !known || prev != now {
-		p.n.events.emit("contact.presence", Event{"contact": short, "online": now})
+	switch {
+	case !known || (prev == "") != (now == ""):
+		ev := Event{"contact": short, "online": now != ""}
+		if now != "" {
+			ev["route"] = now
+		}
+		p.n.events.emit("contact.presence", ev)
+	case prev != now:
+		p.n.events.emit("contact.route", Event{"contact": short, "route": now})
 	}
-	if !now { // the next connection gets the profile again: the contact may have lost it (a new install)
+	if now == "" { // the next connection gets the profile again: the contact may have lost it (a new install)
 		p.n.mu.Lock()
 		delete(p.n.toldProfile, pid)
 		p.n.mu.Unlock()

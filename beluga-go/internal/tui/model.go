@@ -627,6 +627,14 @@ func (m *Model) event(e eventMsg) tea.Cmd {
 		for i := range m.contacts {
 			if m.contacts[i].Short == short {
 				m.contacts[i].Online = on
+				m.contacts[i].Route, _ = e["route"].(string)
+			}
+		}
+	case "contact.route":
+		short, _ := e["contact"].(string)
+		for i := range m.contacts {
+			if m.contacts[i].Short == short {
+				m.contacts[i].Route, _ = e["route"].(string)
 			}
 		}
 	case "chat.message", "chat.sent", "chat.state":

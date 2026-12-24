@@ -266,6 +266,16 @@ func TestPresenceDotsAndHeader(t *testing.T) {
 	if !strings.Contains(v, "● alice") || !strings.Contains(v, "· online") {
 		t.Fatal("presence event not shown")
 	}
+	for route, words := range map[string]string{"tor": "online, through Tor", "relay": "online, through a relay", "direct": "online, directly"} {
+		m.event(eventMsg{"type": "contact.route", "contact": "aaaa1111", "route": route})
+		if v := visible(); !strings.Contains(v, words) {
+			t.Errorf("route %s: the header doesn't say %q", route, words)
+		}
+	}
+	m.event(eventMsg{"type": "contact.presence", "contact": "aaaa1111", "online": false})
+	if v := visible(); !strings.Contains(v, "offline (messages wait)") || strings.Contains(v, "directly") {
+		t.Error("offline, but the header still shows a route")
+	}
 }
 
 func TestQRExplainsAnOldNode(t *testing.T) {
