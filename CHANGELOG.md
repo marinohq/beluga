@@ -37,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Applications, instead of a folder of four programs. The terminal app and the command line are in the separate
   `beluga-…-darwin` download for whoever wants them.
 
+- **New first-run screens** (desktop): Balu in his sea beside your first two steps, from phone-sized windows up.
+
 ### Security
 
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known

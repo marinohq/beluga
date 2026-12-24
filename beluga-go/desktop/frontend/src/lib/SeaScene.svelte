@@ -1,11 +1,7 @@
 <script lang="ts">
-  // The picture of the locked screen: Balu under water, guarding what is locked; with the key once someone opens it. Own
-  // drawing in the theme's colours, static, says nothing the words beside it don't.
-  import key from "../../../../../assets/emotes/belu-key.svg";
-  import lock from "../../../../../assets/emotes/belu-lock.svg";
-
-  let { opening }: { opening: boolean } = $props();
-  const balu = $derived(opening ? key : lock);
+  // Balu under water, beside the words of a whole-window screen (first run, locked). Own drawing in the theme's colours,
+  // static, says nothing the words don't.
+  let { balu }: { balu: string } = $props();
 </script>
 
 <div class="scene" aria-hidden="true">
