@@ -386,39 +386,47 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 		return err
 	}
 	for sc.Scan() {
-		var req request
-		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
-			_ = write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &Error{CodeParse, "parse error"}})
-			continue
-		}
-		id := req.ID
-		if len(id) == 0 {
-			id = json.RawMessage("null")
-		}
-		if req.JSONRPC != "2.0" || req.Method == "" {
-			_ = write(response{JSONRPC: "2.0", ID: id, Error: &Error{CodeInvalidRequest, "invalid request"}})
-			continue
-		}
-		if req.Method == "events.subscribe" {
-			if err := write(response{JSONRPC: "2.0", ID: id, Result: map[string]any{}}); err != nil {
-				return
-			}
-			s.stream(ctx, conn)
-			return
-		}
-		result, err := s.call(ctx, req.Method, req.Params)
-		resp := response{JSONRPC: "2.0", ID: id, Result: result}
-		if err != nil {
-			var rpcErr *Error
-			if !errors.As(err, &rpcErr) {
-				rpcErr = nodeError(err)
-			}
-			resp.Result, resp.Error = nil, rpcErr
-		}
+		resp, subscribe := s.answer(ctx, sc.Bytes())
 		if err := write(resp); err != nil {
 			return
 		}
+		if subscribe {
+			s.stream(ctx, conn)
+			return
+		}
 	}
+}
+
+// answer runs one request line. subscribe says that the client gets events from now on.
+func (s *Server) answer(ctx context.Context, line []byte) (resp response, subscribe bool) {
+	resp = response{JSONRPC: "2.0", ID: json.RawMessage("null")}
+	var req request
+	if err := json.Unmarshal(line, &req); err != nil {
+		resp.Error = &Error{CodeParse, "parse error"}
+		return resp, false
+	}
+	if len(req.ID) > 0 {
+		resp.ID = req.ID
+	}
+	if req.JSONRPC != "2.0" || req.Method == "" {
+		resp.Error = &Error{CodeInvalidRequest, "invalid request"}
+		return resp, false
+	}
+	if req.Method == "events.subscribe" {
+		resp.Result = map[string]any{}
+		return resp, true
+	}
+	result, err := s.call(ctx, req.Method, req.Params)
+	if err != nil {
+		var rpcErr *Error
+		if !errors.As(err, &rpcErr) {
+			rpcErr = nodeError(err)
+		}
+		resp.Error = rpcErr
+		return resp, false
+	}
+	resp.Result = result
+	return resp, false
 }
 
 // encodeLine is v as one line of JSON, without Go's HTML escapes (they would make six bytes of every "<"). Nil if v

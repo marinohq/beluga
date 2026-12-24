@@ -103,6 +103,7 @@ jobs:
           - { pkg: ./internal/wire, fuzz: FuzzParseBody }
           - { pkg: ./internal/theme, fuzz: FuzzParse }
           - { pkg: ./internal/scrub, fuzz: FuzzClean }
+          - { pkg: ./internal/api, fuzz: FuzzAnswer }
     defaults:
       run:
         working-directory: beluga-go
