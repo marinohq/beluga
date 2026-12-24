@@ -36,7 +36,7 @@ commands:
                           show the safety number to compare with a contact; --yes once it matches
   send CONTACT TEXT       send a chat message (it waits if the contact is offline)
   history CONTACT         show messages with a contact ("waiting" until they're delivered)
-  file CONTACT PATH       send a file
+  file CONTACT PATH [--original]  send a file (a photo or video without where and when it was taken; --original keeps that)
   accept|decline ID       answer a contact's offer of a large file (see events)
   share set DIR           share a folder, read-only (off for everyone until you allow someone)
   share off               stop sharing
@@ -413,11 +413,19 @@ func parse(cmd string, args []string) (string, map[string]any, shower, error) {
 		if err := need(2); err != nil {
 			return "", nil, nil, err
 		}
+		fs := flag.NewFlagSet("file", flag.ContinueOnError)
+		original := fs.Bool("original", false, "send a photo or video as it is, with where and when it was taken")
+		if err := fs.Parse(args[2:]); err != nil {
+			return "", nil, nil, err
+		}
+		if fs.NArg() != 0 {
+			return "", nil, nil, errors.New("one file at a time: beluga file CONTACT PATH [--original]")
+		}
 		abs, err := filepath.Abs(args[1])
 		if err != nil {
 			return "", nil, nil, err
 		}
-		return "file.send", map[string]any{"contact": args[0], "path": abs}, func(r map[string]any, n *names) {
+		return "file.send", map[string]any{"contact": args[0], "path": abs, "clean": !*original}, func(r map[string]any, n *names) {
 			if r["state"] == "waiting" {
 				fmt.Printf("%s is offline: %v (%s) goes when they're back\n", n.of(r["contact"]), r["name"], size(r["size"]))
 				return

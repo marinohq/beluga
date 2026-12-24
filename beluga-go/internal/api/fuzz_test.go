@@ -145,6 +145,9 @@ func (stub) SendFile(context.Context, string, string) (map[string]any, error) {
 func (stub) SendFileAs(context.Context, string, string, string, uint64) (map[string]any, error) {
 	return map[string]any{}, nil
 }
+func (stub) SendFileClean(context.Context, string, string, string, uint64) (map[string]any, error) {
+	return map[string]any{}, nil
+}
 func (stub) RetryFile(context.Context, string, string) (map[string]any, error) {
 	return map[string]any{}, nil
 }

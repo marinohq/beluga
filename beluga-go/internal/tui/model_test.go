@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,7 +58,11 @@ func (f *fakeNode) Call(method string, params, out any) error {
 		f.removed = append(f.removed, fmt.Sprint(params.(map[string]any)["contact"]))
 		res = map[string]any{"name": "alice", "removed": true}
 	case "file.send":
-		f.files = append(f.files, fmt.Sprint(params.(map[string]any)["path"]))
+		p := params.(map[string]any)
+		f.files = append(f.files, fmt.Sprint(p["path"]))
+		if p["clean"] != true { // the terminal never sends a photo with its location
+			return errors.New("sent with its hidden details")
+		}
 		res = map[string]any{"name": "x"}
 	case "file.accept":
 		f.accepted = append(f.accepted, params.(map[string]any)["accept"] == true)

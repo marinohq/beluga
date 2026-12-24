@@ -35,3 +35,19 @@ func TestCall(t *testing.T) {
 		}
 	}
 }
+
+// A photo loses where and when it was taken unless the user says otherwise.
+func TestFileCleansByDefault(t *testing.T) {
+	for _, c := range []struct {
+		args  []string
+		clean bool
+	}{{[]string{"bob", "a.jpg"}, true}, {[]string{"bob", "a.jpg", "--original"}, false}} {
+		method, params, _, err := parse("file", c.args)
+		if err != nil || method != "file.send" || params["clean"] != c.clean {
+			t.Errorf("%v: %q %v %v", c.args, method, params, err)
+		}
+	}
+	if _, _, _, err := parse("file", []string{"bob", "a.jpg", "b.jpg"}); err == nil {
+		t.Error("a second file was dropped without a word")
+	}
+}

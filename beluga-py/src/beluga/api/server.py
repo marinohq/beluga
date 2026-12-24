@@ -204,6 +204,25 @@ async def _chat_search(node: Node, p: dict[str, Any]) -> Any:
     return {"messages": ms, "more": more}
 
 
+_MEDIA_NAMES = (".jpg", ".jpeg", ".jfif", ".png", ".webp", ".mp4", ".m4v", ".mov", ".3gp")
+
+
+def _looks_like_media(path: Path) -> bool:
+    """A photo or a video the Go node would clean, by its name or its first bytes."""
+    if path.suffix.lower() in _MEDIA_NAMES:
+        return True
+    try:
+        if not path.is_file():  # opening a pipe would wait for its writer
+            return False
+        with path.open("rb") as f:
+            head = f.read(12)
+    except OSError:
+        return False
+    return head.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")) or (
+        head[4:8] == b"ftyp" or (head[:4] == b"RIFF" and head[8:] == b"WEBP")
+    )
+
+
 async def _file_send(node: Node, p: dict[str, Any]) -> Any:
     try:
         path = await asyncio.to_thread(Path(_str(p, "path", local_path=True)).expanduser)
@@ -212,6 +231,11 @@ async def _file_send(node: Node, p: dict[str, Any]) -> Any:
     kind, dur = _str(p, "kind", required=False), p.get("duration_ms", 0)
     if not isinstance(dur, int) or isinstance(dur, bool) or dur < 0:
         raise RpcError(INVALID_PARAMS, "duration_ms: expected a whole number of milliseconds")
+    # This node can't take the hidden details out of a photo: asked to, it must not send it anyway.
+    if p.get("clean") is True and await asyncio.to_thread(_looks_like_media, path):
+        raise RpcError(
+            NODE_ERROR, "this node can't remove where and when a photo was taken; send the original"
+        )
     return await node.send_file(_str(p, "contact"), path, kind, dur)
 
 

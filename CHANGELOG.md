@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- **Photos and videos sent from the terminal lose where and when they were taken**, as in the desktop app. `beluga file`
+  and the terminal app sent them as they were, with the location in them. `beluga file NAME PHOTO --original` still does.
+  Both apps now also recognise a photo that has no file extension, or a wrong one.
 - **Connections can no longer claim most of a phone's memory.** The limit grew with the phone's memory, to over 1 GiB on
   one with 8 GB; the Android app now allows 128 MiB for all connections together. Files of any size still arrive.
 

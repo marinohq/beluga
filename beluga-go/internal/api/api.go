@@ -90,6 +90,7 @@ type Node interface {
 	Search(ctx context.Context, ref, query string, limit int) (messages []map[string]any, more bool, err error)
 	SendFile(ctx context.Context, ref, path string) (map[string]any, error)
 	SendFileAs(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error)
+	SendFileClean(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error)
 	RetryFile(ctx context.Context, ref, id string) (map[string]any, error)
 	AcceptFile(transfer string, accept bool) (map[string]any, error)
 	SetName(name string) (string, error)
@@ -267,6 +268,10 @@ func (a adapter) SendFile(ctx context.Context, ref, path string) (map[string]any
 
 func (a adapter) SendFileAs(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error) {
 	return a.n.SendFileAs(ctx, ref, path, kind, durationMS)
+}
+
+func (a adapter) SendFileClean(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error) {
+	return a.n.SendFileClean(ctx, ref, path, kind, durationMS)
 }
 
 func (a adapter) RetryFile(ctx context.Context, ref, id string) (map[string]any, error) {
@@ -510,6 +515,7 @@ type params struct {
 	// file.send: what the file is (spec §5.7), and a voice message's or video's length
 	Kind       string  `json:"kind"`
 	DurationMS *uint64 `json:"duration_ms"`
+	Clean      bool    `json:"clean"` // a photo or a video goes as a copy without its hidden details
 	// file.retry
 	ID string `json:"id"`
 	// file.accept
@@ -733,6 +739,9 @@ func (s *Server) call(ctx context.Context, method string, raw json.RawMessage) (
 		var dur uint64
 		if p.DurationMS != nil {
 			dur = *p.DurationMS
+		}
+		if p.Clean {
+			return s.n.SendFileClean(ctx, p.Contact, p.Path, p.Kind, dur)
 		}
 		return s.n.SendFileAs(ctx, p.Contact, p.Path, p.Kind, dur)
 	case "file.retry":

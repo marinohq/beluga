@@ -313,7 +313,7 @@ func (p *plain) file(arg string) {
 		var r struct {
 			State string `json:"state"`
 		}
-		if err := longCall(p.api, "file.send", map[string]any{"contact": to.Short, "path": abs}, &r); err != nil {
+		if err := longCall(p.api, "file.send", map[string]any{"contact": to.Short, "path": abs, "clean": true}, &r); err != nil {
 			p.say("Couldn't send %s: %v", name, err)
 			return
 		}

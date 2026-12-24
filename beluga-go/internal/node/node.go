@@ -37,6 +37,7 @@ import (
 	"github.com/marinohq/beluga/beluga-go/internal/nearby"
 	"github.com/marinohq/beluga/beluga-go/internal/onion"
 	"github.com/marinohq/beluga/beluga-go/internal/p2p"
+	"github.com/marinohq/beluga/beluga-go/internal/scrub"
 	"github.com/marinohq/beluga/beluga-go/internal/store"
 	"github.com/marinohq/beluga/beluga-go/internal/wire"
 )
@@ -838,6 +839,32 @@ func (n *Node) SendFileAs(ctx context.Context, ref, path, kind string, durationM
 	}
 	n.events.emit("chat.sent", Event{"message": Message{item}.Public()})
 	return n.sendItem(ctx, c, item)
+}
+
+// SendFileClean is SendFileAs for a file as the user picked it: a photo or a video goes as a copy without where and when
+// it was taken (package scrub). The copy is kept in the data folder until the contact is removed.
+func (n *Node) SendFileClean(ctx context.Context, ref, path, kind string, durationMS uint64) (map[string]any, error) {
+	c, err := n.find(ref)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return nil, userErr("not a regular file")
+	}
+	send, err := scrub.ForSending(n.sentDir(c), path)
+	if err != nil {
+		return nil, userErr(err.Error())
+	}
+	res, err := n.SendFileAs(ctx, c.Short(), send, kind, durationMS)
+	if err != nil {
+		scrub.Drop(send, path)
+	}
+	return res, err
+}
+
+// sentDir holds the cleaned copies of what was sent to a contact; the desktop app uses the same place.
+func (n *Node) sentDir(c store.Contact) string {
+	return filepath.Join(n.cfg.DataDir, "sent", c.Short())
 }
 
 // RetryFile sends a waiting or failed outgoing file item again now, as the same item. The outbox does this by itself
