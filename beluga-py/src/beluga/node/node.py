@@ -1670,7 +1670,7 @@ class Node:
     async def _serve_contact(self, stream: SecureStream) -> None:
         async with asyncio.timeout(15):
             req = expect(await stream.recv_message(), InviteRedeem)
-        ok = self.store.redeem(req.secret)
+        ok = self.store.redeem(req.secret, stream.peer_pub)
         if ok:
             # A new contact gets the name it suggested; an existing one keeps the user's name.
             known = self.store.is_contact(stream.peer_pub)

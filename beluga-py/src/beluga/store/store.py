@@ -107,6 +107,16 @@ class ReceivedFile:
         return h.hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class UsedInvite:
+    """An invite someone redeemed, kept until it expires: if INVITE_RESULT was lost, the same key
+    may ask again (§5.1)."""
+
+    secret: bytes = field(repr=False)
+    pub: bytes
+    exp: int
+
+
 class Store:
     """In-memory view backed by small JSON files. Not thread-safe; one event loop."""
 
@@ -121,6 +131,16 @@ class Store:
                 self._contacts[c.pub] = c
         if inf.exists():
             self._invites = [Invite.from_uri(u) for u in json.loads(inf.read_text())]
+        uf = self.dir / "used_invites.json"
+        self._used: list[UsedInvite] = []
+        if uf.exists():
+            self._used = [
+                UsedInvite(bytes.fromhex(d["secret"]), bytes.fromhex(d["pub"]), int(d["exp"]))
+                for d in json.loads(uf.read_text())
+            ]
+            # A crash in `redeem` can leave a used invite among the open ones.
+            used = {u.secret for u in self._used}
+            self._invites = [i for i in self._invites if i.secret not in used]
         pf = self.dir / "profile.json"
         prof = json.loads(pf.read_text()) if pf.exists() else {}
         self._profile_name: str = prof.get("name", "")
@@ -248,6 +268,11 @@ class Store:
         data = [i.to_uri() for i in self._invites]
         write_private(self.dir / "invites.json", json.dumps(data).encode())
 
+    def _save_used(self, now: int) -> None:
+        self._used = [u for u in self._used if now < u.exp]
+        data = [{"secret": u.secret.hex(), "pub": u.pub.hex(), "exp": u.exp} for u in self._used]
+        write_private(self.dir / "used_invites.json", json.dumps(data).encode())
+
     # contacts
     def contacts(self) -> list[Contact]:
         return sorted(self._contacts.values(), key=lambda c: c.added_at)
@@ -279,6 +304,9 @@ class Store:
     def remove_contact(self, pub: bytes) -> Contact:
         c = self._contacts.pop(pub)
         self._save_contacts()
+        if any(u.pub == pub for u in self._used):  # back only with a new invite
+            self._used = [u for u in self._used if u.pub != pub]
+            self._save_used(int(time.time()))
         if any(f.pub == pub for f in self._received):
             self._received = [f for f in self._received if f.pub != pub]
             self._save_received()
@@ -389,15 +417,23 @@ class Store:
         self._invites.append(inv)
         self._save_invites()
 
-    def redeem(self, secret: bytes, now: int | None = None) -> bool:
-        """Consume a matching, unexpired invite. Compares every secret in constant time."""
+    def redeem(self, secret: bytes, pub: bytes, now: int | None = None) -> bool:
+        """Consume a matching, unexpired invite for `pub`. The key that used one gets the same
+        answer until it expires (§5.1); anyone else is refused. Compares every secret in constant
+        time."""
         now = int(time.time()) if now is None else now
         match = None
         for inv in self._invites:
             if hmac.compare_digest(inv.secret, secret) and not inv.expired(now):
                 match = inv
         if match is None:
-            return False
+            again = False
+            for u in self._used:
+                if hmac.compare_digest(u.secret, secret) and now < u.exp and u.pub == pub:
+                    again = True
+            return again
         self._invites.remove(match)
+        self._used.append(UsedInvite(match.secret, pub, match.exp))
+        self._save_used(now)  # first: after a crash in between the invite is still used
         self._save_invites()
         return True
