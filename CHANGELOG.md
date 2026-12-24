@@ -33,6 +33,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- **Connections can no longer claim most of a phone's memory.** The limit grew with the phone's memory, to over 1 GiB on
+  one with 8 GB; the Android app now allows 128 MiB for all connections together. Files of any size still arrive.
+
 - **Go 1.26.12 and pion/dtls 3.1.14** in every module, the dev container and the release image: closes nine known
   vulnerabilities in code the node calls. Three are in the standard library's `net/http`; six are in the DTLS library
   that go-libp2p's WebRTC transport uses, two of them a way around client authentication. Two accepted findings are
