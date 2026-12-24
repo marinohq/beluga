@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Click a desktop notification and its conversation opens.** The window comes to the front, whether the notification
   was about a message or about a file that waits for your answer.
+- **Links in messages open in your browser** (desktop). Web addresses are underlined and open with a click or Enter,
+  never inside Beluga. Nothing is loaded before that: no previews. When an address is written so that it looks like
+  another site, the real one is shown beside it.
 
 ### Changed
 
