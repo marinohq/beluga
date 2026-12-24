@@ -140,6 +140,7 @@ jobs:
           cd beluga-go/desktop
           wails3 generate bindings -f '-tags production' -clean=true -ts
           (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
+          if [ "$RUNNER_OS" = Windows ]; then sh build/windows/resources.sh "$VERSION"; fi  # icon, version, manifest
           go build -tags production -trimpath -ldflags="$ld $gui" -o "$out/beluga-desktop$exe" .
           "$out/beluga-desktop$exe" node --help
           sh ../tor/fetch.sh "$(go env GOOS)" "$(go env GOARCH)" "$out"  # the onion route (ADR 0018); SHA-256 pinned

@@ -139,12 +139,22 @@ jobs:
         run: |
           flags=(); exe=""
           [ "$RUNNER_OS" = Windows ] && flags=(-ldflags=-H=windowsgui) && exe=".exe"
+          if [ "$RUNNER_OS" = Windows ]; then sh build/windows/resources.sh; fi
           go build -tags production "${flags[@]}" -o "bin/beluga-desktop$exe" .
       - name: The node runs from the app's own binary
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
           "bin/beluga-desktop$exe" node --help
           if "bin/beluga-desktop$exe" node --no-such-flag; then echo "::error::node mode accepted a bad flag"; exit 1; fi
+      - name: The Windows program has its icon, name and version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Get-Item bin/beluga-desktop.exe).VersionInfo
+          if (-not $v.ProductName -or -not $v.FileVersion) { throw "no version resource in beluga-desktop.exe" }
+          Add-Type -AssemblyName System.Drawing
+          if (-not [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path bin/beluga-desktop.exe))) { throw "no icon" }
+          "$($v.ProductName) $($v.FileVersion)"
       - name: Windows installer (with its firewall rule)
         if: runner.os == 'Windows'
         run: sh build/windows/installer.sh bin/beluga-desktop.exe bin/beluga-desktop-setup.exe
